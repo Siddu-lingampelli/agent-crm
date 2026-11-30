@@ -28,19 +28,19 @@ func New(repo *repository.CompanyRepository, log *slog.Logger) *Service {
 // CreateInput is the input for creating a company.
 type CreateInput struct {
 	Name         string         `json:"name"`
-	Domain       string         `json:"domain"`
-	Industry     string         `json:"industry"`
-	SizeBand     string         `json:"size_band"`
-	Website      string         `json:"website"`
-	Phone        string         `json:"phone"`
-	Email        string         `json:"email"`
-	Address      string         `json:"address"`
-	IsClient     bool           `json:"is_client"`
-	Status       string         `json:"status"`
-	OwnerID      string         `json:"owner_id"`
-	Tags         []string       `json:"tags"`
-	CustomFields map[string]any `json:"custom_fields"`
-	Notes        string         `json:"notes"`
+	Domain       string         `json:"domain,omitempty"`
+	Industry     string         `json:"industry,omitempty"`
+	SizeBand     string         `json:"size_band,omitempty"`
+	Website      string         `json:"website,omitempty"`
+	Phone        string         `json:"phone,omitempty"`
+	Email        string         `json:"email,omitempty"`
+	Address      string         `json:"address,omitempty"`
+	IsClient     bool           `json:"is_client,omitempty"`
+	Status       string         `json:"status,omitempty"`
+	OwnerID      string         `json:"owner_id,omitempty"`
+	Tags         []string       `json:"tags,omitempty"`
+	CustomFields map[string]any `json:"custom_fields,omitempty"`
+	Notes        string         `json:"notes,omitempty"`
 }
 
 // ListInput holds pagination and filter params.

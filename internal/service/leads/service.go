@@ -25,28 +25,34 @@ func New(repo *repository.LeadRepository, log *slog.Logger) *Service {
 	return &Service{repo: repo, log: log}
 }
 
+// CreateInput is the MCP/REST payload for creating a lead.
+//
+// Only DisplayName is genuinely required. Every other field carries omitempty so
+// the MCP JSON-schema generator (jsonschema-go) does not mark it required — it
+// adds any field lacking omitempty/omitzero to "required", which forced MCP
+// clients to send empty strings for company_id, owner_id and a dozen more.
 type CreateInput struct {
 	DisplayName    string         `json:"display_name"`
-	FirstName      string         `json:"first_name"`
-	LastName       string         `json:"last_name"`
-	Email          string         `json:"email"`
-	Phone          string         `json:"phone"`
-	CompanyName    string         `json:"company_name"`
-	CompanyID      string         `json:"company_id"`
-	JobTitle       string         `json:"job_title"`
-	Status         string         `json:"status"`
-	Source         string         `json:"source"`
-	OwnerID        string         `json:"owner_id"`
-	Priority       string         `json:"priority"`
-	EstimatedValue *int64         `json:"estimated_value"`
-	Currency       string         `json:"currency"`
-	LeadScore      *int           `json:"lead_score"`
-	ExpectedClose  string         `json:"expected_close"`
-	FollowUpDate   string         `json:"follow_up_date"`
-	Tags           []string       `json:"tags"`
-	CustomFields   map[string]any `json:"custom_fields"`
-	Description    string         `json:"description"`
-	Qualification  string         `json:"qualification"`
+	FirstName      string         `json:"first_name,omitempty"`
+	LastName       string         `json:"last_name,omitempty"`
+	Email          string         `json:"email,omitempty"`
+	Phone          string         `json:"phone,omitempty"`
+	CompanyName    string         `json:"company_name,omitempty"`
+	CompanyID      string         `json:"company_id,omitempty"`
+	JobTitle       string         `json:"job_title,omitempty"`
+	Status         string         `json:"status,omitempty"`
+	Source         string         `json:"source,omitempty"`
+	OwnerID        string         `json:"owner_id,omitempty"`
+	Priority       string         `json:"priority,omitempty"`
+	EstimatedValue *int64         `json:"estimated_value,omitempty"`
+	Currency       string         `json:"currency,omitempty"`
+	LeadScore      *int           `json:"lead_score,omitempty"`
+	ExpectedClose  string         `json:"expected_close,omitempty"`
+	FollowUpDate   string         `json:"follow_up_date,omitempty"`
+	Tags           []string       `json:"tags,omitempty"`
+	CustomFields   map[string]any `json:"custom_fields,omitempty"`
+	Description    string         `json:"description,omitempty"`
+	Qualification  string         `json:"qualification,omitempty"`
 }
 
 type ListInput struct {

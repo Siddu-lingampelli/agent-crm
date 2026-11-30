@@ -25,22 +25,29 @@ func New(repo *repository.DealRepository, log *slog.Logger) *Service {
 	return &Service{repo: repo, log: log}
 }
 
+// CreateInput is the MCP/REST payload for creating a deal.
+//
+// Only Name is genuinely required; the convenience of "one required field" beats
+// accuracy here, so the jsonschema tags use omitempty for everything optional.
+// The MCP JSON-schema generator marks every field without omitempty/omitzero as
+// required (jsonschema-go infer.go), so omitting it there forces every MCP client
+// to send empty strings for lost_reason, description and the rest.
 type CreateInput struct {
 	Name             string         `json:"name"`
-	PipelineID       string         `json:"pipeline_id"`
-	StageID          string         `json:"stage_id"`
-	Amount           *int64         `json:"amount"`
-	Currency         string         `json:"currency"`
-	Probability      int            `json:"probability"`
-	ExpectedClose    string         `json:"expected_close"`
-	CompanyID        string         `json:"company_id"`
-	PrimaryContactID string         `json:"primary_contact_id"`
-	LeadID           string         `json:"lead_id"`
-	OwnerID          string         `json:"owner_id"`
-	Source           string         `json:"source"`
-	Description      string         `json:"description"`
-	LostReason       string         `json:"lost_reason"`
-	CustomFields     map[string]any `json:"custom_fields"`
+	PipelineID       string         `json:"pipeline_id,omitempty"`
+	StageID          string         `json:"stage_id,omitempty"`
+	Amount           *int64         `json:"amount,omitempty"`
+	Currency         string         `json:"currency,omitempty"`
+	Probability      int            `json:"probability,omitempty"`
+	ExpectedClose    string         `json:"expected_close,omitempty"`
+	CompanyID        string         `json:"company_id,omitempty"`
+	PrimaryContactID string         `json:"primary_contact_id,omitempty"`
+	LeadID           string         `json:"lead_id,omitempty"`
+	OwnerID          string         `json:"owner_id,omitempty"`
+	Source           string         `json:"source,omitempty"`
+	Description      string         `json:"description,omitempty"`
+	LostReason       string         `json:"lost_reason,omitempty"`
+	CustomFields     map[string]any `json:"custom_fields,omitempty"`
 }
 
 type ListInput struct {

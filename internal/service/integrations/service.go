@@ -33,8 +33,8 @@ func New(repo *repository.IntegrationRepository, log *slog.Logger) *Service {
 type CreateInput struct {
 	Name     string         `json:"name"`
 	Provider string         `json:"provider"`
-	Config   map[string]any `json:"config"`
-	Enabled  bool           `json:"enabled"`
+	Config   map[string]any `json:"config,omitempty"`
+	Enabled  bool           `json:"enabled,omitempty"`
 }
 
 // Create creates an integration.

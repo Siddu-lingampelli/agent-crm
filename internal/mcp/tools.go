@@ -3,9 +3,13 @@ package mcp
 
 import (
 	"context"
-	"crm.local/internal/auth"
+	"strings"
+	"time"
 
+	"crm.local/internal/auth"
+	"crm.local/internal/model"
 	"crm.local/internal/permissions"
+	"crm.local/internal/repository"
 	"crm.local/internal/service/admin"
 	"crm.local/internal/service/calendar"
 	"crm.local/internal/service/companies"
@@ -13,7 +17,6 @@ import (
 	"crm.local/internal/service/deals"
 	"crm.local/internal/service/email"
 	"crm.local/internal/service/integrations"
-	"crm.local/internal/repository"
 	"crm.local/internal/service/leads"
 	"crm.local/internal/service/mail"
 	"crm.local/internal/service/projects"
@@ -1291,3 +1294,122 @@ type listAuditLogsArgs struct {
 	Sort         string `json:"sort,omitempty"`
 	Order        string `json:"order,omitempty"`
 }
+
+// ---------- pipelines and stages ----------
+
+// pipelineStageArg describes one stage when creating a pipeline.
+type pipelineStageArg struct {
+	Name        string `json:"name"`
+	Probability int    `json:"probability,omitempty"`
+}
+
+type createPipelineArgs struct {
+	Name   string             `json:"name"`
+	Stages []pipelineStageArg `json:"stages,omitempty"`
+}
+
+type listStagesArgs struct {
+	PipelineID string `json:"pipeline_id"`
+}
+
+func registerPipelineTools(s *mcp.Server, t *CRMTools) {
+	if t.pipelineRepo == nil {
+		return
+	}
+	mcp.AddTool(s, &mcp.Tool{Name: "pipelines.list", Description: "List sales pipelines in this workspace"}, t.listPipelines)
+	mcp.AddTool(s, &mcp.Tool{Name: "pipelines.create", Description: "Create a sales pipeline with optional stages. Omit stages to get a default Qualification/Proposal/Negotiation/Won/Lost set."}, t.createPipeline)
+	mcp.AddTool(s, &mcp.Tool{Name: "pipelines.stages", Description: "List the stages of a pipeline, to get the stage_id a deal needs"}, t.listPipelineStages)
+}
+
+func (t *CRMTools) listPipelines(ctx context.Context, req *mcp.CallToolRequest, args struct{}) (*mcp.CallToolResult, map[string]any, error) {
+	actor := mcpAuthContext(ctx)
+	if err := permissions.Authorize(actor, "deals:read"); err != nil {
+		return handleError(err), nil, err
+	}
+	pipelines, err := t.pipelineRepo.List(ctx, actor.WorkspaceID)
+	if err != nil {
+		return handleError(err), nil, err
+	}
+	out := map[string]any{"pipelines": pipelines, "total": len(pipelines)}
+	return &mcp.CallToolResult{StructuredContent: out}, out, nil
+}
+
+func (t *CRMTools) createPipeline(ctx context.Context, req *mcp.CallToolRequest, args createPipelineArgs) (*mcp.CallToolResult, map[string]any, error) {
+	actor := mcpAuthContext(ctx)
+	if err := permissions.Authorize(actor, "deals:write"); err != nil {
+		return handleError(err), nil, err
+	}
+	if strings.TrimSpace(args.Name) == "" {
+		err := errString("pipeline name required")
+		return handleError(err), nil, err
+	}
+	stages := args.Stages
+	if len(stages) == 0 {
+		stages = defaultStageArgs()
+	}
+	now := time.Now().UTC()
+	p := &model.Pipeline{
+		WorkspaceID: actor.WorkspaceID,
+		Name:        args.Name,
+		CreatedAt:   now,
+		UpdatedAt:   now,
+	}
+	created := make([]model.PipelineStage, 0, len(stages))
+	for i, st := range stages {
+		created = append(created, model.PipelineStage{
+			Name:        st.Name,
+			Position:    i + 1,
+			Probability: st.Probability,
+			Category:    "open",
+			CreatedAt:   now,
+		})
+	}
+	if err := t.pipelineRepo.Create(ctx, p, created); err != nil {
+		return handleError(err), nil, err
+	}
+	saved, stageList, err := t.pipelineRepo.Get(ctx, p.ID)
+	if err != nil {
+		return handleError(err), nil, err
+	}
+	out := map[string]any{"pipeline": saved, "stages": stageList}
+	return &mcp.CallToolResult{StructuredContent: out}, out, nil
+}
+
+func (t *CRMTools) listPipelineStages(ctx context.Context, req *mcp.CallToolRequest, args listStagesArgs) (*mcp.CallToolResult, map[string]any, error) {
+	actor := mcpAuthContext(ctx)
+	if err := permissions.Authorize(actor, "deals:read"); err != nil {
+		return handleError(err), nil, err
+	}
+	if strings.TrimSpace(args.PipelineID) == "" {
+		err := errString("pipeline_id required")
+		return handleError(err), nil, err
+	}
+	p, stages, err := t.pipelineRepo.Get(ctx, args.PipelineID)
+	if err != nil {
+		return handleError(err), nil, err
+	}
+	// Scope check: a pipeline id from another workspace must not leak.
+	if p == nil || p.WorkspaceID != actor.WorkspaceID {
+		err := errString("not found")
+		return handleError(err), nil, err
+	}
+	out := map[string]any{"pipeline": p, "stages": stages}
+	return &mcp.CallToolResult{StructuredContent: out}, out, nil
+}
+
+func defaultStageArgs() []pipelineStageArg {
+	return []pipelineStageArg{
+		{Name: "Qualification", Probability: 20},
+		{Name: "Proposal", Probability: 50},
+		{Name: "Negotiation", Probability: 75},
+		{Name: "Won", Probability: 100},
+		{Name: "Lost", Probability: 0},
+	}
+}
+
+// errString is a tiny helper so tool bodies can build an error inline.
+type stringError string
+
+func (e stringError) Error() string { return string(e) }
+
+func errString(msg string) error { return stringError(msg) }

@@ -27,15 +27,15 @@ func New(repo *repository.ProjectRepository, log *slog.Logger) *Service {
 
 type CreateInput struct {
 	Name         string         `json:"name"`
-	Description  string         `json:"description"`
-	Status       string         `json:"status"`
-	Priority     string         `json:"priority"`
-	OwnerID      string         `json:"owner_id"`
-	CompanyID    string         `json:"company_id"`
-	StartDate    string         `json:"start_date"`
-	EndDate      string         `json:"end_date"`
-	Progress     int            `json:"progress"`
-	CustomFields map[string]any `json:"custom_fields"`
+	Description  string         `json:"description,omitempty"`
+	Status       string         `json:"status,omitempty"`
+	Priority     string         `json:"priority,omitempty"`
+	OwnerID      string         `json:"owner_id,omitempty"`
+	CompanyID    string         `json:"company_id,omitempty"`
+	StartDate    string         `json:"start_date,omitempty"`
+	EndDate      string         `json:"end_date,omitempty"`
+	Progress     int            `json:"progress,omitempty"`
+	CustomFields map[string]any `json:"custom_fields,omitempty"`
 }
 
 type ListInput struct {

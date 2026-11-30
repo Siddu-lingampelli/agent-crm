@@ -28,16 +28,16 @@ func New(repo *repository.CalendarRepository, log *slog.Logger) *Service {
 // CreateInput is the input for creating a calendar event.
 type CreateInput struct {
 	Title       string   `json:"title"`
-	Description string   `json:"description"`
+	Description string   `json:"description,omitempty"`
 	StartTime   string   `json:"start_time"`
-	EndTime     string   `json:"end_time"`
-	AllDay      bool     `json:"all_day"`
-	Location    string   `json:"location"`
-	MeetingURL  string   `json:"meeting_url"`
-	AttendeeIDs []string `json:"attendee_ids"`
-	RelatedType string   `json:"related_type"`
-	RelatedID   string   `json:"related_id"`
-	Status      string   `json:"status"`
+	EndTime     string   `json:"end_time,omitempty"`
+	AllDay      bool     `json:"all_day,omitempty"`
+	Location    string   `json:"location,omitempty"`
+	MeetingURL  string   `json:"meeting_url,omitempty"`
+	AttendeeIDs []string `json:"attendee_ids,omitempty"`
+	RelatedType string   `json:"related_type,omitempty"`
+	RelatedID   string   `json:"related_id,omitempty"`
+	Status      string   `json:"status,omitempty"`
 }
 
 // Create creates a calendar event.

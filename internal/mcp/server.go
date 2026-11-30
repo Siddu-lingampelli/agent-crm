@@ -48,6 +48,7 @@ type CRMTools struct {
 	webhookSvc     *webhooks.Service
 	mailSvc        *mail.Service
 	adminSvc       *admin.Service
+	pipelineRepo   *repository.PipelineRepository
 	log            *slog.Logger
 
 	// pollMu guards polling so concurrent mail.sync calls cannot pile up
@@ -72,6 +73,7 @@ func NewCRMTools(
 	webhookSvc *webhooks.Service,
 	mailSvc *mail.Service,
 	adminSvc *admin.Service,
+	pipelineRepo *repository.PipelineRepository,
 	log *slog.Logger,
 ) *CRMTools {
 	return &CRMTools{
@@ -89,6 +91,7 @@ func NewCRMTools(
 		webhookSvc:     webhookSvc,
 		mailSvc:        mailSvc,
 		adminSvc:       adminSvc,
+		pipelineRepo:   pipelineRepo,
 		log:            log,
 	}
 }
@@ -120,7 +123,7 @@ func (t *CRMTools) finishPoll() {
 
 // Instrumentation bundles the optional observability hooks for MCP tool calls.
 type Instrumentation struct {
-	Metrics *metrics.Registry        // Prometheus counters, may be nil
+	Metrics *metrics.Registry           // Prometheus counters, may be nil
 	Repo    *repository.OAuthRepository // audit persistence, may be nil
 	Log     *slog.Logger
 }
@@ -150,6 +153,7 @@ func NewServer(tools *CRMTools, inst *Instrumentation) *Server {
 	registerWebhookTools(s, crmTools)
 	registerMailTools(s, crmTools)
 	registerAdminTools(s, crmTools)
+	registerPipelineTools(s, crmTools)
 
 	// Per-tool-call observability: count, time and audit every tools/call.
 	if inst != nil {

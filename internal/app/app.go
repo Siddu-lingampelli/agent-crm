@@ -287,7 +287,8 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	app.mcpServer = mcp.NewServer(
 		mcp.NewCRMTools(
 			companySvc, contactSvc, leadSvc, dealSvc, taskSvc, projectSvc, searchSvc,
-			emailSvc, calendarSvc, workflowSvc, integrationSvc, webhookSvc, mailSvc, adminSvc, log,
+			emailSvc, calendarSvc, workflowSvc, integrationSvc, webhookSvc, mailSvc, adminSvc,
+			repository.NewPipelineRepository(database.SQL()), log,
 		),
 		&mcp.Instrumentation{Metrics: metricsReg, Repo: oauthRepo, Log: log},
 	)

@@ -37,8 +37,8 @@ type CreateInput struct {
 	Name   string   `json:"name"`
 	URL    string   `json:"url"`
 	Events []string `json:"events"`
-	Secret string   `json:"secret"`
-	Status string   `json:"status"`
+	Secret string   `json:"secret,omitempty"`
+	Status string   `json:"status,omitempty"`
 }
 
 // Create creates a webhook.

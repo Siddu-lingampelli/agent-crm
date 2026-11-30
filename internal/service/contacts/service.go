@@ -28,16 +28,16 @@ func New(repo *repository.ContactRepository, log *slog.Logger) *Service {
 // CreateInput is the input for creating a contact.
 type CreateInput struct {
 	FirstName    string         `json:"first_name"`
-	LastName     string         `json:"last_name"`
-	Email        string         `json:"email"`
-	Phone        string         `json:"phone"`
-	JobTitle     string         `json:"job_title"`
-	CompanyID    string         `json:"company_id"`
-	OwnerID      string         `json:"owner_id"`
-	Status       string         `json:"status"`
-	Tags         []string       `json:"tags"`
-	CustomFields map[string]any `json:"custom_fields"`
-	Notes        string         `json:"notes"`
+	LastName     string         `json:"last_name,omitempty"`
+	Email        string         `json:"email,omitempty"`
+	Phone        string         `json:"phone,omitempty"`
+	JobTitle     string         `json:"job_title,omitempty"`
+	CompanyID    string         `json:"company_id,omitempty"`
+	OwnerID      string         `json:"owner_id,omitempty"`
+	Status       string         `json:"status,omitempty"`
+	Tags         []string       `json:"tags,omitempty"`
+	CustomFields map[string]any `json:"custom_fields,omitempty"`
+	Notes        string         `json:"notes,omitempty"`
 }
 
 // ListInput holds pagination and filter params.

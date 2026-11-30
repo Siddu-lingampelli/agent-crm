@@ -39,11 +39,11 @@ func (s *Service) SetJobPool(pool *jobs.Pool) {
 // CreateInput is the input for creating a workflow.
 type CreateInput struct {
 	Name          string               `json:"name"`
-	Description   string               `json:"description"`
+	Description   string               `json:"description,omitempty"`
 	TriggerType   model.TriggerType    `json:"trigger_type"`
-	TriggerConfig map[string]any       `json:"trigger_config"`
-	Steps         []model.WorkflowStep `json:"steps"`
-	Status        model.WorkflowStatus `json:"status"`
+	TriggerConfig map[string]any       `json:"trigger_config,omitempty"`
+	Steps         []model.WorkflowStep `json:"steps,omitempty"`
+	Status        model.WorkflowStatus `json:"status,omitempty"`
 }
 
 // Create creates a workflow.

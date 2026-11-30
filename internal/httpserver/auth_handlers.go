@@ -21,10 +21,10 @@ import (
 // process-wide limiter doubled as a brute-force defence and a self-DoS: one
 // attacker could lock every legitimate user out of logging in.
 type loginThrottle struct {
-	mu      sync.Mutex
-	byKey   map[string]*trackedLimiter
-	global  *rate.Limiter
-	lastGC  time.Time
+	mu     sync.Mutex
+	byKey  map[string]*trackedLimiter
+	global *rate.Limiter
+	lastGC time.Time
 }
 
 type trackedLimiter struct {
@@ -82,9 +82,9 @@ func (t *loginThrottle) allow(email, peerIP string) bool {
 
 // AuthHandler wraps the auth functions for HTTP.
 type AuthHandler struct {
-	db        *db.DB
-	options   auth.SessionOptions
-	throttle  *loginThrottle
+	db       *db.DB
+	options  auth.SessionOptions
+	throttle *loginThrottle
 }
 
 // NewAuthHandler returns a handler for auth endpoints.
