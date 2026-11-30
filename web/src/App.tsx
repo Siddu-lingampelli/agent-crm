@@ -29,6 +29,7 @@ const LoginPage = lazy(() => import('./LoginPage').then(module => ({ default: mo
 const SignupPage = lazy(() => import('./SignupPage').then(module => ({ default: module.SignupPage })))
 const HomePage = lazy(() => import('./HomePage').then(module => ({ default: module.HomePage })))
 const DashboardPage = lazy(() => import('./DashboardPage').then(module => ({ default: module.DashboardPage })))
+const NotFoundPage = lazy(() => import('./NotFoundPage').then(module => ({ default: module.NotFoundPage })))
 
 
 const navigation: Array<{ name: string; href: string; icon: React.ReactNode }> = [
@@ -300,7 +301,7 @@ const routes = [
     ),
   },
   { path: '/activity', element: <LegacyActivityRedirect /> },
-  { path: '*', element: <Navigate to="/dashboard" replace /> },
+  { path: '*', element: <NotFoundPage /> },
   {
     path: '/login',
     element: <LoginPage />,

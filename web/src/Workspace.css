@@ -272,3 +272,25 @@ html:has(.workspace), body:has(.workspace) { height: 100%; min-height: 0; overfl
 .workspace :is(.border-neutral-200,.border-gray-200) { border-color:var(--surface-border) !important; }
 .workspace .border-black { border-color:var(--color-orange) !important; }
 .workspace .text-black { color:#33475b !important; }
+
+/* ---------- 404 not found ---------- */
+.notfound { display: flex; align-items: center; justify-content: center; min-height: 100dvh; padding: 40px 24px; background: var(--surface-muted, #f5f7fa); }
+.notfound-card { display: flex; flex-direction: column; align-items: center; gap: 14px; width: 100%; max-width: 460px; padding: 44px 36px 38px; background: var(--surface-card); border: 1px solid var(--surface-border, #dfe3eb); border-radius: 10px; text-align: center; }
+.notfound-card > img { width: 34px; height: 34px; }
+.notfound-code { margin: 0; color: var(--color-orange); font: 700 44px/1 'Inter', sans-serif; letter-spacing: -.04em; }
+.notfound h1 { margin: 0; color: #33475b; font: 600 21px/1.35 'Inter', sans-serif; letter-spacing: -.035em; }
+.notfound-path { margin: 0; color: #6b7c93; font-size: 12.5px; }
+.notfound-path code { padding: 2px 6px; background: var(--surface-muted, #f1f5f9); border-radius: 4px; color: #33475b; font-family: ui-monospace, 'SFMono-Regular', Menlo, monospace; font-size: 11.5px; word-break: break-all; }
+.notfound-hint { margin: 0; color: #8a97a8; font-size: 12px; }
+.notfound-links { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 4px; }
+.notfound-links a { padding: 7px 13px; background: var(--surface-muted, #f1f5f9); border-radius: 5px; color: #33475b; font: 500 12px 'Inter', sans-serif; text-decoration: none; }
+.notfound-links a:hover { background: var(--color-orange-light); color: var(--color-orange); }
+.notfound-actions { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; margin-top: 10px; }
+.notfound-actions button, .notfound-actions .notfound-primary { padding: 11px 18px; min-height: 44px; border: 1px solid var(--surface-border, #dfe3eb); border-radius: 5px; background: var(--surface-card); color: #33475b; font: 500 12px 'Inter', sans-serif; cursor: pointer; text-decoration: none; }
+.notfound-actions .notfound-primary { background: var(--color-orange); border-color: var(--color-orange); color: #fff; }
+.notfound-actions button:hover { border-color: var(--color-orange); color: var(--color-orange); }
+.notfound-actions .notfound-primary:hover { background: var(--color-orange-hover); border-color: var(--color-orange-hover); color: #fff; }
+@media (max-width: 560px) {
+  .notfound-card { padding: 32px 22px 28px; }
+  .notfound-actions button, .notfound-actions .notfound-primary { flex: 1; }
+}

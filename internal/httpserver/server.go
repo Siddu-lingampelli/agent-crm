@@ -10,6 +10,8 @@ import (
 	"runtime"
 	"strings"
 	"time"
+
+	"crm.local/internal/jsonutil"
 )
 
 // Server is a thin wrapper over net/http that enforces request
@@ -102,7 +104,9 @@ func (s *Server) ServeStatic(prefix, fsPath string) {
 			strings.HasPrefix(r.URL.Path, "/t/")
 
 		if isAPIPath {
-			http.NotFound(w, r)
+			// API prefixes that no route matched: answer with the canonical JSON
+			// error envelope so API clients parse failures uniformly.
+			jsonutil.Error(w, http.StatusNotFound, "not_found", "resource not found")
 			return
 		}
 
@@ -195,7 +199,12 @@ func (s *Server) Handler() http.Handler {
 			return
 		}
 
-		// Nothing matched
+		// Nothing matched. API paths get the canonical JSON error envelope so
+		// clients parse errors uniformly; anything else is a static 404.
+		if strings.HasPrefix(r.URL.Path, "/api/") {
+			jsonutil.Error(w, http.StatusNotFound, "not_found", "resource not found")
+			return
+		}
 		http.NotFound(w, r)
 	})
 	// Shared protections must run before routing and before authentication,
