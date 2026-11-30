@@ -292,5 +292,8 @@ html:has(.workspace), body:has(.workspace) { height: 100%; min-height: 0; overfl
 .notfound-actions .notfound-primary:hover { background: var(--color-orange-hover); border-color: var(--color-orange-hover); color: #fff; }
 @media (max-width: 560px) {
   .notfound-card { padding: 32px 22px 28px; }
-  .notfound-actions button, .notfound-actions .notfound-primary { flex: 1; }
+  /* One action per row: flex:1 alone leaves both too wide to sit side by
+     side, so the primary button overflows the card's padding. */
+  .notfound-actions { flex-direction: column; align-items: stretch; }
+  .notfound-actions > * { width: 100%; }
 }
