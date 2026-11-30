@@ -51,6 +51,10 @@ type Config struct {
 	BlockPrivateHosts *bool
 	// AllowedCIDRs exempts specific networks from the private-host block (dev/testing).
 	AllowedCIDRs []string
+	// InsecureSkipTLSVerify disables IMAP server certificate verification.
+	// Defaults to false; CRM_MAIL_INSECURE_SKIP_VERIFY=1 opts out (local dev
+	// only, e.g. testing against a stub with a self-signed certificate).
+	InsecureSkipTLSVerify bool
 }
 
 // Service provides mail connection, inbox and tracking logic.
@@ -81,6 +85,9 @@ func New(repo *repository.MailRepository, contacts *repository.ContactRepository
 	if cfg.BlockPrivateHosts == nil {
 		b := os.Getenv("CRM_MAIL_ALLOW_PRIVATE_HOSTS") != "1"
 		cfg.BlockPrivateHosts = &b
+	}
+	if !cfg.InsecureSkipTLSVerify {
+		cfg.InsecureSkipTLSVerify = os.Getenv("CRM_MAIL_INSECURE_SKIP_VERIFY") == "1"
 	}
 	return &Service{repo: repo, contacts: contacts, leads: leads, cfg: cfg, log: log}
 }
@@ -637,8 +644,14 @@ func (s *Service) withIMAPClient(ctx context.Context, c *model.MailConnection, f
 		closeConn()
 		return fmt.Errorf("set imap deadline: %w", err)
 	}
+	tlsConfig := &tls.Config{ServerName: c.IMAPHost, MinVersion: tls.VersionTLS12}
+	if s.cfg.InsecureSkipTLSVerify {
+		// Dev-only opt-out (CRM_MAIL_INSECURE_SKIP_VERIFY=1) for stub servers
+		// with self-signed certificates on loopback.
+		tlsConfig.InsecureSkipVerify = true
+	}
 	if c.UseTLS {
-		tlsConn := tls.Client(conn, &tls.Config{ServerName: c.IMAPHost, MinVersion: tls.VersionTLS12})
+		tlsConn := tls.Client(conn, tlsConfig)
 		if err := tlsConn.HandshakeContext(ctx); err != nil {
 			closeConn()
 			return fmt.Errorf("imap tls handshake: %w", err)
@@ -659,7 +672,7 @@ func (s *Service) withIMAPClient(ctx context.Context, c *model.MailConnection, f
 		if !supported {
 			return fmt.Errorf("imap server must support STARTTLS when implicit TLS is disabled")
 		}
-		if err := cl.StartTLS(&tls.Config{ServerName: c.IMAPHost, MinVersion: tls.VersionTLS12}); err != nil {
+		if err := cl.StartTLS(tlsConfig); err != nil {
 			return fmt.Errorf("imap starttls: %w", err)
 		}
 	}

@@ -5,8 +5,15 @@ package main
 
 import (
 	"bytes"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
 	"fmt"
 	"log"
+	"math/big"
 	"net"
 	"os"
 	"time"
@@ -89,6 +96,32 @@ func (b *stubBackend) AnonymousLogin(info *imap.ConnInfo) (backend.User, error) 
 	return nil, fmt.Errorf("anonymous login disabled")
 }
 
+// selfSignedTLSConfig builds an in-memory self-signed certificate so the
+// stub can offer STARTTLS on loopback without any files on disk.
+func selfSignedTLSConfig() *tls.Config {
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		log.Fatal(err)
+	}
+	tmpl := x509.Certificate{
+		SerialNumber:          big.NewInt(1),
+		Subject:               pkix.Name{CommonName: "imapstub.local"},
+		NotBefore:             time.Now().Add(-time.Hour),
+		NotAfter:              time.Now().Add(24 * time.Hour),
+		KeyUsage:              x509.KeyUsageDigitalSignature | x509.KeyUsageKeyEncipherment,
+		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+		BasicConstraintsValid: true,
+		DNSNames:              []string{"localhost", "imapstub.local"},
+		IPAddresses:           []net.IP{net.ParseIP("127.0.0.1"), net.ParseIP("::1")},
+	}
+	der, err := x509.CreateCertificate(rand.Reader, &tmpl, &tmpl, &key.PublicKey, key)
+	if err != nil {
+		log.Fatal(err)
+	}
+	cert := tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key}
+	return &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12}
+}
+
 func main() {
 	port := "1993"
 	if len(os.Args) > 1 {
@@ -97,6 +130,9 @@ func main() {
 	be := &stubBackend{inner: memory.New()}
 	s := server.New(be)
 	s.AllowInsecureAuth = true
+	// Advertise STARTTLS so SSRF-safe clients can upgrade a plaintext
+	// connection (dev-only, loopback; self-signed cert generated in memory).
+	s.TLSConfig = selfSignedTLSConfig()
 	ln, err := net.Listen("tcp", "127.0.0.1:"+port)
 	if err != nil {
 		log.Fatal(err)

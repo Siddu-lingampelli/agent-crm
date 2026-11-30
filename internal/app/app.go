@@ -509,7 +509,7 @@ func (a *App) registerRoutes(srv *httpserver.Server) {
 
 	// MCP endpoint (public - handles its own auth via API keys or OAuth JWT)
 	srv.HandleFuncNoAuth("/mcp", a.handleMCP)
-	srv.HandleFunc("/api/v1/mcp", a.handleMCP)
+	srv.HandleFuncNoAuth("/api/v1/mcp", a.handleMCP)
 
 	// OAuth 2.1 endpoints for MCP clients (RFC 8414/9728 discovery, DCR, auth code + PKCE)
 	if a.cfg.Security.OAuthEnabled {
