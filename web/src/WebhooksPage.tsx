@@ -210,7 +210,7 @@ export function WebhooksPage() {
     { key: 'last_success_at', header: 'Last Success', render: (w: Webhook) => w.last_success_at ? new Date(w.last_success_at).toLocaleString() : 'Never' },
     { key: 'actions', header: 'Actions', render: (w: Webhook) => (
       <div className="flex items-center gap-1">
-        <button onClick={() => handleTest(w)} className="p-1.5 text-neutral-400 hover:text-blue-500" title="Test" disabled={testLoading === w.id}>
+        <button onClick={() => handleTest(w)} className="p-1.5 text-neutral-400 hover:text-orange-500" title="Test" disabled={testLoading === w.id}>
           {testLoading === w.id ? <Loader2 className="loading-spinner w-4 h-4" /> : <TestTube className="w-4 h-4" />}
         </button>
         <button onClick={() => handleEdit(w)} className="p-1.5 text-neutral-400 hover:text-black dark:hover:text-white" title="Edit"><Edit className="w-4 h-4" /></button>

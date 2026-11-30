@@ -12,7 +12,7 @@
   --orange: var(--color-orange);
   --ink-1: #1a2332;
   --ink-2: #4b5a6e;
-  --ink-3: #7a8899;
+  --ink-3: #64748b;
   --card: #ffffff;
   --card-ring: #e8ecf1;
   --card-shadow: 0 1px 2px rgb(16 24 40 / .05), 0 1px 3px rgb(16 24 40 / .04);
@@ -45,7 +45,10 @@
 
 /* ---------- header ---------- */
 .pageHeader { display: flex; align-items: flex-end; justify-content: space-between; gap: 18px; margin-bottom: 16px; }
-.pageHeader h1 { font-size: 26px; font-weight: 650; line-height: 1.15; letter-spacing: -.03em; }
+/* Explicit ink: .page sets `color: inherit` on headings, so without this the
+     h1 inherits whatever the nearest ancestor resolves to — which on some
+     routes is a muted gray, giving the page title poor contrast. */
+.pageHeader h1 { color: var(--ink-1); font-size: 26px; font-weight: 650; line-height: 1.15; letter-spacing: -.03em; }
 .headerActions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .primaryButton, .secondaryButton { display: inline-flex; min-height: 36px; align-items: center; justify-content: center; gap: 7px; padding: 7px 13px; border: 1px solid var(--card-ring); border-radius: var(--radius-ctl); background: var(--card); color: var(--ink-1); font-size: 13px; font-weight: 550; line-height: 1.3; white-space: nowrap; box-shadow: var(--card-shadow); transition: background .12s ease, border-color .12s ease, box-shadow .12s ease; }
 .primaryButton { border-color: var(--orange); background: var(--orange); color: #fff; }
@@ -64,8 +67,8 @@
 .currencySelect select { min-height: 30px; max-width: 104px; padding: 4px 26px 4px 10px; border: 1px solid var(--card-ring); border-radius: var(--radius-ctl); background: var(--card); color: var(--ink-1); font-size: 12px; font-weight: 550; cursor: pointer; }
 
 /* ---------- notice ---------- */
-.notice { display: flex; align-items: center; gap: 10px; margin-bottom: 16px; padding: 10px 12px; border: 1px solid #a7f3d0; border-radius: var(--radius-ctl); background: #ecfdf5; color: #065f46; font-size: 12.5px; }
-.notice svg { flex-shrink: 0; color: #059669; }
+.notice { display: flex; align-items: center; gap: 10px; margin-bottom: 16px; padding: 10px 12px; border: 1px solid #fed7aa; border-radius: var(--radius-ctl); background: #fff7ed; color: #9a3412; font-size: 12.5px; }
+.notice svg { flex-shrink: 0; color: #c2410c; }
 .notice > span { flex: 1; }
 .notice button { display: grid; width: 26px; height: 26px; flex-shrink: 0; place-items: center; border: 0; border-radius: 6px; background: transparent; color: currentColor; }
 .notice button:hover { background: rgb(5 150 105 / .12); }
@@ -75,7 +78,7 @@
 .panel:hover { box-shadow: var(--card-shadow-hover); }
 .panel > div[aria-busy] { display: flex; min-width: 0; min-height: 0; flex: 1; flex-direction: column; }
 .panelHeader { display: flex; min-height: 0; flex-shrink: 0; align-items: flex-start; justify-content: space-between; gap: 14px; margin-bottom: 12px; }
-.panelHeader h2 { font-size: 14.5px; font-weight: 650; letter-spacing: -.012em; line-height: 1.3; }
+.panelHeader h2 { color: var(--ink-1); font-size: 14.5px; font-weight: 650; letter-spacing: -.012em; line-height: 1.3; }
 .panelHeader p { margin-top: 3px; color: var(--ink-3); font-size: 11.5px; line-height: 1.45; }
 .textLink { display: inline-flex; align-items: center; gap: 4px; color: var(--orange) !important; font-size: 11.5px; font-weight: 550; line-height: 1.5; white-space: nowrap; }
 .textLink:hover { text-decoration: underline; text-underline-offset: 3px; }
@@ -119,7 +122,9 @@
 .stageName > i { width: 9px; height: 9px; flex-shrink: 0; border-radius: 3px; }
 .dotOpen { background: var(--stage-open); }
 .dotWon { background: var(--stage-won); }
-.dotLost { background: var(--stage-lost); }
+/* Lost is the same shape hollowed out rather than a second filled square, so
+   status does not rest on near-identical fills. */
+.dotLost { background: transparent; border: 1.5px solid var(--stage-lost); }
 .stageCount { display: flex; align-items: center; gap: 10px; color: var(--ink-2); font-size: 11.5px; font-variant-numeric: tabular-nums; }
 /* Thin bar with a rounded data-end, on a recessive track. */
 .stageTrack { display: block; width: 100%; height: 8px; overflow: hidden; border-radius: 4px; background: #eef1f5; }
@@ -237,7 +242,7 @@
 .leadItem > div { min-width: 0; flex: 1; }
 .leadItem strong { display: block; font-size: 12.5px; font-weight: 600; overflow-wrap: anywhere; }
 .leadItem span:not(.leadAvatar):not(.newBadge) { display: block; margin-top: 2px; color: var(--ink-3); font-size: 10.5px; overflow-wrap: anywhere; }
-.newBadge { flex-shrink: 0; padding: 2px 8px; border-radius: 999px; background: #ecfdf5; color: #047857; font-size: 9.5px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+.newBadge { flex-shrink: 0; padding: 2px 8px; border-radius: 999px; background: #fff7ed; color: #c2410c; font-size: 9.5px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
 
 /* ---------- history ---------- */
 .historyList { display: flex; min-height: 0; flex: 1; flex-direction: column; gap: 2px; margin: 0; padding: 0; list-style: none; }
@@ -333,46 +338,4 @@
 @media (prefers-reduced-motion: reduce) {
   .spinning { animation: none; }
   .panel, .taskRow, .pipelineRow, .leadItem, .historyList li, .agendaItem { transition: none; }
-}
-
-/* Dark mode: selected steps against the dark surface, not a flipped light set.
-   Chart hues keep their identity; the current-month bar brightens one step so
-   it still reads as the emphasis on a dark ground. */
-@media (prefers-color-scheme: dark) {
-  .page {
-    --ink-1: #eef2f7;
-    --ink-2: #aebac9;
-    --ink-3: #7f8d9e;
-    --card: #151b24;
-    --card-ring: #26303c;
-    --card-shadow: 0 1px 2px rgb(0 0 0 / .4);
-    --card-shadow-hover: 0 2px 4px rgb(0 0 0 / .45), 0 6px 16px rgb(0 0 0 / .35);
-    --stage-open: #FF7A45;
-    --stage-won: #E5E7EB;
-    --stage-lost: #6B7280;
-  }
-  .panelHeader p, .contextBar, .panelFooter { color: var(--ink-3); }
-  .empty { border-color: #2c3743; background: #131922; }
-  .empty span { color: var(--ink-3); }
-  .taskRow:hover, .pipelineRow:hover, .leadItem:hover, .historyList li:hover, .agendaItem:hover { background: #1a222c; }
-  .taskRow, .pipelineLabels, .pipelineSummary, .performanceGrid, .dealMeta, .historyList time { border-color: #232c37; }
-  .stageTrack { background: #232c37; }
-  .chartTrack { border-bottom-color: #2c3743; }
-  .chartTrack > i { background: #7c4a33; }
-  .chartTrack > i.currentBar { background: #FF7A45; }
-  .dealsTable th, .taskTabs > button, .dealTabs > button, .revenueHeading > div > span, .performanceGrid > div > span { color: var(--ink-3); }
-  .dealsTable td, .taskRow > div > a, .leadItem strong { border-color: #232c37; }
-  .historyIcon { background: #202834; color: var(--ink-3); }
-  .historyList a > span, .historyList code, .leadAvatar { background: #202834; }
-  .leadAvatar { color: #fdba74; }
-  .newBadge { background: #052e21; color: #4ade80; }
-  .scopeTag, .taskTabs button > span { background: #202834; color: var(--ink-2); }
-  .taskTabs > button.activeTab > span { background: #2a1a12; color: #fdba74; }
-  .notice { border-color: #10403a; background: #062019; color: #6ee7b7; }
-  .panelError { border-color: #4c1d1d; background: #200d0d; color: #fca5a5; }
-  .panelError button { border-color: #7f1d1d; background: #200d0d; color: #fca5a5; }
-  .primaryButton, .secondaryButton { background: #1a222c; border-color: #2c3743; color: var(--ink-1); }
-  .primaryButton { background: var(--orange); border-color: var(--orange); color: #fff; }
-  .completeTask { border-color: #2c3743; background: transparent; }
-  .currencySelect select { background: #1a222c; border-color: #2c3743; color: var(--ink-1); }
 }

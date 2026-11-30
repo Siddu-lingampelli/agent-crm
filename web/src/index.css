@@ -957,8 +957,8 @@
   .confirm-dialog-message { margin: 0; color: #526174; font-size: 14px; line-height: 1.55; overflow-wrap: anywhere; }
   .confirm-dialog .modal-footer { gap: 8px; padding: 10px 22px; border-radius: 0; background: #fff; }
   .confirm-dialog .modal-footer > button { min-height: 36px; padding: 0 14px; border-radius: 6px; font-size: 13px; font-weight: 600; }
-  .confirm-dialog .modal-footer .btn-danger { border-color: #dc3d3d; background: #dc3d3d; color: #fff; }
-  .confirm-dialog .modal-footer .btn-danger:hover:not(:disabled) { border-color: #c93232; background: #c93232; }
+  .confirm-dialog .modal-footer .btn-danger { border-color: #b91c1c; background: #b91c1c; color: #fff; }
+  .confirm-dialog .modal-footer .btn-danger:hover:not(:disabled) { border-color: #991b1b; background: #991b1b; }
 
   /* ========================================
      TOASTS

@@ -892,10 +892,10 @@ export function ToastContainer({ toasts, onRemove }: ToastContainerProps) {
           className={`toast toast-${toast.type} flex items-start gap-3 px-4 py-3 rounded-xl shadow-xl border animate-slide-in-right`}
         >
           <div className="toast-icon flex-shrink-0 mt-0.5">
-            {toast.type === 'success' && <Check className="w-5 h-5 text-green-600" />}
+            {toast.type === 'success' && <Check className="w-5 h-5 text-orange-600" />}
             {toast.type === 'error' && <X className="w-5 h-5 text-red-600" />}
-            {toast.type === 'warning' && <AlertTriangle className="w-5 h-5 text-amber-600" />}
-            {toast.type === 'info' && <Info className="w-5 h-5 text-blue-600" />}
+            {toast.type === 'warning' && <AlertTriangle className="w-5 h-5 text-orange-600" />}
+            {toast.type === 'info' && <Info className="w-5 h-5 text-neutral-700" />}
           </div>
           <div className="toast-content flex-1 min-w-0">
             {toast.title && <p className="toast-title">{toast.title}</p>}
@@ -1119,13 +1119,15 @@ export function Avatar({ src, alt, name, size = 'md', status, className = '' }: 
   };
 
   const getColorFromName = (name: string) => {
+    // Charcoal / white / orange only: initials avatars cycle through orange
+    // tints and charcoal inks rather than six unrelated hues.
     const colors = [
       'bg-orange-100 text-orange-700',
-      'bg-green-100 text-green-700',
-      'bg-amber-100 text-amber-700',
-      'bg-blue-100 text-blue-700',
-      'bg-purple-100 text-purple-700',
-      'bg-pink-100 text-pink-700',
+      'bg-neutral-900 text-white',
+      'bg-orange-200 text-orange-800',
+      'bg-neutral-100 text-neutral-800',
+      'bg-orange-50 text-orange-700',
+      'bg-neutral-200 text-neutral-900',
     ];
     let hash = 0;
     for (let i = 0; i < name.length; i++) {
