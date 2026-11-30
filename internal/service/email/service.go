@@ -36,6 +36,7 @@ type SMTPConfig struct {
 // (open pixel + click redirects) to outbound emails at send time.
 type Tracker interface {
 	EnsureTracking(ctx context.Context, workspaceID, emailID string) (string, error)
+	SetAllowedClickTargets(ctx context.Context, emailID string, targets []string) error
 	InjectPixel(bodyHTML, token string) string
 	RewriteLinks(token, bodyHTML string) string
 }
@@ -470,6 +471,11 @@ func (s *Service) doSend(ctx context.Context, email *model.Email, cfg *SMTPConfi
 	bodyHTML := email.BodyHTML
 	if t := s.trackerSnapshot(); t != nil && bodyHTML != "" {
 		if tok, terr := t.EnsureTracking(ctx, email.WorkspaceID, email.ID); terr == nil && tok != "" {
+			// Record the real link targets first: the click-tracking endpoint
+			// only redirects to URLs the recipient could actually click.
+			if serr := t.SetAllowedClickTargets(ctx, email.ID, security.ExtractLinkTargets(bodyHTML)); serr != nil {
+				s.log.Warn("tracking target allowlist not recorded", "email", email.ID, "error", serr)
+			}
 			bodyHTML = t.RewriteLinks(tok, bodyHTML)
 			bodyHTML = t.InjectPixel(bodyHTML, tok)
 		}

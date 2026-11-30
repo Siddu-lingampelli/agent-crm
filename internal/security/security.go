@@ -549,3 +549,35 @@ func newCSRFToken(n int) (string, error) {
 	}
 	return base64.RawURLEncoding.EncodeToString(buf), nil
 }
+
+// ExtractLinkTargets returns the absolute http(s) URLs that appear as link
+// targets in an HTML email body, in document order and deduplicated.
+//
+// It is used to record the allowlist of URLs a tracked email may redirect to,
+// so the public click-tracking endpoint cannot be used as an open redirector.
+// Kept in this leaf package (imported by both the email and mail services)
+// rather than in either service, which would create an import cycle.
+func ExtractLinkTargets(html string) []string {
+	seen := map[string]bool{}
+	out := []string{}
+	rest := html
+	for {
+		idx := strings.Index(rest, `href="http`)
+		if idx < 0 {
+			break
+		}
+		rest = rest[idx+len(`href="`):]
+		end := strings.Index(rest, `"`)
+		if end < 0 {
+			break
+		}
+		target := rest[:end]
+		rest = rest[end+1:]
+		if target == "" || seen[target] {
+			continue
+		}
+		seen[target] = true
+		out = append(out, target)
+	}
+	return out
+}

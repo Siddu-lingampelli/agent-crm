@@ -44,6 +44,17 @@ func openTestDB(t *testing.T) *sql.DB {
 			t.Fatalf("exec migration stmt: %v\n%s", err, s)
 		}
 	}
+	// 00015 adds email_tracking.allowed_targets, used by the click-target
+	// allowlist that keeps the tracking endpoint from being an open redirector.
+	alter, err := os.ReadFile("../../../db/migrations/00015_tracking_click_targets.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range splitSQL(string(alter)) {
+		if _, err := db.Exec(s); err != nil {
+			t.Fatalf("exec migration stmt: %v\n%s", err, s)
+		}
+	}
 	t.Cleanup(func() { _ = db.Close() })
 	return db
 }
@@ -203,6 +214,15 @@ func TestTrackingLifecycle(t *testing.T) {
 	click := svc.TrackingClickURL(tok, "https://example.com/pricing")
 	if !strings.HasPrefix(click, "http://crm.test/t/c/"+tok+"?u=") {
 		t.Fatalf("bad click url: %s", click)
+	}
+	// Allowlist the link that was actually in the email body, as the send path
+	// does; a click target outside this list is refused.
+	if err := svc.SetAllowedClickTargets(ctx, "em1", []string{"https://example.com/pricing"}); err != nil {
+		t.Fatal(err)
+	}
+	// An unlisted target must not be redirectable.
+	if err := svc.RecordEvent(ctx, tok, "click", "https://evil.example.com", "1.2.3.4", "UA"); err == nil {
+		t.Fatal("expected a click outside the allowlist to be refused")
 	}
 	// record events
 	if err := svc.RecordEvent(ctx, tok, "open", "", "1.2.3.4", "UA"); err != nil {

@@ -320,9 +320,10 @@ func (s *Service) GetApiKey(ctx context.Context, actor permissions.AuthContext, 
 // endpoint: the caller picks an agent, and the key comes back with full
 // read/write access — no manual per-scope toggling.
 //
-// Unlike CreateApiKey, it does not re-check each scope against the actor's
-// own grants: the owner session already owns every scope, and the point of
-// this convenience path is to grant the full set without listing them.
+// Every granted scope still has to be within the agent's own grant, mirroring
+// CreateApiKey, so a key can never exceed its agent. ValidateApiKey also
+// intersects scopes with the agent on every use, so this is belt-and-braces
+// rather than the only line of defence.
 func (s *Service) CreateMCPKey(ctx context.Context, actor permissions.AuthContext, agentID, name string) (string, *model.APIKey, error) {
 	if err := permissions.Authorize(actor, "agents:write"); err != nil {
 		return "", nil, err
@@ -345,6 +346,13 @@ func (s *Service) CreateMCPKey(ctx context.Context, actor permissions.AuthContex
 	}
 
 	scopes := auth.OwnerScopes()
+	// Belt-and-braces: the stored scopes are intersected with the agent's
+	// grant on every use, but refuse to persist anything wider here too.
+	for _, scope := range scopes {
+		if !permissions.HasScope(agent.Scopes, scope) {
+			return "", nil, permissions.ErrScopeDenied
+		}
+	}
 	rawKey, prefix, hash := repository.GenerateAPIKey()
 	now := time.Now().UTC()
 

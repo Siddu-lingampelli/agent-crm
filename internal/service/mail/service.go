@@ -851,6 +851,19 @@ func linkRelated(ctx context.Context, s *Service, workspaceID string, in *model.
 // TrackingEnabled reports whether tracking URLs can be built (base URL configured).
 func (s *Service) TrackingBase() string { return s.cfg.TrackingBaseURL }
 
+// SetAllowedClickTargets records which links a tracked email may redirect to.
+// It is idempotent and safe to call once the body is known.
+func (s *Service) SetAllowedClickTargets(ctx context.Context, emailID string, targets []string) error {
+	t, err := s.repo.GetTrackingByEmail(ctx, emailID)
+	if err != nil {
+		return err
+	}
+	if t == nil {
+		return fmt.Errorf("no tracking row for email %s", emailID)
+	}
+	return s.repo.UpdateAllowedTargets(ctx, t.ID, targets)
+}
+
 // EnsureTracking creates a tracking row for an outbound email if missing.
 // Returns the tracking token.
 func (s *Service) EnsureTracking(ctx context.Context, workspaceID, emailID string) (string, error) {
@@ -909,6 +922,13 @@ func (s *Service) RecordEvent(ctx context.Context, token, eventType, targetURL, 
 	if t == nil {
 		return fmt.Errorf("unknown token")
 	}
+	// Only links that were actually in the email may be redirected to. This
+	// keeps the tracking endpoint from acting as an open redirector.
+	if eventType == "click" {
+		if !allowedClickTarget(t, targetURL) {
+			return fmt.Errorf("target is not a link in this email")
+		}
+	}
 	ev := &model.EmailEvent{
 		ID:          uuid.New(),
 		TrackingID:  t.ID,
@@ -947,7 +967,6 @@ func (s *Service) RewriteLinks(token, html string) string {
 	if s.cfg.TrackingBaseURL == "" || token == "" {
 		return html
 	}
-	// Simple, safe rewrite: href="http..." -> href="<click url>"
 	var b strings.Builder
 	rest := html
 	for {
@@ -968,6 +987,21 @@ func (s *Service) RewriteLinks(token, html string) string {
 		b.WriteString(`href="` + s.TrackingClickURL(token, target) + `"`)
 	}
 	return b.String()
+}
+
+// allowedClickTarget reports whether target was a link in the tracked email.
+// An empty allowlist is treated as a closed list, so a token whose email
+// contained no links cannot be redirected anywhere.
+func allowedClickTarget(t *model.EmailTracking, target string) bool {
+	if target == "" {
+		return false
+	}
+	for _, allowed := range t.AllowedTargets {
+		if allowed == target {
+			return true
+		}
+	}
+	return false
 }
 
 // newToken returns a URL-safe random token.

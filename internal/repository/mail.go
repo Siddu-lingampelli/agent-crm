@@ -4,6 +4,7 @@ package repository
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
@@ -377,11 +378,11 @@ func (r *MailRepository) CreateTracking(ctx context.Context, t *model.EmailTrack
         INSERT OR IGNORE INTO email_tracking (
             id, workspace_id, email_id, token, open_count, click_count,
             first_opened_at, last_opened_at, first_clicked_at, last_clicked_at,
-            delivered, bounced, bounce_reason, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            delivered, bounced, bounce_reason, created_at, allowed_targets
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		t.ID, t.WorkspaceID, t.EmailID, t.Token, t.OpenCount, t.ClickCount,
 		t.FirstOpenedAt, t.LastOpenedAt, t.FirstClickedAt, t.LastClickedAt,
-		t.Delivered, t.Bounced, t.BounceReason, t.CreatedAt)
+		t.Delivered, t.Bounced, t.BounceReason, t.CreatedAt, encodeTargets(t.AllowedTargets))
 	if err != nil {
 		return false, fmt.Errorf("insert email tracking: %w", err)
 	}
@@ -395,9 +396,9 @@ func (r *MailRepository) CreateTracking(ctx context.Context, t *model.EmailTrack
 func scanTracking(row interface{ Scan(...any) error }) (*model.EmailTracking, error) {
 	var t model.EmailTracking
 	var deliv, bounced bool
-	var fOpen, lOpen, fClick, lClick, createdAt sql.NullString
+	var fOpen, lOpen, fClick, lClick, createdAt, allowed sql.NullString
 	err := row.Scan(&t.ID, &t.WorkspaceID, &t.EmailID, &t.Token, &t.OpenCount, &t.ClickCount,
-		&fOpen, &lOpen, &fClick, &lClick, &deliv, &bounced, &t.BounceReason, &createdAt)
+		&fOpen, &lOpen, &fClick, &lClick, &deliv, &bounced, &t.BounceReason, &createdAt, &allowed)
 	if err != nil {
 		return nil, err
 	}
@@ -410,16 +411,40 @@ func scanTracking(row interface{ Scan(...any) error }) (*model.EmailTracking, er
 	if createdAt.Valid {
 		t.CreatedAt = parseTime(createdAt.String)
 	}
+	if allowed.Valid && strings.TrimSpace(allowed.String) != "" {
+		t.AllowedTargets = decodeTargets(allowed.String)
+	}
 	return &t, nil
 }
 
+// decodeTargets parses the JSON array stored in email_tracking.allowed_targets.
+func decodeTargets(raw string) []string {
+	var out []string
+	_ = json.Unmarshal([]byte(raw), &out)
+	return out
+}
+
+// encodeTargets serialises a target allowlist for storage.
+func encodeTargets(targets []string) string {
+	if len(targets) == 0 {
+		return ""
+	}
+	raw, err := json.Marshal(targets)
+	if err != nil {
+		return ""
+	}
+	return string(raw)
+}
+
+const trackingColumns = `
+    id, workspace_id, email_id, token, open_count, click_count,
+    first_opened_at, last_opened_at, first_clicked_at, last_clicked_at,
+    delivered, bounced, bounce_reason, created_at, allowed_targets
+`
+
 // GetTrackingByToken loads tracking by its public token (for the tracking endpoints).
 func (r *MailRepository) GetTrackingByToken(ctx context.Context, token string) (*model.EmailTracking, error) {
-	row := r.db.QueryRowContext(ctx, `
-        SELECT id, workspace_id, email_id, token, open_count, click_count,
-               first_opened_at, last_opened_at, first_clicked_at, last_clicked_at,
-               delivered, bounced, bounce_reason, created_at
-        FROM email_tracking WHERE token = ?`, token)
+	row := r.db.QueryRowContext(ctx, `SELECT `+trackingColumns+` FROM email_tracking WHERE token = ?`, token)
 	t, err := scanTracking(row)
 	if err == sql.ErrNoRows {
 		return nil, nil
@@ -429,16 +454,18 @@ func (r *MailRepository) GetTrackingByToken(ctx context.Context, token string) (
 
 // GetTrackingByEmail loads tracking for an email id.
 func (r *MailRepository) GetTrackingByEmail(ctx context.Context, emailID string) (*model.EmailTracking, error) {
-	row := r.db.QueryRowContext(ctx, `
-        SELECT id, workspace_id, email_id, token, open_count, click_count,
-               first_opened_at, last_opened_at, first_clicked_at, last_clicked_at,
-               delivered, bounced, bounce_reason, created_at
-        FROM email_tracking WHERE email_id = ?`, emailID)
+	row := r.db.QueryRowContext(ctx, `SELECT `+trackingColumns+` FROM email_tracking WHERE email_id = ?`, emailID)
 	t, err := scanTracking(row)
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}
 	return t, err
+}
+
+// UpdateAllowedTargets replaces the click-target allowlist for a tracking row.
+func (r *MailRepository) UpdateAllowedTargets(ctx context.Context, trackingID string, targets []string) error {
+	_, err := r.db.ExecContext(ctx, `UPDATE email_tracking SET allowed_targets = ? WHERE id = ?`, encodeTargets(targets), trackingID)
+	return err
 }
 
 // RecordEvent inserts one engagement event and updates the aggregate counters.

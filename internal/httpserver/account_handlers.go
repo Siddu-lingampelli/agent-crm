@@ -27,7 +27,8 @@ func (h *AuthHandler) ChangePassword(w http.ResponseWriter, r *http.Request) {
 		jsonutil.Error(w, 405, "method_not_allowed", "method not allowed")
 		return
 	}
-	if !h.loginLimit.Allow() {
+	actor := auth.GetAuth(r)
+	if !h.throttle.allow(actor.ActorID, peerIP(r)) {
 		w.Header().Set("Retry-After", "1")
 		jsonutil.Error(w, 429, "rate_limited", "too many password attempts")
 		return

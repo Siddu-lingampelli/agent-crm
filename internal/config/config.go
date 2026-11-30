@@ -273,8 +273,20 @@ func (c Config) Validate() error {
 	default:
 		return fmt.Errorf("invalid session cookie SameSite")
 	}
-	if strings.EqualFold(c.Server.Env, "production") && (!c.Security.SessionCookieSecure || !c.Security.CSRFEnabled || c.Security.HTTPClientSkipVerify) {
-		return fmt.Errorf("production requires secure cookies, CSRF protection and verified TLS")
+	if strings.EqualFold(c.Server.Env, "production") && !c.Security.CSRFEnabled {
+		return fmt.Errorf("production requires CSRF protection")
+	}
+	if strings.EqualFold(c.Server.Env, "production") && c.Security.HTTPClientSkipVerify {
+		return fmt.Errorf("production requires verified TLS for outbound HTTP clients")
+	}
+	if strings.EqualFold(c.Server.Env, "production") && !c.Security.SessionCookieSecure {
+		return fmt.Errorf("production requires secure session cookies")
+	}
+	if strings.EqualFold(c.Server.Env, "production") && strings.TrimSpace(c.Security.OAuthSecret) == "" {
+		// Without an explicit secret the server silently derives a low-entropy
+		// HMAC key from the database path, so every JWT it mints is forgeable by
+		// anyone who can guess that path. Fail closed instead.
+		return fmt.Errorf("production requires security.oauth_secret (set CRM_OAUTH_SECRET)")
 	}
 	for _, origin := range c.Security.CORSAllowedOrigins {
 		if origin == "*" {

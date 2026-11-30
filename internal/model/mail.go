@@ -88,6 +88,11 @@ type EmailTracking struct {
 	Bounced        bool       `json:"bounced"`
 	BounceReason   string     `json:"bounce_reason"`
 	CreatedAt      time.Time  `json:"created_at"`
+	// AllowedTargets lists the absolute http(s) URLs that appeared in the
+	// email's HTML body when it was sent. The public click-tracking endpoint
+	// redirects only to a URL in this list, so the domain cannot be used as
+	// an open redirector.
+	AllowedTargets []string `json:"allowed_targets"`
 }
 
 // EmailEvent is a single engagement event (open/click/delivered/bounced).

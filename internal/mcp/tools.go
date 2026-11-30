@@ -1122,8 +1122,18 @@ func (t *CRMTools) testMailConnection(ctx context.Context, req *mcp.CallToolRequ
 }
 
 func (t *CRMTools) syncMail(ctx context.Context, req *mcp.CallToolRequest, args struct{}) (*mcp.CallToolResult, map[string]any, error) {
+	// Guard against unbounded goroutine spawn: a bare `go PollAll(...)` per call
+	// let an authenticated client pile up concurrent polls of every enabled
+	// connection. If one is already running, report that instead of starting
+	// a second.
+	if !t.startPoll() {
+		return &mcp.CallToolResult{StructuredContent: map[string]any{"ok": true, "started": false}}, map[string]any{"ok": true, "started": false}, nil
+	}
 	// Detached context: a cancelled MCP request must not abort an in-flight poll.
-	go t.mailSvc.PollAll(context.Background())
+	go func() {
+		defer t.finishPoll()
+		t.mailSvc.PollAll(context.Background())
+	}()
 	return &mcp.CallToolResult{StructuredContent: map[string]any{"ok": true, "started": true}}, map[string]any{"ok": true, "started": true}, nil
 }
 

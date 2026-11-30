@@ -2,20 +2,89 @@
 package httpserver
 
 import (
-	"golang.org/x/time/rate"
 	"log"
+	"net"
 	"net/http"
+	"strings"
+	"sync"
+	"time"
+
+	"golang.org/x/time/rate"
 
 	"crm.local/internal/auth"
 	"crm.local/internal/db"
 	"crm.local/internal/jsonutil"
 )
 
+// loginThrottle throttles authentication attempts per identity (email) and per
+// source IP, with a coarser global bucket behind both. The previous single
+// process-wide limiter doubled as a brute-force defence and a self-DoS: one
+// attacker could lock every legitimate user out of logging in.
+type loginThrottle struct {
+	mu      sync.Mutex
+	byKey   map[string]*trackedLimiter
+	global  *rate.Limiter
+	lastGC  time.Time
+}
+
+type trackedLimiter struct {
+	limiter *rate.Limiter
+	lastHit time.Time
+}
+
+// newLoginThrottle allows 1 attempt/second per email and per IP with a burst
+// of 5 (roughly 5 guesses before the 1/s refill applies), plus 20/s globally
+// so a distributed attempt spread is still bounded.
+func newLoginThrottle() *loginThrottle {
+	return &loginThrottle{
+		byKey:  map[string]*trackedLimiter{},
+		global: rate.NewLimiter(20, 40),
+	}
+}
+
+func (t *loginThrottle) limiterFor(key string, rps float64, burst int) *rate.Limiter {
+	now := time.Now()
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	// Opportunistic cleanup: bucket state is unbounded otherwise.
+	if now.Sub(t.lastGC) > time.Minute {
+		t.lastGC = now
+		for k, v := range t.byKey {
+			if now.Sub(v.lastHit) > 15*time.Minute {
+				delete(t.byKey, k)
+			}
+		}
+	}
+	e, ok := t.byKey[key]
+	if !ok || e.limiter == nil {
+		limiter := rate.NewLimiter(rate.Limit(rps), burst)
+		t.byKey[key] = &trackedLimiter{limiter: limiter, lastHit: now}
+		return limiter
+	}
+	e.lastHit = now
+	return e.limiter
+}
+
+// allow reports whether an attempt may proceed for this email and peer IP.
+func (t *loginThrottle) allow(email, peerIP string) bool {
+	if !t.global.Allow() {
+		return false
+	}
+	normalized := strings.ToLower(strings.TrimSpace(email))
+	if !t.limiterFor("email:"+normalized, 1, 5).Allow() {
+		return false
+	}
+	if peerIP != "" && !t.limiterFor("ip:"+peerIP, 1, 5).Allow() {
+		return false
+	}
+	return true
+}
+
 // AuthHandler wraps the auth functions for HTTP.
 type AuthHandler struct {
-	db         *db.DB
-	options    auth.SessionOptions
-	loginLimit *rate.Limiter
+	db        *db.DB
+	options   auth.SessionOptions
+	throttle  *loginThrottle
 }
 
 // NewAuthHandler returns a handler for auth endpoints.
@@ -24,17 +93,22 @@ func NewAuthHandler(database *db.DB, configured ...auth.SessionOptions) *AuthHan
 	if len(configured) > 0 {
 		options = configured[0]
 	}
-	return &AuthHandler{db: database, options: options, loginLimit: rate.NewLimiter(1, 5)}
+	return &AuthHandler{db: database, options: options, throttle: newLoginThrottle()}
+}
+
+// peerIP returns the direct peer address, never a forwarding header, which an
+// attacker controls.
+func peerIP(r *http.Request) string {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	return host
 }
 
 func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		jsonutil.Error(w, http.StatusMethodNotAllowed, "method_not_allowed", "method not allowed")
-		return
-	}
-	if !h.loginLimit.Allow() {
-		w.Header().Set("Retry-After", "1")
-		jsonutil.Error(w, http.StatusTooManyRequests, "rate_limited", "too many login attempts")
 		return
 	}
 
@@ -44,6 +118,12 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := jsonutil.Decode(r, jsonutil.MaxBodyBytes, &in); err != nil {
 		jsonutil.Error(w, http.StatusBadRequest, "invalid_body", err.Error())
+		return
+	}
+
+	if !h.throttle.allow(in.Email, peerIP(r)) {
+		w.Header().Set("Retry-After", "1")
+		jsonutil.Error(w, http.StatusTooManyRequests, "rate_limited", "too many login attempts")
 		return
 	}
 
@@ -128,12 +208,12 @@ func (h *AuthHandler) Register(w http.ResponseWriter, r *http.Request) {
 		jsonutil.Error(w, http.StatusInternalServerError, "internal_error", err.Error())
 		return
 	}
-	log.Printf("register success: user=%s", result.Token[:12])
-
 	if !result.Success {
 		jsonutil.Error(w, http.StatusBadRequest, "registration_failed", result.Reason)
 		return
 	}
+
+	log.Printf("register success: email=%s", in.Email)
 
 	// Set session cookie (same as login)
 	cookie := &http.Cookie{

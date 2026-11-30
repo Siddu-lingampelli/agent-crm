@@ -234,7 +234,13 @@ func (h *MailHandler) TrackClick(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad target", http.StatusBadRequest)
 		return
 	}
-	_ = h.svc.RecordEvent(r.Context(), token, "click", target, clientIP(r), r.UserAgent())
+	if err := h.svc.RecordEvent(r.Context(), token, "click", target, clientIP(r), r.UserAgent()); err != nil {
+		// Recording fails for an unknown token or a target that was not a link
+		// in this email; either way do not redirect, so the endpoint cannot be
+		// used as an open redirector on a trusted domain.
+		http.Error(w, "unknown tracking link", http.StatusBadRequest)
+		return
+	}
 	http.Redirect(w, r, target, http.StatusFound)
 }
 

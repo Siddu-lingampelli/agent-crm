@@ -34,3 +34,25 @@ func TestIPv6Address(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestProductionFailsClosedOnMissingOAuthSecret(t *testing.T) {
+	t.Setenv("CRM_ENV", "production")
+	t.Setenv("CRM_SECURITY_SESSION_COOKIE_SECURE", "1")
+	t.Setenv("CRM_SECURITY_CSRF_ENABLED", "true")
+	t.Setenv("CRM_SECURITY_HTTP_CLIENT_SKIP_VERIFY", "false")
+	t.Setenv("CRM_OAUTH_SECRET", "")
+	if _, err := Load(); err == nil {
+		t.Fatal("production started without CRM_OAUTH_SECRET: it would silently derive a low-entropy JWT key from the database path")
+	}
+}
+
+func TestProductionAcceptsExplicitOAuthSecret(t *testing.T) {
+	t.Setenv("CRM_ENV", "production")
+	t.Setenv("CRM_SECURITY_SESSION_COOKIE_SECURE", "1")
+	t.Setenv("CRM_SECURITY_CSRF_ENABLED", "true")
+	t.Setenv("CRM_SECURITY_HTTP_CLIENT_SKIP_VERIFY", "false")
+	t.Setenv("CRM_OAUTH_SECRET", "0123456789abcdef0123456789abcdef")
+	if _, err := Load(); err != nil {
+		t.Fatalf("production refused a complete config: %v", err)
+	}
+}

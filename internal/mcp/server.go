@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"log/slog"
 	"net/http"
+	"sync"
 	"time"
 
 	"crm.local/internal/auth"
@@ -48,6 +49,11 @@ type CRMTools struct {
 	mailSvc        *mail.Service
 	adminSvc       *admin.Service
 	log            *slog.Logger
+
+	// pollMu guards polling so concurrent mail.sync calls cannot pile up
+	// unbounded poll goroutines.
+	pollMu  sync.Mutex
+	polling bool
 }
 
 // NewCRMTools creates the CRM tools bundle.
@@ -91,6 +97,25 @@ func NewCRMTools(
 type Server struct {
 	handler http.Handler
 	tools   *CRMTools
+}
+
+// startPoll claims the single in-flight mail-poll slot, reporting false when a
+// poll is already running.
+func (t *CRMTools) startPoll() bool {
+	t.pollMu.Lock()
+	defer t.pollMu.Unlock()
+	if t.polling {
+		return false
+	}
+	t.polling = true
+	return true
+}
+
+// finishPoll releases the poll slot.
+func (t *CRMTools) finishPoll() {
+	t.pollMu.Lock()
+	defer t.pollMu.Unlock()
+	t.polling = false
 }
 
 // Instrumentation bundles the optional observability hooks for MCP tool calls.
