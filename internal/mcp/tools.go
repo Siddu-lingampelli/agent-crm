@@ -1125,6 +1125,12 @@ func (t *CRMTools) testMailConnection(ctx context.Context, req *mcp.CallToolRequ
 }
 
 func (t *CRMTools) syncMail(ctx context.Context, req *mcp.CallToolRequest, args struct{}) (*mcp.CallToolResult, map[string]any, error) {
+	// A sync polls every enabled connection in the deployment, not just the
+	// caller's, so it needs the same authorization its REST sibling enforces.
+	// Without this check any valid MCP principal could drive outbound quota.
+	if err := permissions.Authorize(mcpAuthContext(ctx), "emails:send"); err != nil {
+		return nil, nil, err
+	}
 	// Guard against unbounded goroutine spawn: a bare `go PollAll(...)` per call
 	// let an authenticated client pile up concurrent polls of every enabled
 	// connection. If one is already running, report that instead of starting

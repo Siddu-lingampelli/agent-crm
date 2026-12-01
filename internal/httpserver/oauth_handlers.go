@@ -29,10 +29,12 @@ func NewOAuthHandler(svc *oauth.Service, database *db.DB) *OAuthHandler {
 
 func writeJSON(w http.ResponseWriter, status int, v any) { jsonutil.Write(w, status, v) }
 
+// oauthError writes an OAuth error response. It goes through jsonutil.Write so
+// that code and description are JSON-escaped: building the body by string
+// concatenation meant any future error that echoes caller input would become an
+// injection, since providers and clients parse this body as JSON.
 func oauthError(w http.ResponseWriter, status int, code, desc string) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_, _ = w.Write([]byte(`{"error":"` + code + `","error_description":"` + desc + `"}`))
+	writeJSON(w, status, map[string]any{"error": code, "error_description": desc})
 }
 
 // WellKnownProtectedResource serves /.well-known/oauth-protected-resource (RFC 9728).

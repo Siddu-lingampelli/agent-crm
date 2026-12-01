@@ -7,8 +7,10 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 
 	"crm.local/internal/jsonutil"
+	"crm.local/internal/permissions"
 	"crm.local/internal/repository"
 	"crm.local/internal/service/mail"
 )
@@ -16,6 +18,10 @@ import (
 // MailHandler wraps the mail service for HTTP.
 type MailHandler struct {
 	svc *mail.Service
+	// syncMu/syncing keep at most one manual poll in flight, so a client cannot
+	// spawn an unbounded number of goroutines all polling the same mailboxes.
+	syncMu  sync.Mutex
+	syncing bool
 }
 
 // NewMailHandler returns a handler for mail endpoints.
@@ -133,10 +139,43 @@ func (h *MailHandler) SyncNow(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	actor := getAuth(r)
+	// A sync consumes outbound IMAP quota across every enabled connection in the
+	// deployment, not just the caller's, so it must be authorized rather than
+	// merely authenticated.
+	if err := permissions.Authorize(actor, "emails:send"); err != nil {
+		h.handleError(w, err)
+		return
+	}
+	// Single-flight: without this, one caller looping this endpoint spawns an
+	// unbounded number of detached goroutines all polling the same mailboxes.
+	if !h.beginSync() {
+		jsonutil.Error(w, http.StatusConflict, "sync_in_progress", "a sync is already running")
+		return
+	}
 	// Run in background with a detached context: the request returns immediately
 	// and the poll is not cancelled if the client disconnects mid-request.
-	go h.svc.PollAll(context.Background())
+	go func() {
+		defer h.endSync()
+		h.svc.PollAll(context.Background())
+	}()
 	jsonutil.Write(w, http.StatusOK, map[string]any{"ok": true, "actor": actor.ActorID})
+}
+
+// beginSync/endSync enforce one in-flight poll, mirroring the MCP tool's guard.
+func (h *MailHandler) beginSync() bool {
+	h.syncMu.Lock()
+	defer h.syncMu.Unlock()
+	if h.syncing {
+		return false
+	}
+	h.syncing = true
+	return true
+}
+
+func (h *MailHandler) endSync() {
+	h.syncMu.Lock()
+	defer h.syncMu.Unlock()
+	h.syncing = false
 }
 
 // ---------- inbox ----------
@@ -340,15 +379,27 @@ func (h *MailHandler) OAuthCallback(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/inbox?mail_connected="+url.QueryEscape(conn.Name), http.StatusFound)
 }
 
-// clientIP extracts the remote IP, honoring X-Forwarded-For only from the first hop.
+// clientIP returns the caller's network identity for a public, unauthenticated
+// tracking request. It uses only the socket peer address and ignores
+// X-Forwarded-For: these endpoints are reachable by anyone, so honouring the
+// header let any caller dictate the IP persisted on email-tracking events.
+// This matches security.getClientIP and the login throttle's peerIP, which
+// already ignore the header for the same reason.
+//
+// Consequence for proxied deployments: tracking events now record the proxy's
+// address rather than the end client's. Recovering the real client IP requires an
+// explicit trusted-proxy allowlist, which is a deployment configuration decision
+// rather than something to infer from an unauthenticated request header.
 func clientIP(r *http.Request) string {
-	if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
-		if i := strings.Index(xff, ","); i > 0 {
-			return strings.TrimSpace(xff[:i])
-		}
-		return strings.TrimSpace(xff)
-	}
 	host := r.RemoteAddr
+	if i := strings.LastIndex(host, ":"); i > 0 {
+		host = host[:i]
+	}
+	return strings.Trim(host, "[]")
+}
+
+func remoteHost(remoteAddr string) string {
+	host := remoteAddr
 	if i := strings.LastIndex(host, ":"); i > 0 {
 		host = host[:i]
 	}

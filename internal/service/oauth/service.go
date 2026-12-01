@@ -68,13 +68,13 @@ type RegisterClientInput struct {
 }
 
 type RegisteredClient struct {
-	ClientID              string   `json:"client_id"`
-	ClientSecret          string   `json:"client_secret,omitempty"` // confidential client only
-	ClientName            string   `json:"client_name"`
-	RedirectURIs          []string `json:"redirect_uris"`
-	Scopes                []string `json:"scopes"`
-	GrantTypes            []string `json:"grant_types"`
-	TokenEndpointAuthMethod string `json:"token_endpoint_auth_method"`
+	ClientID                string   `json:"client_id"`
+	ClientSecret            string   `json:"client_secret,omitempty"` // confidential client only
+	ClientName              string   `json:"client_name"`
+	RedirectURIs            []string `json:"redirect_uris"`
+	Scopes                  []string `json:"scopes"`
+	GrantTypes              []string `json:"grant_types"`
+	TokenEndpointAuthMethod string   `json:"token_endpoint_auth_method"`
 }
 
 // RegisterClient registers a new OAuth client. The client is public (PKCE-only)
@@ -195,13 +195,13 @@ func (s *Service) Authorize(ctx context.Context, in AuthorizeInput) (redirectURL
 // --- Token endpoint ---
 
 type TokenInput struct {
-	GrantType       string
-	Code            string
-	RedirectURI     string
-	ClientID        string
-	ClientSecret    string
-	CodeVerifier    string
-	RefreshToken    string
+	GrantType    string
+	Code         string
+	RedirectURI  string
+	ClientID     string
+	ClientSecret string
+	CodeVerifier string
+	RefreshToken string
 }
 
 type TokenResponse struct {
@@ -234,8 +234,10 @@ func (s *Service) verifyClient(ctx context.Context, clientID, secret string) (*m
 		return nil, fmt.Errorf("invalid client")
 	}
 	if client.ClientSecretHash != nil {
-		// confidential client must present the secret
-		if secret == "" || hashString(secret) != *client.ClientSecretHash {
+		// confidential client must present the secret. Compare the hashes with
+		// hmac.Equal so the comparison time does not depend on how many leading
+		// characters matched.
+		if secret == "" || !hmac.Equal([]byte(hashString(secret)), []byte(*client.ClientSecretHash)) {
 			return nil, fmt.Errorf("invalid client credentials")
 		}
 	}
@@ -284,14 +286,14 @@ func (s *Service) refresh(ctx context.Context, in TokenInput) (*TokenResponse, e
 func (s *Service) issueTokens(ctx context.Context, clientID, workspaceID, userID string, scopes []string) (*TokenResponse, error) {
 	now := time.Now().UTC()
 	claims := map[string]any{
-		"iss": s.issuer,
-		"sub": userID,
-		"aud": s.issuer + "/mcp",
-		"iat": now.Unix(),
-		"exp": now.Add(s.tokenTTL).Unix(),
-		"jti": uuid.New(),
-		"scope": strings.Join(scopes, " "),
-		"client_id": clientID,
+		"iss":          s.issuer,
+		"sub":          userID,
+		"aud":          s.issuer + "/mcp",
+		"iat":          now.Unix(),
+		"exp":          now.Add(s.tokenTTL).Unix(),
+		"jti":          uuid.New(),
+		"scope":        strings.Join(scopes, " "),
+		"client_id":    clientID,
 		"workspace_id": workspaceID,
 	}
 	header := base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"HS256","typ":"JWT"}`))
@@ -407,11 +409,11 @@ func (s *Service) ListAccessTokens(ctx context.Context, workspaceID string, limi
 // ProtectedResourceMetadata returns the /.well-known/oauth-protected-resource document.
 func (s *Service) ProtectedResourceMetadata() map[string]any {
 	return map[string]any{
-		"resource":                         s.issuer + "/mcp",
-		"authorization_servers":            []string{s.issuer},
-		"bearer_methods_supported":         []string{"header"},
-		"scopes_supported":                 oauthscopes.All(),
-		"resource_documentation":           s.issuer + "/docs/mcp",
+		"resource":                 s.issuer + "/mcp",
+		"authorization_servers":    []string{s.issuer},
+		"bearer_methods_supported": []string{"header"},
+		"scopes_supported":         oauthscopes.All(),
+		"resource_documentation":   s.issuer + "/docs/mcp",
 	}
 }
 
