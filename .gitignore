@@ -17,11 +17,22 @@ data/
 *.db-shm
 # Leftover test databases under internal packages
 internal/**/data/
+
+# Secrets. .env.example is the committed template; the real .env holds
+# CRM_OAUTH_SECRET, CRM_ENCRYPTION_KEY, SMTP and owner credentials and must
+# never be committed.
+.env
+.env.*
+!.env.example
 # Editor/backup leftovers
 *.bak
 .cache/
 *.log
 *.db&_pragma=*
+# TLS material
+*.pem
+*.key
+certs/
 
 # Local test artifacts
 cookies.txt

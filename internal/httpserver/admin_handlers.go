@@ -698,6 +698,15 @@ func (h *AdminHandler) BackupImport(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	// Table existence is not enough: the importer copies by column name, so also
+	// require the columns the row filter and ownership rewrite depend on. Without
+	// this a crafted file whose tables lack workspace_id would import unscopable
+	// rows instead of being rejected.
+	if err := validateImportShape(validateDB); err != nil {
+		_ = validateDB.Close()
+		jsonutil.Error(w, http.StatusBadRequest, "invalid_file", err.Error())
+		return
+	}
 	if err := validateDB.Close(); err != nil {
 		jsonutil.Error(w, http.StatusInternalServerError, "internal_error", "cannot close validation handle")
 		return
@@ -824,6 +833,73 @@ func sqliteTableExists(tx *sql.Tx, schema, table string) bool {
 	var exists int
 	err := tx.QueryRow(`SELECT 1 FROM pragma_table_list WHERE schema=? AND type='table' AND name=?`, schema, table).Scan(&exists)
 	return err == nil
+}
+
+// dataOnlyRestoreMinColumns are the columns each restored table must expose for
+// the import to be meaningful and safe. workspace_id is the one that matters for
+// isolation: the row filter selects on it, so a table without it would be copied
+// with a NULL scope instead of being rejected.
+var dataOnlyRestoreMinColumns = map[string][]string{
+	"pipelines":       {"id", "workspace_id"},
+	"pipeline_stages": {"id", "pipeline_id"},
+	"companies":       {"id", "workspace_id"},
+	"contacts":        {"id", "workspace_id"},
+	"leads":           {"id", "workspace_id"},
+	"deals":           {"id", "workspace_id"},
+	"projects":        {"id", "workspace_id"},
+	"tasks":           {"id", "workspace_id"},
+	"notes":           {"id", "workspace_id"},
+	"activities":      {"id", "workspace_id"},
+}
+
+// validateImportShape checks the uploaded database's schema, not just the
+// presence of tables. Table existence alone lets a crafted file through: the
+// import then copies by column name, so a file whose tables lack workspace_id
+// would import rows that cannot be scoped to the caller's workspace.
+func validateImportShape(validateDB *sql.DB) error {
+	for table, required := range dataOnlyRestoreMinColumns {
+		var present int
+		if err := validateDB.QueryRow(`SELECT 1 FROM sqlite_master WHERE type='table' AND name=?`, table).Scan(&present); err != nil || present == 0 {
+			// A table the backup simply does not contain is skipped by the
+			// importer, so only the existence of every table is fatal.
+			continue
+		}
+		columns, err := importTableColumns(validateDB, table)
+		if err != nil {
+			return fmt.Errorf("cannot read columns of table %s: %w", table, err)
+		}
+		have := make(map[string]bool, len(columns))
+		for _, c := range columns {
+			have[strings.ToLower(c)] = true
+		}
+		for _, want := range required {
+			if !have[want] {
+				return fmt.Errorf("table %s is missing required column %s", table, want)
+			}
+		}
+	}
+	return nil
+}
+
+// importTableColumns lists a table's columns on a pooled connection, which the
+// ATTACH-path helpers cannot do because they take a *sql.Tx.
+func importTableColumns(validateDB *sql.DB, table string) ([]string, error) {
+	rows, err := validateDB.Query(fmt.Sprintf("PRAGMA table_info(%s)", quoteSQLiteIdentifier(table)))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var columns []string
+	for rows.Next() {
+		var cid, notNull, pk int
+		var name, colType string
+		var dflt sql.NullString
+		if err := rows.Scan(&cid, &name, &colType, &notNull, &dflt, &pk); err != nil {
+			return nil, err
+		}
+		columns = append(columns, name)
+	}
+	return columns, rows.Err()
 }
 
 func sqliteTableColumns(tx *sql.Tx, schema, table string) ([]string, error) {
