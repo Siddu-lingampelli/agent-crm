@@ -284,6 +284,13 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	oauthRepo := repository.NewOAuthRepository(database.SQL())
 	app.adminHandler.SetOAuthRepo(oauthRepo)
 	app.adminHandler.SetDatabasePath(cfg.Database.Path)
+	// Every human session carries the full OwnerScopes() set, so a scope check
+	// alone cannot restrict the /api/v1/admin/* operator surface. Setting
+	// CRM_SECURITY_ADMIN_EMAILS is what actually limits who can reach it; left
+	// empty, any registered user in any workspace can.
+	if emails := strings.Split(cfg.Security.AdminEmails, ","); strings.TrimSpace(cfg.Security.AdminEmails) != "" {
+		app.adminHandler.SetAdminEmails(emails)
+	}
 	app.oauthRepo = oauthRepo
 	app.mcpServer = mcp.NewServer(
 		mcp.NewCRMTools(

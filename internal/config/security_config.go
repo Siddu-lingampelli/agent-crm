@@ -94,6 +94,14 @@ type SecurityConfig struct {
 	OAuthEnabled bool   `env:"CRM_OAUTH_ENABLED" envDefault:"true"`
 	OAuthIssuer  string `env:"CRM_OAUTH_ISSUER" envDefault:""` // defaults to http(s)://<host>:<port>
 	OAuthSecret  string `env:"CRM_OAUTH_SECRET" envDefault:""` // HMAC key for JWT access tokens; dev default derived from DB path
+
+	// AdminEmails restricts the /api/v1/admin/* operator surface to these
+	// addresses, comma-separated. Every human session carries the full
+	// OwnerScopes() set, so a scope check alone cannot restrict these routes:
+	// without this allowlist any registered user in any workspace can reach
+	// them. Empty means no restriction, which is only safe for a genuinely
+	// single-user deployment.
+	AdminEmails string `env:"CRM_SECURITY_ADMIN_EMAILS" envDefault:""`
 }
 
 // ToSecurityConfig converts to internal/security.SecurityConfig

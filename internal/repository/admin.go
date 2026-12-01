@@ -19,6 +19,24 @@ type AdminRepository struct {
 // NewAdminRepository returns a repository over db.
 func NewAdminRepository(db *sql.DB) *AdminRepository { return &AdminRepository{db: db} }
 
+// UserEmail resolves an account's email for the operator allowlist. The auth
+// context carries only an id, and every human session holds the full scope set,
+// so the email address is the only attribute that can distinguish an operator.
+// Scoped by workspace where given, so a caller cannot resolve another
+// workspace's account.
+func (r *AdminRepository) UserEmail(ctx context.Context, userID, workspaceID string) (string, error) {
+	if workspaceID == "" {
+		return "", fmt.Errorf("workspace required")
+	}
+	var email string
+	err := r.db.QueryRowContext(ctx,
+		`SELECT email FROM users WHERE id = ? AND workspace_id = ?`, userID, workspaceID).Scan(&email)
+	if err == sql.ErrNoRows {
+		return "", nil
+	}
+	return email, err
+}
+
 // Audit Logs
 
 // AuditLogListOptions extends ListOptions with audit-specific filters.

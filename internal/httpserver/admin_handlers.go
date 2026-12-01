@@ -53,6 +53,11 @@ type AdminHandler struct {
 	dbPath string
 	// importMu serialises imports so two restores cannot interleave.
 	importMu chan struct{}
+	// adminEmails restricts the operator surface to specific accounts. Every
+	// human session carries OwnerScopes(), so the scope check in
+	// requireAdminScope passes for any logged-in user unless this allowlist is
+	// set. Empty means unrestricted.
+	adminEmails map[string]bool
 }
 
 // NewAdminHandler returns a handler for admin endpoints.
@@ -71,6 +76,16 @@ func NewAdminHandler(database *db.DB, jobPool *jobs.Pool, memTracker *memtrack.M
 // SetDatabasePath records the on-disk database file for backup/restore.
 func (h *AdminHandler) SetDatabasePath(path string) { h.dbPath = path }
 
+// SetAdminEmails restricts the operator surface to the given addresses.
+func (h *AdminHandler) SetAdminEmails(emails []string) {
+	h.adminEmails = map[string]bool{}
+	for _, e := range emails {
+		if v := strings.ToLower(strings.TrimSpace(e)); v != "" {
+			h.adminEmails[v] = true
+		}
+	}
+}
+
 // SetOAuthRepo wires the OAuth/MCP-observability repository (optional).
 func (h *AdminHandler) SetOAuthRepo(r *repository.OAuthRepository) { h.oauthRepo = r }
 
@@ -80,7 +95,7 @@ func (h *AdminHandler) MCPToolStats(w http.ResponseWriter, r *http.Request) {
 		jsonutil.Error(w, http.StatusMethodNotAllowed, "method_not_allowed", "method not allowed")
 		return
 	}
-	if !requireAdminScope(w, r, "admin:read") {
+	if !h.requireAdminScope(w, r, "admin:read") {
 		return
 	}
 	if h.oauthRepo == nil {
@@ -111,7 +126,7 @@ func (h *AdminHandler) MCPToolCalls(w http.ResponseWriter, r *http.Request) {
 		jsonutil.Error(w, http.StatusMethodNotAllowed, "method_not_allowed", "method not allowed")
 		return
 	}
-	if !requireAdminScope(w, r, "admin:read") {
+	if !h.requireAdminScope(w, r, "admin:read") {
 		return
 	}
 	if h.oauthRepo == nil {
@@ -141,7 +156,7 @@ func (h *AdminHandler) Health(w http.ResponseWriter, r *http.Request) {
 		jsonutil.Error(w, http.StatusMethodNotAllowed, "method_not_allowed", "method not allowed")
 		return
 	}
-	if !requireAdminScope(w, r, "admin:read") {
+	if !h.requireAdminScope(w, r, "admin:read") {
 		return
 	}
 
@@ -177,7 +192,7 @@ func (h *AdminHandler) Metrics(w http.ResponseWriter, r *http.Request) {
 		jsonutil.Error(w, http.StatusMethodNotAllowed, "method_not_allowed", "method not allowed")
 		return
 	}
-	if !requireAdminScope(w, r, "admin:read") {
+	if !h.requireAdminScope(w, r, "admin:read") {
 		return
 	}
 
@@ -210,7 +225,7 @@ func (h *AdminHandler) Queues(w http.ResponseWriter, r *http.Request) {
 		jsonutil.Error(w, http.StatusMethodNotAllowed, "method_not_allowed", "method not allowed")
 		return
 	}
-	if !requireAdminScope(w, r, "admin:read") {
+	if !h.requireAdminScope(w, r, "admin:read") {
 		return
 	}
 
@@ -233,7 +248,7 @@ func (h *AdminHandler) SchemaTables(w http.ResponseWriter, r *http.Request) {
 		jsonutil.Error(w, 405, "method_not_allowed", "method not allowed")
 		return
 	}
-	if !requireAdminScope(w, r, "admin:read") {
+	if !h.requireAdminScope(w, r, "admin:read") {
 		return
 	}
 	tables, err := repository.NewAdminRepository(h.db.SQL()).GetSchemaTables(r.Context())
@@ -284,7 +299,7 @@ func (h *AdminHandler) SchemaMigrations(w http.ResponseWriter, r *http.Request) 
 		jsonutil.Error(w, 405, "method_not_allowed", "method not allowed")
 		return
 	}
-	if !requireAdminScope(w, r, "admin:read") {
+	if !h.requireAdminScope(w, r, "admin:read") {
 		return
 	}
 	migrations, err := repository.NewAdminRepository(h.db.SQL()).GetSchemaMigrations(r.Context())
@@ -304,7 +319,7 @@ func (h *AdminHandler) AuditLogs(w http.ResponseWriter, r *http.Request) {
 		jsonutil.Error(w, 405, "method_not_allowed", "method not allowed")
 		return
 	}
-	if !requireAdminScope(w, r, "admin:read") {
+	if !h.requireAdminScope(w, r, "admin:read") {
 		return
 	}
 	limit, offset := pagination(r)
@@ -321,7 +336,7 @@ func (h *AdminHandler) Workflows(w http.ResponseWriter, r *http.Request) {
 		jsonutil.Error(w, http.StatusMethodNotAllowed, "method_not_allowed", "method not allowed")
 		return
 	}
-	if !requireAdminScope(w, r, "admin:read") {
+	if !h.requireAdminScope(w, r, "admin:read") {
 		return
 	}
 
@@ -337,7 +352,7 @@ func (h *AdminHandler) Integrations(w http.ResponseWriter, r *http.Request) {
 		jsonutil.Error(w, http.StatusMethodNotAllowed, "method_not_allowed", "method not allowed")
 		return
 	}
-	if !requireAdminScope(w, r, "admin:read") {
+	if !h.requireAdminScope(w, r, "admin:read") {
 		return
 	}
 
@@ -353,7 +368,7 @@ func (h *AdminHandler) MemoryStatus(w http.ResponseWriter, r *http.Request) {
 		jsonutil.Error(w, http.StatusMethodNotAllowed, "method_not_allowed", "method not allowed")
 		return
 	}
-	if !requireAdminScope(w, r, "admin:read") {
+	if !h.requireAdminScope(w, r, "admin:read") {
 		return
 	}
 
@@ -399,7 +414,7 @@ func (h *AdminHandler) Agents(w http.ResponseWriter, r *http.Request) {
 		jsonutil.Error(w, http.StatusMethodNotAllowed, "method_not_allowed", "method not allowed")
 		return
 	}
-	if !requireAdminScope(w, r, "admin:read") {
+	if !h.requireAdminScope(w, r, "admin:read") {
 		return
 	}
 
@@ -522,7 +537,7 @@ func (h *AdminHandler) ForceGC(w http.ResponseWriter, r *http.Request) {
 		jsonutil.Error(w, http.StatusMethodNotAllowed, "method_not_allowed", "method not allowed")
 		return
 	}
-	if !requireAdminScope(w, r, "admin:write") {
+	if !h.requireAdminScope(w, r, "admin:write") {
 		return
 	}
 
@@ -563,12 +578,39 @@ func (h *AdminHandler) ForceGC(w http.ResponseWriter, r *http.Request) {
 // The service layer is the only place tenant isolation is enforced, and these
 // handlers bypass it, so the scope check must happen here, before any work.
 // Callers pass "admin:write" for endpoints that mutate process-global state.
-func requireAdminScope(w http.ResponseWriter, r *http.Request, scope string) bool {
-	if err := permissions.Authorize(getAuth(r), scope); err != nil {
+func (h *AdminHandler) requireAdminScope(w http.ResponseWriter, r *http.Request, scope string) bool {
+	actor := getAuth(r)
+	// The service-layer scope mechanism is the first gate, but it cannot be the
+	// only one: SessionMiddleware grants every human session the full
+	// OwnerScopes() set (auth.go), so Authorize(actor, "admin:read") succeeds for
+	// any logged-in user regardless of intent. Restricting these operator routes
+	// to named accounts is what actually limits reach.
+	if len(h.adminEmails) > 0 {
+		email := strings.ToLower(strings.TrimSpace(h.adminEmail(r)))
+		if !h.adminEmails[email] {
+			jsonutil.Error(w, http.StatusForbidden, "forbidden", "requires an administrator")
+			return false
+		}
+	}
+	if err := permissions.Authorize(actor, scope); err != nil {
 		jsonutil.Error(w, http.StatusForbidden, "forbidden", "requires an administrator")
 		return false
 	}
 	return true
+}
+
+// adminEmail resolves the caller's email for the operator allowlist. The actor
+// carries only an id, so the users table is the source of truth.
+func (h *AdminHandler) adminEmail(r *http.Request) string {
+	actor := getAuth(r)
+	if actor.ActorID == "" || actor.WorkspaceID == "" {
+		return ""
+	}
+	email, err := repository.NewAdminRepository(h.db.SQL()).UserEmail(r.Context(), actor.ActorID, actor.WorkspaceID)
+	if err != nil {
+		return ""
+	}
+	return email
 }
 
 func pagination(r *http.Request) (int, int) {
@@ -583,7 +625,7 @@ func (h *AdminHandler) BackupDownload(w http.ResponseWriter, r *http.Request) {
 		jsonutil.Error(w, http.StatusMethodNotAllowed, "method_not_allowed", "method not allowed")
 		return
 	}
-	if !requireAdminScope(w, r, "admin:write") {
+	if !h.requireAdminScope(w, r, "admin:write") {
 		return
 	}
 	if h.dbPath == "" {
@@ -629,7 +671,7 @@ func (h *AdminHandler) BackupImport(w http.ResponseWriter, r *http.Request) {
 		jsonutil.Error(w, http.StatusMethodNotAllowed, "method_not_allowed", "method not allowed")
 		return
 	}
-	if !requireAdminScope(w, r, "admin:write") {
+	if !h.requireAdminScope(w, r, "admin:write") {
 		return
 	}
 	if h.dbPath == "" {

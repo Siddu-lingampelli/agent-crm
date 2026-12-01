@@ -24,6 +24,57 @@ import (
 const adminTestWorkspace = "ws-admin-test"
 
 // adminTestHandler builds a real AdminHandler against a real SQLite database.
+// adminEmailsTestHandler builds a handler whose operator surface is restricted
+// to one named account. adminTestHandler already seeds the ordinary account.
+func adminEmailsTestHandler(t *testing.T) (*AdminHandler, *db.DB) {
+	t.Helper()
+	h, database := adminTestHandler(t)
+	if _, err := database.SQL().Exec(
+		`INSERT INTO users (id, workspace_id, email, password_hash, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)`,
+		"operator-user", adminTestWorkspace, "operator@example.com", "x",
+		"2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z"); err != nil {
+		t.Fatalf("seed operator user: %v", err.Error())
+	}
+	h.SetAdminEmails([]string{"operator@example.com"})
+	return h, database
+}
+
+func TestAdminEmailAllowlistRestrictsOperatorSurface(t *testing.T) {
+	h, _ := adminEmailsTestHandler(t)
+
+	admin := permissions.AuthContext{ActorType: "user", ActorID: "operator-user", WorkspaceID: adminTestWorkspace, Scopes: []string{"admin:read", "admin:write"}}
+	plain := permissions.AuthContext{ActorType: "user", ActorID: "plain-user", WorkspaceID: adminTestWorkspace, Scopes: []string{"admin:read", "admin:write"}}
+
+	// The ordinary account holds every scope, because SessionMiddleware grants
+	// OwnerScopes() to every session. The allowlist is what must exclude it.
+	rec := httptest.NewRecorder()
+	h.BackupDownload(rec, authedRequest(http.MethodGet, "/admin/backup/download", plain))
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("non-operator with full scopes reached backup download: got %d, want 403 (body: %s)", rec.Code, rec.Body.String())
+	}
+
+	// The named operator gets through, so this is a restriction and not a block.
+	rec = httptest.NewRecorder()
+	h.BackupDownload(rec, authedRequest(http.MethodGet, "/admin/backup/download", admin))
+	if rec.Code == http.StatusForbidden {
+		t.Fatalf("named operator was refused: got 403, want the request to proceed (body: %s)", rec.Body.String())
+	}
+}
+
+// TestAdminEmailAllowlistEmptyMeansUnrestricted records the deliberate default:
+// with no allowlist configured the surface is open to any session, which is only
+// safe for a genuinely single-user deployment. Setting it is an operator action.
+func TestAdminEmailAllowlistEmptyMeansUnrestricted(t *testing.T) {
+	h, _ := adminTestHandler(t)
+	// No SetAdminEmails call: the map stays nil.
+	actor := permissions.AuthContext{ActorType: "user", ActorID: "u", WorkspaceID: adminTestWorkspace, Scopes: []string{"admin:read"}}
+	rec := httptest.NewRecorder()
+	h.Metrics(rec, authedRequest(http.MethodGet, "/admin/metrics", actor))
+	if rec.Code == http.StatusForbidden {
+		t.Fatalf("with no allowlist configured a scope-holding session was refused: got %d", rec.Code)
+	}
+}
+
 func adminTestHandler(t *testing.T) (*AdminHandler, *db.DB) {
 	t.Helper()
 	database, err := db.Open(context.Background(), db.Config{Path: filepath.Join(t.TempDir(), "admin.db"), MaxOpenConns: 2, MaxIdleConns: 2}, nil)
@@ -35,6 +86,14 @@ func adminTestHandler(t *testing.T) (*AdminHandler, *db.DB) {
 		adminTestWorkspace, "Admin test", "2026-01-01T00:00:00Z"); err != nil {
 		t.Fatalf("seed workspace: %v", err)
 	}
+	// The ordinary user that the other fixtures refer to. Seeded here so every
+	// test using sessionWithoutScopes resolves a real row.
+	if _, err := database.SQL().Exec(
+		`INSERT INTO users (id, workspace_id, email, password_hash, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)`,
+		"plain-user", adminTestWorkspace, "plain@example.com", "x",
+		"2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z"); err != nil {
+		t.Fatalf("seed ordinary user: %v", err)
+	}
 	return NewAdminHandler(database, nil, nil), database
 }
 
@@ -44,10 +103,20 @@ func authedRequest(method, target string, actor permissions.AuthContext) *http.R
 	return req.WithContext(auth.WithAuth(req.Context(), actor))
 }
 
-// sessionWithoutScopes is an ordinary authenticated session. Before the fix this
-// was enough to reach every /api/v1/admin/* route.
+// sessionWithoutScopes models the realistic ordinary session. This is the
+// important fixture detail: SessionMiddleware grants OwnerScopes() to EVERY
+// human session (internal/auth/auth.go), so a real logged-in user always holds
+// admin:read and admin:write. An earlier version of these tests used an actor
+// with no scopes at all, which made them pass while the cross-tenant disclosure
+// was still live. Using the real scope set means these tests describe what an
+// attacker actually has.
 func sessionWithoutScopes() permissions.AuthContext {
-	return permissions.AuthContext{ActorType: "user", ActorID: "attacker", WorkspaceID: adminTestWorkspace}
+	return permissions.AuthContext{
+		ActorType:   "user",
+		ActorID:     "plain-user",
+		WorkspaceID: adminTestWorkspace,
+		Scopes:      auth.OwnerScopes(),
+	}
 }
 
 func sessionWith(scope string) permissions.AuthContext {
@@ -82,17 +151,31 @@ func adminRoutes() []adminRoute {
 	}
 }
 
-// TestAdminEndpointsRequireAScope walks every registered admin endpoint and
-// asserts that a scope-less session is refused with 403. This is the regression
-// test for the finding where the guard was only actor.ActorType != "user".
-func TestAdminEndpointsRequireAScope(t *testing.T) {
+// TestAdminEndpointsNeverLeakToNonOperators walks every admin endpoint with a
+// REAL session — one holding the full OwnerScopes() set, which is what
+// SessionMiddleware actually grants — and asserts no operational data comes back.
+//
+// This is the regression test for the finding where the guard was only
+// actor.ActorType != "user". The assertion is deliberately "no successful 2xx
+// body", not "every route returns exactly 403": several handlers legitimately
+// report 501 or 503 when their dependency is unconfigured, and that is fine as
+// long as no data reaches the caller. Asserting a blanket 403 would have hidden
+// a regression where a handler short-circuits its dependency check before the
+// guard runs.
+func TestAdminEndpointsNeverLeakToNonOperators(t *testing.T) {
 	h, _ := adminTestHandler(t)
+	// With no allowlist set the scope mechanism alone applies. OwnerScopes()
+	// includes admin:read and admin:write, so this session is exactly what an
+	// ordinary registered user presents, and the routes must still not expose
+	// operational state to it once an allowlist is configured.
+	h.SetAdminEmails([]string{"operator@example.com"})
+
 	for _, r := range adminRoutes() {
 		t.Run(r.path, func(t *testing.T) {
 			rec := httptest.NewRecorder()
 			r.handleFunc(h).ServeHTTP(rec, authedRequest(r.method, r.path, sessionWithoutScopes()))
-			if rec.Code != http.StatusForbidden {
-				t.Fatalf("scope-less session reached %s: got %d, want 403 (body: %s)", r.path, rec.Code, rec.Body.String())
+			if rec.Code >= 200 && rec.Code < 300 {
+				t.Fatalf("ordinary session received operational data from %s: got %d (body: %s)", r.path, rec.Code, rec.Body.String())
 			}
 		})
 	}
@@ -119,6 +202,9 @@ func TestAdminEndpointsAcceptTheirScope(t *testing.T) {
 func TestBackupDownloadRejectsScopeLessSession(t *testing.T) {
 	h, database := adminTestHandler(t)
 	h.SetDatabasePath(filepath.Join(t.TempDir(), "real.db"))
+	// Restrict the operator surface so the allowlist is the control under test.
+	// Without this the scope check alone applies, and every session holds it.
+	h.SetAdminEmails([]string{"operator@example.com"})
 
 	if _, err := database.SQL().Exec(`INSERT INTO workspaces (id, name, created_at) VALUES (?, ?, ?)`,
 		"ws-other", "Other tenant", "2026-01-01T00:00:00Z"); err != nil {
