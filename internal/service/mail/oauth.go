@@ -20,17 +20,17 @@ import (
 
 // Provider describes a supported OAuth mail provider.
 type Provider struct {
-	ID           string // google
-	Name         string // Google
-	AuthEndpoint string
-	TokenEndpoint string
+	ID               string // google
+	Name             string // Google
+	AuthEndpoint     string
+	TokenEndpoint    string
 	UserInfoEndpoint string // optional override (tests)
-	IMAPHost     string
-	IMAPPort     int
-	Scopes       []string
-	ClientID     string // from env CRM_MAIL_OAUTH_<ID>_CLIENT_ID
-	ClientSecret string // from env CRM_MAIL_OAUTH_<ID>_CLIENT_SECRET
-	Configured   bool
+	IMAPHost         string
+	IMAPPort         int
+	Scopes           []string
+	ClientID         string // from env CRM_MAIL_OAUTH_<ID>_CLIENT_ID
+	ClientSecret     string // from env CRM_MAIL_OAUTH_<ID>_CLIENT_SECRET
+	Configured       bool
 }
 
 // providerList is the mutable provider registry (overridable in tests).
