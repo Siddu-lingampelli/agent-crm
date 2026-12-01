@@ -18,10 +18,10 @@ import (
 	"crm.local/internal/uuid"
 )
 
-// Provider describes a supported OAuth mail provider (Google/Microsoft).
+// Provider describes a supported OAuth mail provider.
 type Provider struct {
-	ID           string // google | microsoft
-	Name         string // Google | Microsoft
+	ID           string // google
+	Name         string // Google
 	AuthEndpoint string
 	TokenEndpoint string
 	UserInfoEndpoint string // optional override (tests)
@@ -43,15 +43,6 @@ var providerList = []Provider{
 		IMAPHost:      "imap.gmail.com",
 		IMAPPort:      993,
 		Scopes:        []string{"https://mail.google.com/"},
-	},
-	{
-		ID:            "microsoft",
-		Name:          "Microsoft (Outlook/365)",
-		AuthEndpoint:  "https://login.microsoftonline.com/common/oauth2/v2.0/authorize",
-		TokenEndpoint: "https://login.microsoftonline.com/common/oauth2/v2.0/token",
-		IMAPHost:      "outlook.office365.com",
-		IMAPPort:      993,
-		Scopes:        []string{"https://outlook.office365.com/IMAP.AccessAsUser.All", "offline_access"},
 	},
 }
 
@@ -128,9 +119,6 @@ func (s *Service) BeginConnect(ctx context.Context, workspaceID, userID, provide
 	q.Set("state", state)
 	q.Set("access_type", "offline")
 	q.Set("prompt", "consent")
-	if p.ID == "microsoft" {
-		q.Set("response_mode", "query")
-	}
 	return p.AuthEndpoint + "?" + q.Encode(), nil
 }
 
@@ -240,30 +228,19 @@ func (s *Service) CompleteConnect(ctx context.Context, workspaceID, userID, prov
 }
 
 func mapProviderID(id string) string {
-	switch id {
-	case "google":
+	if id == "google" {
 		return "gmail"
-	case "microsoft":
-		return "outlook"
 	}
 	return id
 }
 
 // fetchUserEmail asks the provider who the token belongs to (best effort).
 func (s *Service) fetchUserEmail(ctx context.Context, p Provider, accessToken string) string {
-	var endpoint string
-	switch p.ID {
-	case "google":
-		endpoint = p.UserInfoEndpoint
-		if endpoint == "" {
-			endpoint = "https://www.googleapis.com/oauth2/v2/userinfo"
-		}
-	case "microsoft":
-		endpoint = p.UserInfoEndpoint
-		if endpoint == "" {
-			endpoint = "https://graph.microsoft.com/v1.0/me"
-		}
-	default:
+	endpoint := p.UserInfoEndpoint
+	if endpoint == "" && p.ID == "google" {
+		endpoint = "https://www.googleapis.com/oauth2/v2/userinfo"
+	}
+	if endpoint == "" {
 		return ""
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
@@ -306,7 +283,10 @@ func (s *Service) RefreshAccessToken(ctx context.Context, c *model.MailConnectio
 	if toks.RefreshToken == "" {
 		return fmt.Errorf("no refresh token stored")
 	}
-	p, _ := ProviderByID(c.OAuthProvider)
+	p, ok := ProviderByID(c.OAuthProvider)
+	if !ok || strings.TrimSpace(p.TokenEndpoint) == "" {
+		return fmt.Errorf("provider %q is not supported for token refresh; reconnect this inbox with a supported provider", c.OAuthProvider)
+	}
 	form := url.Values{}
 	form.Set("client_id", p.ClientID)
 	form.Set("client_secret", p.ClientSecret)

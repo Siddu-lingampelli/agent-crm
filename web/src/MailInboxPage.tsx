@@ -189,7 +189,7 @@ export function MailInboxPage() {
         <Button key={p.id} onClick={() => oauth.connect(p.id)} disabled={!p.configured || !!oauth.busyProvider}
           title={p.configured ? `Connect ${p.name} — you'll authorize on their site` : 'Not configured on this server (set CRM_MAIL_OAUTH_*_CLIENT_ID/SECRET)'}
           className={`cm-oauth-connect${oauth.busyProvider === p.id ? ' au-spin-wrap' : ''}`}>
-          <span className={`cm-oauth-mark is-${p.id}`} aria-hidden="true">{p.id === 'google' ? 'G' : 'M'}</span>{p.name.replace(' (', ' · ').replace(')', '')}{oauth.busyProvider === p.id ? '…' : ''}
+          <span className={`cm-oauth-mark is-${p.id}`} aria-hidden="true">{p.name.slice(0, 1)}</span>{p.name.replace(' (', ' · ').replace(')', '')}{oauth.busyProvider === p.id ? '…' : ''}
         </Button>
       ))}
       <Button primary onClick={() => setEditor({})}><MailPlus size={16} />IMAP manually</Button>
@@ -234,11 +234,11 @@ export function MailInboxPage() {
         </div>
         {messages.error && <Message message={messages.error} error onRetry={messages.refresh} />}
         {messages.loading && !messages.data ? <Loading /> : messages.error && !messages.data ? null : selected ? <InboundReader key={selected.id} message={selected} onBack={() => setSelectedId('')} onChanged={() => { messages.refresh(); }} /> : !items.length ? (
-          <CommunicationsEmpty icon={<Inbox size={29} />} title={query ? 'No matching messages' : conns.length ? 'No messages yet' : 'Connect your inbox to receive mail'} description={query ? 'Try another search or clear your filters.' : conns.length ? 'Run "Sync now" to fetch recent messages from your connected mailboxes.' : oauthProviders.some(provider => provider.configured) ? 'Choose an email provider below, or connect a mailbox manually.' : 'OAuth sign-in is not configured on this server. Connect an inbox manually with IMAP, or ask an administrator to configure Google or Microsoft OAuth.'}>
+          <CommunicationsEmpty icon={<Inbox size={29} />} title={query ? 'No matching messages' : conns.length ? 'No messages yet' : 'Connect your inbox to receive mail'} description={query ? 'Try another search or clear your filters.' : conns.length ? 'Run "Sync now" to fetch recent messages from your connected mailboxes.' : oauthProviders.some(provider => provider.configured) ? 'Choose an email provider below, or connect a mailbox manually.' : 'OAuth sign-in is not configured on this server. Connect an inbox manually with IMAP, or ask an administrator to configure Google OAuth.'}>
             {!conns.length && oauthProviders.length > 0 && <div className="cm-oauth-providers">
               {oauthProviders.map(p => (
                 <button key={p.id} className="cm-oauth-provider" disabled={!p.configured || !!oauth.busyProvider} onClick={() => oauth.connect(p.id)}>
-                  <strong><span className={`cm-oauth-mark is-${p.id}`} aria-hidden="true">{p.id === 'google' ? 'G' : 'M'}</span>{p.name}</strong>
+                  <strong><span className={`cm-oauth-mark is-${p.id}`} aria-hidden="true">{p.name.slice(0, 1)}</span>{p.name}</strong>
                   <span>{p.configured ? 'Click to connect — you will authorize on the provider site' : 'Not configured on this server'}</span>
                 </button>
               ))}

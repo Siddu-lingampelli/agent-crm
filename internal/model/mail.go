@@ -16,7 +16,7 @@ type MailConnection struct {
 	Username          string     `json:"username"`
 	PasswordSealed    string     `json:"-"` // never serialized; set only when creating/updating credentials
 	AuthMode          string     `json:"auth_mode"` // password | oauth
-	OAuthProvider     string     `json:"oauth_provider,omitempty"` // google | microsoft
+	OAuthProvider     string     `json:"oauth_provider,omitempty"` // google
 	OAuthSealed       string     `json:"-"` // sealed token JSON; internal only
 	OAuthState        string     `json:"-"` // pending connect nonce; internal only
 	Mailbox           string     `json:"mailbox"`

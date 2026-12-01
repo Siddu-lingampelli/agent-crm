@@ -2,6 +2,7 @@ package mail
 
 import (
 	"context"
+	"encoding/json"
 	"database/sql"
 	"fmt"
 	"log/slog"
@@ -216,3 +217,64 @@ func mustCreateState(t *testing.T, svc *Service, ws, user, provider string) stri
 
 var _ = permissions.AuthContext{}
 var _ = security.SealCredentials
+
+// TestRefreshFailsClearlyForUnsupportedProvider is the regression test for a
+// token refresh against a provider that is no longer supported. The old code
+// looked the provider up, ignored the "not found" result, and POSTed to an
+// empty token endpoint — a confusing network error instead of a clear one.
+func TestRefreshFailsClearlyForUnsupportedProvider(t *testing.T) {
+	db := openTestDB(t)
+	// Point the registry at the mock so a supported provider would succeed;
+	// only the unsupported id must be exercised here.
+	restore := SetProvidersForTest([]Provider{{
+		ID:            "google",
+		Name:          "Google (Gmail)",
+		AuthEndpoint:  "http://127.0.0.1/auth",
+		TokenEndpoint: "http://127.0.0.1/token",
+		ClientID:      "cid",
+		ClientSecret:  "csecret",
+	}})
+	defer restore()
+
+	svc := newOAuthTestService(t, db, "http://crm.test")
+
+	payload, _ := json.Marshal(model.OAuthTokens{
+		AccessToken:  "stale",
+		RefreshToken: "rt-1",
+		// Expired, so any refresh attempt would fire before the token is used.
+		Expiry: time.Now().UTC().Add(-time.Hour).Format(time.RFC3339),
+	})
+	sealed, err := security.SealCredentials(string(payload), testKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn := &model.MailConnection{
+		ID:             "conn-legacy",
+		WorkspaceID:    "ws1",
+		EmailAddress:   "legacy@example.com",
+		IMAPHost:       "outlook.office365.com",
+		IMAPPort:       993,
+		AuthMode:       "oauth",
+		// A provider id that is no longer in the registry.
+		OAuthProvider:  "microsoft",
+		OAuthSealed:    sealed,
+		Username:       "legacy@example.com",
+	}
+
+	err = svc.RefreshAccessToken(context.Background(), conn)
+	if err == nil {
+		t.Fatal("expected refresh to fail for an unsupported provider")
+	}
+	// The error must name the provider, not a bare connection failure.
+	if !strings.Contains(err.Error(), "microsoft") {
+		t.Fatalf("error = %v, want it to name the unsupported provider", err)
+	}
+	if strings.Contains(err.Error(), "unsupported protocol scheme") {
+		t.Fatalf("error = %v — the empty token endpoint was still dialled", err)
+	}
+
+	// accessToken must surface the same failure rather than returning a stale token.
+	if _, err := svc.accessToken(context.Background(), conn); err == nil {
+		t.Fatal("expected accessToken to fail instead of returning the stale token")
+	}
+}

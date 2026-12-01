@@ -117,7 +117,7 @@ func registerMailTools(s *mcp.Server, t *CRMTools) {
 	mcp.AddTool(s, &mcp.Tool{Name: "mail.connections.delete", Description: "Delete an inbox connection"}, t.deleteMailConnection)
 	mcp.AddTool(s, &mcp.Tool{Name: "mail.connections.test", Description: "Test IMAP login for a connection"}, t.testMailConnection)
 	mcp.AddTool(s, &mcp.Tool{Name: "mail.sync", Description: "Poll all enabled inboxes now and ingest new messages"}, t.syncMail)
-	mcp.AddTool(s, &mcp.Tool{Name: "mail.oauth.providers", Description: "List OAuth mail providers (google/microsoft) and whether they are configured server-side"}, t.listOAuthProviders)
+	mcp.AddTool(s, &mcp.Tool{Name: "mail.oauth.providers", Description: "List OAuth mail providers (google) and whether they are configured server-side"}, t.listOAuthProviders)
 	mcp.AddTool(s, &mcp.Tool{Name: "mail.oauth.connect", Description: "Start a provider OAuth connect flow; returns the authorization URL the user must open to approve access (redirect comes back to /api/v1/mail/oauth/callback)"}, t.beginOAuthConnect)
 	mcp.AddTool(s, &mcp.Tool{Name: "inbox.list", Description: "List inbound messages with pagination and filters"}, t.listInbound)
 	mcp.AddTool(s, &mcp.Tool{Name: "inbox.get", Description: "Get one inbound message"}, t.getInbound)
@@ -1150,7 +1150,7 @@ func (t *CRMTools) listOAuthProviders(ctx context.Context, req *mcp.CallToolRequ
 }
 
 type oauthConnectArgs struct {
-	Provider string `json:"provider"` // google | microsoft
+	Provider string `json:"provider"` // google
 }
 
 func (t *CRMTools) beginOAuthConnect(ctx context.Context, req *mcp.CallToolRequest, args oauthConnectArgs) (*mcp.CallToolResult, map[string]any, error) {
