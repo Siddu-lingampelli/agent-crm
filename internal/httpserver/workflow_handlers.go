@@ -9,6 +9,13 @@ import (
 	"crm.local/internal/service/workflows"
 )
 
+// workflowTriggerDataLimit caps the caller-supplied trigger payload for one
+// workflow execution. The map is stored verbatim on the execution row, and the
+// general body limit is 8 MiB, which would let a single request persist that
+// much arbitrary JSON per execution. Trigger payloads are small key/value
+// context, so 64 KiB is generous while bounding stored size.
+const workflowTriggerDataLimit = 64 << 10
+
 // WorkflowHandler wraps the workflow service for HTTP.
 type WorkflowHandler struct {
 	svc *workflows.Service
@@ -137,7 +144,13 @@ func (h *WorkflowHandler) Execute(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in map[string]any
-	if err := jsonutil.Decode(r, jsonutil.MaxBodyBytes, &in); err != nil {
+	// Bound the trigger payload well below the general 8 MiB body backstop.
+	// The map is persisted verbatim on the execution row, so without a tighter
+	// limit a single caller can store megabytes of arbitrary JSON per execution
+	// and repeat it. Today no step consumes it (webhook and mcp_call return
+	// ErrNotConfigured), so this is a storage bound rather than an injection fix;
+	// when those steps are implemented they must treat every value as untrusted.
+	if err := jsonutil.Decode(r, workflowTriggerDataLimit, &in); err != nil {
 		jsonutil.Error(w, http.StatusBadRequest, "invalid_body", err.Error())
 		return
 	}
