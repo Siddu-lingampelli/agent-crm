@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"strings"
@@ -736,6 +737,17 @@ func (a *App) handleWebhook(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// remotePeerIP returns the socket peer address of a request, ignoring
+// forwarding headers. Used for audit attribution, where a client-supplied
+// X-Forwarded-For would otherwise be forgeable.
+func remotePeerIP(r *http.Request) string {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return strings.Trim(r.RemoteAddr, "[]")
+	}
+	return strings.Trim(host, "[]")
+}
+
 func (a *App) handleMCP(w http.ResponseWriter, r *http.Request) {
 	// First try session auth (set by SessionMiddleware on /api/v1/mcp)
 	actor := auth.GetAuth(r)
@@ -774,6 +786,11 @@ func (a *App) handleMCP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	r = r.WithContext(auth.WithAuth(r.Context(), actor))
+	// Give the MCP audit trail the socket peer address, so it does not fall back
+	// to the caller-controlled X-Forwarded-For header.
+	if peer := remotePeerIP(r); peer != "" {
+		r = r.WithContext(mcp.WithPeerIP(r.Context(), peer))
+	}
 	if a.mcpServer != nil {
 		a.mcpServer.ServeHTTP(w, r)
 	} else {

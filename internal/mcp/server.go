@@ -194,8 +194,11 @@ func NewServer(tools *CRMTools, inst *Instrumentation) *Server {
 				}
 				if inst.Repo != nil {
 					actor := auth.FromContext(ctx)
-					ip := ""
-					if req.GetExtra() != nil && req.GetExtra().Header != nil {
+					// Record the socket peer, not a client-supplied proxy header: an
+					// MCP call is authenticated by bearer token, so honouring
+					// X-Forwarded-For here would let any caller forge the audit IP.
+					ip := PeerIP(ctx)
+					if ip == "" && req.GetExtra() != nil && req.GetExtra().Header != nil {
 						ip = req.GetExtra().Header.Get("X-Forwarded-For")
 					}
 					rec := &model.MCPToolCall{
@@ -228,6 +231,22 @@ func NewServer(tools *CRMTools, inst *Instrumentation) *Server {
 	)
 
 	return &Server{handler: streamableHandler, tools: tools}
+}
+
+// peerIPCtxKey carries the socket peer address of the MCP request. The audit
+// record uses it instead of X-Forwarded-For, which any caller may set on an
+// endpoint that is reachable with a bearer token.
+type peerIPCtxKey struct{}
+
+// WithPeerIP records the request's socket peer address for the audit trail.
+func WithPeerIP(ctx context.Context, ip string) context.Context {
+	return context.WithValue(ctx, peerIPCtxKey{}, ip)
+}
+
+// PeerIP returns the socket peer address recorded by WithPeerIP, or "".
+func PeerIP(ctx context.Context) string {
+	ip, _ := ctx.Value(peerIPCtxKey{}).(string)
+	return ip
 }
 
 // ServeHTTP handles MCP HTTP requests.
