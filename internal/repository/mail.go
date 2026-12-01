@@ -186,15 +186,17 @@ func (r *MailRepository) CreateOAuthState(ctx context.Context, s *model.MailOAut
 	return err
 }
 
-// ResolveOAuthState returns workspace/user for a pending, unexpired state without consuming it.
-func (r *MailRepository) ResolveOAuthState(ctx context.Context, state string) (workspaceID, userID string, err error) {
+// ResolveOAuthState returns the workspace, user and provider bound to a pending,
+// unexpired state without consuming it. The provider is read from the state row
+// because the provider redirects to /mail/oauth/callback with only code and state.
+func (r *MailRepository) ResolveOAuthState(ctx context.Context, state string) (workspaceID, userID, provider string, err error) {
 	row := r.db.QueryRowContext(ctx,
-		`SELECT workspace_id, created_by FROM mail_oauth_states WHERE state = ? AND used = 0 AND julianday(expires_at) > julianday('now')`, state)
-	err = row.Scan(&workspaceID, &userID)
+		`SELECT workspace_id, created_by, provider FROM mail_oauth_states WHERE state = ? AND used = 0 AND julianday(expires_at) > julianday('now')`, state)
+	err = row.Scan(&workspaceID, &userID, &provider)
 	if err == sql.ErrNoRows {
-		return "", "", fmt.Errorf("invalid or expired state")
+		return "", "", "", fmt.Errorf("invalid or expired state")
 	}
-	return workspaceID, userID, err
+	return workspaceID, userID, provider, err
 }
 
 // ConsumeOAuthState atomically marks a state used and returns it if valid (single-use, unexpired, same workspace).

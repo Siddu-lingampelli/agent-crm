@@ -2,8 +2,8 @@ package mail
 
 import (
 	"context"
-	"encoding/json"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -73,16 +73,16 @@ func TestOAuthConnectFlow(t *testing.T) {
 	db := openTestDB(t)
 	mock := mockProviderServer(t)
 	restore := SetProvidersForTest([]Provider{{
-		ID:            "google",
-		Name:          "Google (Gmail)",
-		AuthEndpoint:  mock.URL + "/auth",
-		TokenEndpoint: mock.URL + "/token",
+		ID:               "google",
+		Name:             "Google (Gmail)",
+		AuthEndpoint:     mock.URL + "/auth",
+		TokenEndpoint:    mock.URL + "/token",
 		UserInfoEndpoint: mock.URL + "/userinfo",
-		IMAPHost:      "imap.gmail.com",
-		IMAPPort:      993,
-		Scopes:        []string{"https://mail.google.com/"},
-		ClientID:      "cid",
-		ClientSecret:  "csecret",
+		IMAPHost:         "imap.gmail.com",
+		IMAPPort:         993,
+		Scopes:           []string{"https://mail.google.com/"},
+		ClientID:         "cid",
+		ClientSecret:     "csecret",
 	}})
 	defer restore()
 
@@ -194,7 +194,7 @@ func TestOAuthStateWorkspaceIsolation(t *testing.T) {
 	// seed a state directly for ws1
 	st := mustCreateState(t, svc, "ws1", "u1", "google")
 	// ws2 must not resolve it
-	if _, _, err := svc.ResolveState(ctx, st); err != nil {
+	if _, _, _, err := svc.ResolveState(ctx, st); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := svc.repo.ConsumeOAuthState(ctx, st, "ws2"); err == nil {
@@ -249,16 +249,16 @@ func TestRefreshFailsClearlyForUnsupportedProvider(t *testing.T) {
 		t.Fatal(err)
 	}
 	conn := &model.MailConnection{
-		ID:             "conn-legacy",
-		WorkspaceID:    "ws1",
-		EmailAddress:   "legacy@example.com",
-		IMAPHost:       "outlook.office365.com",
-		IMAPPort:       993,
-		AuthMode:       "oauth",
+		ID:           "conn-legacy",
+		WorkspaceID:  "ws1",
+		EmailAddress: "legacy@example.com",
+		IMAPHost:     "outlook.office365.com",
+		IMAPPort:     993,
+		AuthMode:     "oauth",
 		// A provider id that is no longer in the registry.
-		OAuthProvider:  "microsoft",
-		OAuthSealed:    sealed,
-		Username:       "legacy@example.com",
+		OAuthProvider: "microsoft",
+		OAuthSealed:   sealed,
+		Username:      "legacy@example.com",
 	}
 
 	err = svc.RefreshAccessToken(context.Background(), conn)
@@ -276,5 +276,31 @@ func TestRefreshFailsClearlyForUnsupportedProvider(t *testing.T) {
 	// accessToken must surface the same failure rather than returning a stale token.
 	if _, err := svc.accessToken(context.Background(), conn); err == nil {
 		t.Fatal("expected accessToken to fail instead of returning the stale token")
+	}
+}
+
+// TestResolveStateReturnsProvider is the regression test for the OAuth callback
+// reading the provider from a query param that nothing ever sends. The provider
+// redirects to /mail/oauth/callback with only code and state, so the provider
+// must come from the state row the callback already has to look up.
+func TestResolveStateReturnsProvider(t *testing.T) {
+	db := openTestDB(t)
+	svc := newOAuthTestService(t, db, "http://crm.test")
+	ctx := context.Background()
+	st := mustCreateState(t, svc, "ws1", "u1", "google")
+
+	wsID, userID, provider, err := svc.ResolveState(ctx, st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if wsID != "ws1" || userID != "u1" {
+		t.Fatalf("workspace/user = %q/%q, want ws1/u1", wsID, userID)
+	}
+	// The provider is what the callback previously had no way to obtain.
+	if provider != "google" {
+		t.Fatalf("provider = %q, want google", provider)
+	}
+	if _, err := svc.repo.ConsumeOAuthState(ctx, st, "ws2"); err == nil {
+		t.Fatal("cross-workspace state consumption succeeded")
 	}
 }

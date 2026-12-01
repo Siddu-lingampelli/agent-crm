@@ -133,8 +133,9 @@ type tokenResponse struct {
 	ErrorDesc    string `json:"error_description"`
 }
 
-// ResolveState returns the workspace/user bound to a pending state (used by the public callback).
-func (s *Service) ResolveState(ctx context.Context, state string) (workspaceID, userID string, err error) {
+// ResolveState returns the workspace, user and provider bound to a pending state
+// (used by the public OAuth callback).
+func (s *Service) ResolveState(ctx context.Context, state string) (workspaceID, userID, provider string, err error) {
 	return s.repo.ResolveOAuthState(ctx, state)
 }
 

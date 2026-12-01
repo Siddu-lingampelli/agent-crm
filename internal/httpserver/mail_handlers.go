@@ -26,6 +26,11 @@ func (h *MailHandler) handleError(w http.ResponseWriter, err error) {
 	switch {
 	case msg == "not found":
 		jsonutil.Error(w, http.StatusNotFound, "not_found", "not found")
+	case strings.Contains(msg, "not supported for token refresh"):
+		// A stored connection whose provider is no longer supported: the user can
+		// act on this (reconnect with a supported provider), so it must reach them
+		// rather than collapsing into a generic 500.
+		jsonutil.Error(w, http.StatusBadRequest, "reconnect_required", msg)
 	case strings.Contains(msg, "not configured") || strings.Contains(msg, "unknown provider") ||
 		strings.Contains(msg, "required") || strings.Contains(msg, "invalid") || strings.Contains(msg, "missing") ||
 		strings.Contains(msg, "blocked") || strings.Contains(msg, "port must be"):
@@ -313,14 +318,16 @@ func (h *MailHandler) OAuthCallback(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/inbox?mail_error="+url.QueryEscape(q.Get("error_description")+" "+e), http.StatusFound)
 		return
 	}
-	code, state, provider := q.Get("code"), q.Get("state"), q.Get("provider")
-	if code == "" || state == "" || provider == "" {
-		http.Redirect(w, r, "/inbox?mail_error="+url.QueryEscape("missing code/state/provider"), http.StatusFound)
+	code, state := q.Get("code"), q.Get("state")
+	if code == "" || state == "" {
+		http.Redirect(w, r, "/inbox?mail_error="+url.QueryEscape("missing code/state"), http.StatusFound)
 		return
 	}
-	// The state row is bound to the workspace that started the flow. We need the
-	// workspace to complete; look it up from the state row itself (public route).
-	wsID, userID, err := h.svc.ResolveState(r.Context(), state)
+	// The state row is bound to the workspace and provider that started the flow.
+	// We need both to complete; look them up from the state row itself (public
+	// route). Google redirects back with only code and state, so the provider
+	// cannot be read from the query string.
+	wsID, userID, provider, err := h.svc.ResolveState(r.Context(), state)
 	if err != nil {
 		http.Redirect(w, r, "/inbox?mail_error="+url.QueryEscape(err.Error()), http.StatusFound)
 		return
