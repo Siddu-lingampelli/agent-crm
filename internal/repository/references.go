@@ -26,6 +26,9 @@ func validateEntityReferences(ctx context.Context, db referenceQuerier, record a
 	case *model.Contact:
 		workspace = v.WorkspaceID
 		refs["companies"] = v.CompanyID
+	case *model.Company:
+		workspace = v.WorkspaceID
+		refs["users"] = v.OwnerID
 	case *model.Lead:
 		workspace = v.WorkspaceID
 		refs["companies"] = v.CompanyID
@@ -68,7 +71,9 @@ func validateEntityReferences(ctx context.Context, db referenceQuerier, record a
 			continue
 		}
 		query := "SELECT COUNT(*) FROM " + table + " WHERE id = ? AND workspace_id = ?"
-		if table != "pipelines" {
+		// archives and pipelines are the two tables without the soft-delete column;
+		// users has no archived_at either, since accounts are removed outright.
+		if table != "pipelines" && table != "archives" && table != "users" {
 			query += " AND archived_at IS NULL"
 		}
 		var count int

@@ -32,6 +32,17 @@ func TestCompanyRepository_CRUD(t *testing.T) {
 
 	repo := NewCompanyRepository(tmpDB.SQL())
 
+	// owner_id is workspace-scoped now, so the referenced workspace and user must
+	// exist for a create to be valid.
+	for _, stmt := range []string{
+		"INSERT INTO workspaces(id,name,created_at) VALUES('ws_test','Test','2026-01-01T00:00:00Z')",
+		"INSERT INTO users(id,workspace_id,email,password_hash,created_at,updated_at) VALUES('user-1','ws_test','u@test.local','hash','2026-01-01T00:00:00Z','2026-01-01T00:00:00Z')",
+	} {
+		if _, err := tmpDB.SQL().ExecContext(ctx, stmt); err != nil {
+			t.Fatalf("seed fixture: %v", err)
+		}
+	}
+
 	now := time.Now().UTC().Format(time.RFC3339)
 	c := &model.Company{
 		ID:           uuid.New(),

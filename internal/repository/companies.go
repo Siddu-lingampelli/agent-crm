@@ -45,6 +45,12 @@ func (r *CompanyRepository) Create(ctx context.Context, c *model.Company) error 
 	if err := validateEntityInput(c); err != nil {
 		return err
 	}
+	// owner_id is caller-supplied (directly over REST, and as a CSV import
+	// column). Without this check a row can name a user outside its workspace,
+	// and every other repository that accepts an owner reference validates it.
+	if err := validateEntityReferences(ctx, r.db, c); err != nil {
+		return err
+	}
 	tags := jsonOrDefault(c.Tags)
 	custom := jsonOrDefaultMap(c.CustomFields)
 
@@ -121,6 +127,9 @@ func (r *CompanyRepository) List(ctx context.Context, opts CompanyListOptions) (
 // Caller passes the full struct; unchanged fields are written unchanged.
 func (r *CompanyRepository) Update(ctx context.Context, c *model.Company) error {
 	if err := validateEntityInput(c); err != nil {
+		return err
+	}
+	if err := validateEntityReferences(ctx, r.db, c); err != nil {
 		return err
 	}
 	tags := jsonOrDefault(c.Tags)
