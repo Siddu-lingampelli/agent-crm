@@ -20,7 +20,11 @@ import (
 // source IP, with a coarser global bucket behind both. The previous single
 // process-wide limiter doubled as a brute-force defence and a self-DoS: one
 // attacker could lock every legitimate user out of logging in.
-type loginThrottle struct {
+//
+// credentialThrottle is the same mechanism for other credential-returning
+// endpoints (API-key reveal and rotate), so those get the same protection the
+// password-change path already had.
+type credentialThrottle struct {
 	mu     sync.Mutex
 	byKey  map[string]*trackedLimiter
 	global *rate.Limiter
@@ -35,14 +39,14 @@ type trackedLimiter struct {
 // newLoginThrottle allows 1 attempt/second per email and per IP with a burst
 // of 5 (roughly 5 guesses before the 1/s refill applies), plus 20/s globally
 // so a distributed attempt spread is still bounded.
-func newLoginThrottle() *loginThrottle {
-	return &loginThrottle{
+func newLoginThrottle() *credentialThrottle {
+	return &credentialThrottle{
 		byKey:  map[string]*trackedLimiter{},
 		global: rate.NewLimiter(20, 40),
 	}
 }
 
-func (t *loginThrottle) limiterFor(key string, rps float64, burst int) *rate.Limiter {
+func (t *credentialThrottle) limiterFor(key string, rps float64, burst int) *rate.Limiter {
 	now := time.Now()
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -65,12 +69,13 @@ func (t *loginThrottle) limiterFor(key string, rps float64, burst int) *rate.Lim
 	return e.limiter
 }
 
-// allow reports whether an attempt may proceed for this email and peer IP.
-func (t *loginThrottle) allow(email, peerIP string) bool {
+// allow reports whether an attempt may proceed for this identity and peer IP.
+// identity is a login email or an actor id, depending on the caller.
+func (t *credentialThrottle) allow(identity, peerIP string) bool {
 	if !t.global.Allow() {
 		return false
 	}
-	normalized := strings.ToLower(strings.TrimSpace(email))
+	normalized := strings.ToLower(strings.TrimSpace(identity))
 	if !t.limiterFor("email:"+normalized, 1, 5).Allow() {
 		return false
 	}
@@ -84,7 +89,7 @@ func (t *loginThrottle) allow(email, peerIP string) bool {
 type AuthHandler struct {
 	db       *db.DB
 	options  auth.SessionOptions
-	throttle *loginThrottle
+	throttle *credentialThrottle
 }
 
 // NewAuthHandler returns a handler for auth endpoints.

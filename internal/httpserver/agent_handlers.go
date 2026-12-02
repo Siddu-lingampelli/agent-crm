@@ -13,11 +13,15 @@ import (
 // AgentHandler wraps the agent service for HTTP.
 type AgentHandler struct {
 	svc *agents.Service
+	// throttle bounds credential-returning endpoints: revealing or rotating an
+	// API key hands out a bearer credential, so an attacker with a valid session
+	// must not be able to grind these paths. Password change already had this.
+	throttle *credentialThrottle
 }
 
 // NewAgentHandler returns a handler for agent endpoints.
 func NewAgentHandler(svc *agents.Service) *AgentHandler {
-	return &AgentHandler{svc: svc}
+	return &AgentHandler{svc: svc, throttle: newLoginThrottle()}
 }
 
 // Agent endpoints
@@ -271,6 +275,13 @@ func (h *AgentHandler) RevealApiKey(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	actor := getAuth(r)
+	// This returns a bearer credential, so it is throttled like the password
+	// change path rather than running unthrottled behind a single scope check.
+	if !h.throttle.allow(actor.ActorID, peerIP(r)) {
+		w.Header().Set("Retry-After", "1")
+		jsonutil.Error(w, http.StatusTooManyRequests, "rate_limited", "too many key reveal attempts")
+		return
+	}
 	id := r.PathValue("id")
 	if id == "" {
 		jsonutil.Error(w, http.StatusBadRequest, "missing_id", "id required")
@@ -291,6 +302,12 @@ func (h *AgentHandler) RotateApiKey(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	actor := getAuth(r)
+	// Rotation returns a new bearer credential, so it is throttled too.
+	if !h.throttle.allow(actor.ActorID, peerIP(r)) {
+		w.Header().Set("Retry-After", "1")
+		jsonutil.Error(w, http.StatusTooManyRequests, "rate_limited", "too many key rotation attempts")
+		return
+	}
 	id := r.PathValue("id")
 	if id == "" {
 		jsonutil.Error(w, http.StatusBadRequest, "missing_id", "id required")
