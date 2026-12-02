@@ -1,6 +1,7 @@
 package webhooks
 
 import (
+	"bytes"
 	"log/slog"
 	"path/filepath"
 	"strings"
@@ -150,5 +151,26 @@ func TestWebhookSecretNotLeakedInErrorMessage(t *testing.T) {
 	}
 	if strings.Contains(err.Error(), webhookTestSecret) {
 		t.Fatalf("error leaked the secret: %v", err)
+	}
+}
+
+// TestUnsealFailureIsLogged guards the silent-degradation trade-off. Legacy
+// plaintext rows make a decrypt failure expected, so unsealSecret returns a
+// string rather than an error -- but that also swallows a MISCONFIGURED
+// CRM_ENCRYPTION_KEY, which would break signing with no visible cause. It must at
+// least log, so an operator has something to find.
+func TestUnsealFailureIsLogged(t *testing.T) {
+	var buf bytes.Buffer
+	logger := slog.New(slog.NewTextHandler(&buf, nil))
+	svc := New(nil, logger)
+	svc.SetEncryptionKey(strings.Repeat("ab", 32))
+
+	// Not ciphertext, so decryption fails and the legacy path is taken.
+	got := svc.unsealSecret("some-legacy-plaintext-secret")
+	if got != "some-legacy-plaintext-secret" {
+		t.Fatalf("legacy secret mangled: %q", got)
+	}
+	if out := buf.String(); !strings.Contains(out, "could not be unsealed") {
+		t.Fatalf("no warning logged on unseal failure: %q", out)
 	}
 }

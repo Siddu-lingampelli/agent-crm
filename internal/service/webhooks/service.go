@@ -58,8 +58,17 @@ func (s *Service) unsealSecret(stored string) string {
 	if stored == "" || s.encryptionKey == "" {
 		return stored
 	}
-	if plain, err := security.UnsealCredentials(stored, s.encryptionKey); err == nil {
+	plain, err := security.UnsealCredentials(stored, s.encryptionKey)
+	if err == nil {
 		return plain
+	}
+	// A pre-sealing row is legitimately not ciphertext, so a decrypt failure is
+	// expected there and must not break the webhook. The trade-off is that a
+	// MISCONFIGURED key also fails silently, so log it rather than degrading
+	// signatures without a trace.
+	if s.log != nil {
+		s.log.Warn("webhook secret could not be unsealed; treating as legacy plaintext. If this is not a pre-sealing row, CRM_ENCRYPTION_KEY is wrong and signatures will fail",
+			"hint", "rotate the webhook secret on this deployment")
 	}
 	return stored
 }
