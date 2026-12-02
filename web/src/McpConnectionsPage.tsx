@@ -26,9 +26,11 @@ import {
   AdminEmpty,
   AdminStatus,
 } from './AdminArea';
+import { useToastActions } from './ToastContext';
 import styles from './McpConnectionsPage.module.css';
 
 export function McpConnectionsPage() {
+  const { success, error: toastError } = useToastActions();
   const [clients, setClients] = useState<McpClient[]>([]);
   const [tokens, setTokens] = useState<McpToken[]>([]);
   const [stats, setStats] = useState<McpToolStat[]>([]);
@@ -49,6 +51,7 @@ export function McpConnectionsPage() {
   const agentFieldId = useId();
   const keyNameFieldId = useId();
   const returnFocusRef = useRef<HTMLElement | null>(null);
+  const [deleteTokenId, setDeleteTokenId] = useState<string | null>(null);
 
   useEffect(() => {
     if (!genOpen) return;
@@ -301,6 +304,7 @@ export function McpConnectionsPage() {
                   <th scope="col">Status</th>
                   <th scope="col">Expires</th>
                   <th scope="col">Created</th>
+                  <th scope="col">Actions</th>
                 </tr>
               </thead>
               <tbody>
@@ -335,6 +339,19 @@ export function McpConnectionsPage() {
                       </td>
                       <td>{formatTime(t.expires_at)}</td>
                       <td>{formatTime(t.created_at)}</td>
+                      <td>
+                        {alive && (
+                          <button
+                            className="ad-icon-button ad-danger"
+                            onClick={() => setDeleteTokenId(t.token_hash)}
+                            aria-label="Revoke token"
+                            title="Revoke token"
+                            disabled={loading}
+                          >
+                            <X size={12} />
+                          </button>
+                        )}
+                      </td>
                     </tr>
                   );
                 })}
@@ -480,6 +497,32 @@ export function McpConnectionsPage() {
         </Link>
       </footer>
 
+      {deleteTokenId && createPortal(
+        <div className="modal-overlay" onClick={() => setDeleteTokenId(null)}>
+          <div className="modal-content modal-md" onClick={e => e.stopPropagation()} role="alertdialog" aria-modal="true" aria-labelledby="revoke-title" aria-describedby="revoke-message" tabIndex={-1}>
+            <div className="modal-header">
+              <h2 id="revoke-title" className="modal-title">Revoke access token</h2>
+              <button className="modal-close" onClick={() => setDeleteTokenId(null)} aria-label="Close"><X size={16} /></button>
+            </div>
+            <div className="modal-body">
+              <p id="revoke-message">This will immediately revoke the access token. The token can no longer be used to authenticate MCP requests. This action cannot be undone.</p>
+            </div>
+            <div className="modal-footer">
+              <button className="ad-button" onClick={() => setDeleteTokenId(null)}>Cancel</button>
+              <button className="ad-button ad-button-danger" onClick={async () => {
+                try {
+                  await api.delete(`/mcp/tokens/${deleteTokenId}`);
+                  success('Access token revoked');
+                  fetchAll();
+                } catch (e: any) {
+                  toastError(e.message || 'Failed to revoke token');
+                }
+                setDeleteTokenId(null);
+              }}>Revoke</button>
+            </div>
+          </div>
+        </div>, document.body
+      )}
       {genOpen && createPortal(
         <div className="modal-overlay" onClick={closeKeyDialog}>
           <div ref={keyDialogRef} className="modal-content modal-md mcp-key-modal" onClick={e => e.stopPropagation()} onKeyDown={event => {

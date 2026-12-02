@@ -5,7 +5,8 @@ import { useRecordRoute } from './useRecordRoute';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { Grid, Table as TableIcon } from 'lucide-react';
 import { api, Company, CompanyCreateInput } from './api';
-import { Table, FormField, Input, Textarea, Select, Badge, ToastContainer, Toast, ConfirmDialog, getStatusBadge, Button, DataTableToolbar, Avatar } from './components';
+import { Table, FormField, Input, Textarea, Select, Badge, ConfirmDialog, getStatusBadge, Button, DataTableToolbar, Avatar } from './components';
+import { useToastActions } from './ToastContext';
 
 const DEFAULT_PAGE_SIZE = 25;
 
@@ -39,6 +40,7 @@ const statusOptions = [
 ];
 
 export function CompaniesPage() {
+  const { success, error } = useToastActions();
   const [companies, setCompanies] = useState<Company[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
@@ -49,7 +51,6 @@ export function CompaniesPage() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const requestSequence = useRef(0);
-  const [toasts, setToasts] = useState<Toast[]>([]);
   const [modalOpen, setModalOpen] = useState(false);
   const [editingCompany, setEditingCompany] = useState<Company | null>(null);
   const [formData, setFormData] = useState<CompanyCreateInput>({
@@ -64,12 +65,6 @@ export function CompaniesPage() {
   const [viewMode, setViewMode] = useState<'table' | 'cards'>('table');
 
   useEffect(() => { setSelectedIds(new Set()); }, [query, statusFilter, isClientFilter, page, pageSize]);
-
-  const showToast = useCallback((type: Toast['type'], message: string) => {
-    const id = Date.now() + Math.random();
-    setToasts((prev) => [...prev, { id, type, message }]);
-    setTimeout(() => setToasts((prev) => prev.filter((t) => t.id !== id)), 5000);
-  }, []);
 
   const fetchCompanies = useCallback(async () => {
     const sequence = ++requestSequence.current;
@@ -134,7 +129,11 @@ export function CompaniesPage() {
     try {
       const result = await workBatch([...selectedIds], api.companies.archive);
       setSelectedIds(new Set(result.failed));
-      showToast(result.failed.length ? 'error' : 'success', result.succeeded.length + ' archived' + (result.failed.length ? '; ' + result.failed.length + ' failed. Retry the selected records.' : ' successfully'));
+      if (result.failed.length) {
+        error(result.succeeded.length + ' archived; ' + result.failed.length + ' failed. Retry the selected records.');
+      } else {
+        success(result.succeeded.length + ' archived successfully');
+      }
       await fetchCompanies();
     } finally { setSubmitLoading(false); }
   };
@@ -143,10 +142,10 @@ export function CompaniesPage() {
     setSubmitLoading(true);
     try {
       await api.companies.archive(deleteConfirm.id);
-      showToast('success', 'Company archived successfully');
+      success('Company archived successfully');
       fetchCompanies();
     } catch {
-      showToast('error', 'Failed to archive company');
+      error('Failed to archive company');
     } finally {
       setSubmitLoading(false);
       setDeleteConfirm(null);
@@ -168,16 +167,16 @@ export function CompaniesPage() {
     try {
       if (editingCompany) {
         await api.companies.update(editingCompany.id, formData);
-        showToast('success', 'Company updated successfully');
+        success('Company updated successfully');
       } else {
         await api.companies.create(formData);
-        showToast('success', 'Company created successfully');
+        success('Company created successfully');
       }
       setModalOpen(false);
       fetchCompanies();
     } catch (error: any) {
-      if (error.status === 400) showToast('error', error.message);
-      else showToast('error', 'Failed to save company');
+      if (error.status === 400) error(error.message);
+      else error('Failed to save company');
     } finally {
       setSubmitLoading(false);
     }
@@ -220,7 +219,7 @@ export function CompaniesPage() {
   const handleSelectionChange = (ids: Set<string>) => setSelectedIds(ids);
 
 
-  useRecordRoute({ getRecord: api.companies.get, onCreate: handleCreate, onRecord: handleEdit, onError: message => showToast('error', message) });
+  useRecordRoute({ getRecord: api.companies.get, onCreate: handleCreate, onRecord: handleEdit, onError: message => error(message) });
 
   return (
     <div className="crm-area crm-companies">
@@ -352,8 +351,6 @@ export function CompaniesPage() {
         variant="danger"
         loading={submitLoading}
       />
-
-      <ToastContainer toasts={toasts} onRemove={(id) => setToasts((prev) => prev.filter((t) => t.id !== id))} />
     </div>
   );
 }

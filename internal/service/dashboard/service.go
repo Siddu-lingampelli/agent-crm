@@ -6,7 +6,6 @@ import (
 	"log/slog"
 	"time"
 
-	"crm.local/internal/model"
 	"crm.local/internal/permissions"
 	"crm.local/internal/repository"
 )
@@ -141,67 +140,4 @@ func (s *Service) GetDashboardMetrics(ctx context.Context, actor permissions.Aut
 		Insights:              insights,
 		RecentActivity:        recentActivity,
 	}, nil
-}
-
-func calculateWinRate(deals []model.Deal) float64 {
-	var won, lost int
-	for _, deal := range deals {
-		if deal.WonAt != nil {
-			won++
-		}
-		if deal.LostAt != nil {
-			lost++
-		}
-	}
-	total := won + lost
-	if total == 0 {
-		return 0
-	}
-	return float64(won) / float64(total) * 100
-}
-
-func calculateAvgDealSize(deals []model.Deal) int64 {
-	var total int64
-	var count int
-	for _, deal := range deals {
-		if deal.Amount != nil && deal.WonAt != nil {
-			total += *deal.Amount
-			count++
-		}
-	}
-	if count == 0 {
-		return 0
-	}
-	return total / int64(count)
-}
-
-func calculateSalesCycle(deals []model.Deal) int {
-	var totalDays int
-	var count int
-	for _, deal := range deals {
-		if deal.WonAt != nil && !deal.CreatedAt.IsZero() {
-			days := int(deal.WonAt.Sub(deal.CreatedAt).Hours() / 24)
-			if days > 0 {
-				totalDays += days
-				count++
-			}
-		}
-	}
-	if count == 0 {
-		return 0
-	}
-	return totalDays / count
-}
-
-func calculateLeadConversionRate(deals []model.Deal, totalLeads int) float64 {
-	convertedFromLead := 0
-	for _, deal := range deals {
-		if deal.LeadID != "" && deal.WonAt != nil {
-			convertedFromLead++
-		}
-	}
-	if totalLeads == 0 {
-		return 0
-	}
-	return float64(convertedFromLead) / float64(totalLeads) * 100
 }

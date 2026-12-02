@@ -7,7 +7,8 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { Table as TableIcon, Kanban as KanbanIcon, Calendar } from 'lucide-react';
 import { api, Deal, Company } from './api';
 import type { Contact, PipelineChoice } from './api';
-import { Table, FormField, Input, Textarea, Select, Badge, ToastContainer, Toast, ConfirmDialog, getStatusBadge, Button, DataTableToolbar, Avatar, KanbanBoard } from './components';
+import { Table, FormField, Input, Textarea, Select, Badge, ConfirmDialog, getStatusBadge, Button, DataTableToolbar, Avatar, KanbanBoard } from './components';
+import { useToastActions } from './ToastContext';
 
 const DEFAULT_PAGE_SIZE = 25;
 
@@ -19,6 +20,7 @@ const currencyOptions = [
 
 export function DealsPage() {
   const [routeParams] = useSearchParams();
+  const { success, error } = useToastActions();
   const [deals, setDeals] = useState<Deal[]>([]);
   const [pipelines, setPipelines] = useState<PipelineChoice[]>([]);
   const [pipelineError, setPipelineError] = useState('');
@@ -34,7 +36,6 @@ export function DealsPage() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const requestSequence = useRef(0);
-  const [toasts, setToasts] = useState<Toast[]>([]);
   const [modalOpen, setModalOpen] = useState(false);
   const [editingDeal, setEditingDeal] = useState<Deal | null>(null);
   interface DealFormData {
@@ -68,12 +69,6 @@ const [formData, setFormData] = useState<DealFormData>({
   const [viewMode, setViewMode] = useState<'table' | 'kanban'>('table');
 
   useEffect(() => { setSelectedIds(new Set()); }, [query, stageFilter, categoryFilter, page, pageSize]);
-
-  const showToast = useCallback((type: Toast['type'], message: string) => {
-    const id = Date.now() + Math.random();
-    setToasts((prev) => [...prev, { id, type, message }]);
-    setTimeout(() => setToasts((prev) => prev.filter((t) => t.id !== id)), 5000);
-  }, []);
 
   const fetchDeals = useCallback(async () => {
     const sequence = ++requestSequence.current;
@@ -166,7 +161,11 @@ const [formData, setFormData] = useState<DealFormData>({
     try {
       const result = await workBatch([...selectedIds], api.deals.archive);
       setSelectedIds(new Set(result.failed));
-      showToast(result.failed.length ? 'error' : 'success', result.succeeded.length + ' archived' + (result.failed.length ? '; ' + result.failed.length + ' failed. Retry the selected records.' : ' successfully'));
+      if (result.failed.length) {
+        error(result.succeeded.length + ' archived; ' + result.failed.length + ' failed. Retry the selected records.');
+      } else {
+        success(result.succeeded.length + ' archived successfully');
+      }
       await fetchDeals();
     } finally { setSubmitLoading(false); }
   };
@@ -175,10 +174,10 @@ const [formData, setFormData] = useState<DealFormData>({
     setSubmitLoading(true);
     try {
       await api.deals.archive(deleteConfirm.id);
-      showToast('success', 'Deal archived successfully');
+      success('Deal archived successfully');
       fetchDeals();
     } catch {
-      showToast('error', 'Failed to archive deal');
+      error('Failed to archive deal');
     } finally {
       setSubmitLoading(false);
       setDeleteConfirm(null);
@@ -214,16 +213,16 @@ const [formData, setFormData] = useState<DealFormData>({
       };
       if (editingDeal) {
         await api.deals.update(editingDeal.id, dealData);
-        showToast('success', 'Deal updated successfully');
+        success('Deal updated successfully');
       } else {
         await api.deals.create(dealData);
-        showToast('success', 'Deal created successfully');
+        success('Deal created successfully');
       }
       setModalOpen(false);
       fetchDeals();
     } catch (error: any) {
-      if (error.status === 400) showToast('error', error.message);
-      else showToast('error', 'Failed to save deal');
+      if (error.status === 400) error(error.message);
+      else error('Failed to save deal');
     } finally {
       setSubmitLoading(false);
     }
@@ -280,7 +279,7 @@ const [formData, setFormData] = useState<DealFormData>({
 
   const categoryFor = (deal: Deal) => pipelineStages.find(stage => stage.id === deal.stage_id)?.category;
 
-  useRecordRoute({ getRecord: api.deals.get, onCreate: handleCreate, onRecord: handleEdit, onError: message => showToast('error', message) });
+  useRecordRoute({ getRecord: api.deals.get, onCreate: handleCreate, onRecord: handleEdit, onError: message => error(message) });
 
   return (
     <div className="crm-area crm-deals">
@@ -350,10 +349,10 @@ const [formData, setFormData] = useState<DealFormData>({
           onDragEnd={async (item, _sourceColumn, targetColumn) => {
             try {
               await api.deals.update(item.id, { stage_id: targetColumn, pipeline_id: pipelineStages.find(stage => stage.id === targetColumn)?.pipeline_id });
-              showToast('success', `Deal moved to ${pipelineStages.find(s => s.id === targetColumn)?.name}`);
+              success(`Deal moved to ${pipelineStages.find(s => s.id === targetColumn)?.name}`);
               fetchDeals();
             } catch {
-              showToast('error', 'Failed to update deal stage');
+              error('Failed to update deal stage');
             }
           }}
           onAddCard={(columnId) => {
@@ -469,8 +468,6 @@ const [formData, setFormData] = useState<DealFormData>({
         variant="danger"
         loading={submitLoading}
       />
-
-      <ToastContainer toasts={toasts} onRemove={(id) => setToasts((prev) => prev.filter((t) => t.id !== id))} />
     </div>
   );
 }

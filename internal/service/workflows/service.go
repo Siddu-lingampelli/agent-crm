@@ -433,7 +433,3 @@ func applyUpdate(w *model.Workflow, in UpdateInput) {
 		w.Status = *in.Status
 	}
 }
-
-func ptrTime(t time.Time) *time.Time {
-	return &t
-}

@@ -5,7 +5,8 @@ import { useRecordRoute } from './useRecordRoute';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { Calendar, Table as TableIcon, Kanban as KanbanIcon } from 'lucide-react';
 import { api, Lead, LeadCreateInput, LeadConvertInput, type PipelineChoice } from './api';
-import { Table, FormField, Input, Textarea, Select, Badge, ToastContainer, Toast, ConfirmDialog, getStatusBadge, Button, DataTableToolbar, Avatar, KanbanBoard } from './components';
+import { Table, FormField, Input, Textarea, Select, Badge, ConfirmDialog, getStatusBadge, Button, DataTableToolbar, Avatar, KanbanBoard } from './components';
+import { useToastActions } from './ToastContext';
 
 const DEFAULT_PAGE_SIZE = 25;
 
@@ -36,6 +37,7 @@ const sourceOptions = [
 
 export function LeadsPage() {
   const today = useWorkToday();
+  const { success, error } = useToastActions();
   const [leads, setLeads] = useState<Lead[]>([]);
   const [pipelines, setPipelines] = useState<PipelineChoice[]>([]);
   const [conversionError, setConversionError] = useState('');
@@ -49,7 +51,6 @@ export function LeadsPage() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const requestSequence = useRef(0);
-  const [toasts, setToasts] = useState<Toast[]>([]);
   const [modalOpen, setModalOpen] = useState(false);
   const [editingLead, setEditingLead] = useState<Lead | null>(null);
   const [formData, setFormData] = useState<LeadCreateInput>({
@@ -73,12 +74,6 @@ export function LeadsPage() {
   const [viewMode, setViewMode] = useState<'table' | 'kanban'>('table');
 
   useEffect(() => { setSelectedIds(new Set()); }, [query, statusFilter, sourceFilter, priorityFilter, page, pageSize]);
-
-  const showToast = useCallback((type: Toast['type'], message: string) => {
-    const id = Date.now() + Math.random();
-    setToasts((prev) => [...prev, { id, type, message }]);
-    setTimeout(() => setToasts((prev) => prev.filter((t) => t.id !== id)), 5000);
-  }, []);
 
   const fetchLeads = useCallback(async () => {
     const sequence = ++requestSequence.current;
@@ -167,10 +162,10 @@ export function LeadsPage() {
     setSubmitLoading(true);
     try {
       await api.leads.archive(deleteConfirm.id);
-      showToast('success', 'Lead archived successfully');
+      success('Lead archived successfully');
       fetchLeads();
     } catch {
-      showToast('error', 'Failed to archive lead');
+      error('Failed to archive lead');
     } finally {
       setSubmitLoading(false);
       setDeleteConfirm(null);
@@ -183,7 +178,11 @@ export function LeadsPage() {
     try {
       const result = await workBatch([...selectedIds], api.leads.archive);
       setSelectedIds(new Set(result.failed));
-      showToast(result.failed.length ? 'error' : 'success', result.succeeded.length + ' archived' + (result.failed.length ? '; ' + result.failed.length + ' failed. Retry the selected records.' : ' successfully'));
+      if (result.failed.length) {
+        error(result.succeeded.length + ' archived; ' + result.failed.length + ' failed. Retry the selected records.');
+      } else {
+        success(result.succeeded.length + ' archived successfully');
+      }
       await fetchLeads();
     } finally { setSubmitLoading(false); }
   };
@@ -207,16 +206,16 @@ export function LeadsPage() {
       };
       if (editingLead) {
         await api.leads.update(editingLead.id, leadData);
-        showToast('success', 'Lead updated successfully');
+        success('Lead updated successfully');
       } else {
         await api.leads.create(leadData);
-        showToast('success', 'Lead created successfully');
+        success('Lead created successfully');
       }
       setModalOpen(false);
       fetchLeads();
     } catch (error: any) {
-      if (error.status === 400) showToast('error', error.message);
-      else showToast('error', 'Failed to save lead');
+      if (error.status === 400) error(error.message);
+      else error('Failed to save lead');
     } finally {
       setSubmitLoading(false);
     }
@@ -232,12 +231,12 @@ export function LeadsPage() {
     setSubmitLoading(true);
     try {
       await api.leads.convert(convertingLead.id, convertData);
-      showToast('success', 'Lead converted successfully');
+      success('Lead converted successfully');
       setConvertModalOpen(false);
       fetchLeads();
     } catch (error: any) {
-      if (error.status === 400) showToast('error', error.message);
-      else showToast('error', 'Failed to convert lead');
+      if (error.status === 400) error(error.message);
+      else error('Failed to convert lead');
     } finally {
       setSubmitLoading(false);
     }
@@ -296,7 +295,7 @@ export function LeadsPage() {
     { id: 'lost', title: 'Lost', color: 'var(--color-error)', items: leads.filter(l => l.status === 'lost') },
   ];
 
-  useRecordRoute({ getRecord: api.leads.get, onCreate: handleCreate, onRecord: handleEdit, onError: message => showToast('error', message) });
+  useRecordRoute({ getRecord: api.leads.get, onCreate: handleCreate, onRecord: handleEdit, onError: message => error(message) });
 
   return (
     <div className="crm-area crm-leads">
@@ -373,10 +372,10 @@ export function LeadsPage() {
           onDragEnd={async (item, _sourceColumn, targetColumn) => {
             try {
               await api.leads.update(item.id, { status: targetColumn as Lead['status'] });
-              showToast('success', `Lead moved to ${targetColumn}`);
+              success(`Lead moved to ${targetColumn}`);
               fetchLeads();
             } catch {
-              showToast('error', 'Failed to update lead status');
+              error('Failed to update lead status');
             }
           }}
           onAddCard={(columnId) => {
@@ -523,8 +522,6 @@ export function LeadsPage() {
         variant="danger"
         loading={submitLoading}
       />
-
-      <ToastContainer toasts={toasts} onRemove={(id) => setToasts((prev) => prev.filter((t) => t.id !== id))} />
     </div>
   );
 }

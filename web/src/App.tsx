@@ -6,6 +6,7 @@ import './index.css'
 import { WorkspaceShell } from './WorkspaceShell'
 import { AdminArea } from './AdminArea'
 import { isAdminPath } from './admin-navigation'
+import { ToastProvider, ToastContainer } from './ToastContext'
 const AdministrationPage = lazy(() => import('./AdministrationPage').then(module => ({ default: module.AdministrationPage })))
 const CompaniesPage = lazy(() => import('./CompaniesPage').then(module => ({ default: module.CompaniesPage })))
 const ContactsPage = lazy(() => import('./ContactsPage').then(module => ({ default: module.ContactsPage })))
@@ -321,5 +322,12 @@ function RouteError() {
 const router = createBrowserRouter(routes.map(route => ({ ...route, errorElement: <RouteError /> })))
 
 export default function App() {
-  return <Suspense fallback={<div className="ws-route-loading" role="status"><Loader2 className="loading-spinner" size={20} />Loading TORQ...</div>}><RouterProvider router={router} /></Suspense>
+  return (
+    <ToastProvider>
+      <Suspense fallback={<div className="ws-route-loading" role="status"><Loader2 className="loading-spinner" size={20} />Loading TORQ...</div>}>
+        <RouterProvider router={router} />
+        <ToastContainer />
+      </Suspense>
+    </ToastProvider>
+  )
 }

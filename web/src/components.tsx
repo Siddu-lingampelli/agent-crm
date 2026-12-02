@@ -111,19 +111,6 @@ interface FilterConfig {
   placeholder?: string;
 }
 
-interface Toast {
-  id: number;
-  type: 'success' | 'error' | 'warning' | 'info';
-  title?: string;
-  message: string;
-  duration?: number;
-  action?: { label: string; onClick: () => void };
-}
-
-interface ToastContainerProps {
-  toasts: Toast[];
-  onRemove: (id: number) => void;
-}
 
 interface ConfirmDialogProps {
   isOpen: boolean;
@@ -875,44 +862,6 @@ export function SearchFilter({ query, onQueryChange, placeholder = 'Search...', 
           <Filter className="w-4 h-4 mr-1" /> Clear filters
         </button>
       )}
-    </div>
-  );
-}
-
-// ============================================
-// TOAST NOTIFICATIONS
-// ============================================
-
-export function ToastContainer({ toasts, onRemove }: ToastContainerProps) {
-  return (
-    <div className="toast-container" aria-live="polite" aria-label="Notifications">
-      {toasts.map((toast) => (
-        <div
-          key={toast.id}
-          className={`toast toast-${toast.type} flex items-start gap-3 px-4 py-3 rounded-xl shadow-xl border animate-slide-in-right`}
-        >
-          <div className="toast-icon flex-shrink-0 mt-0.5">
-            {toast.type === 'success' && <Check className="w-5 h-5 text-orange-600" />}
-            {toast.type === 'error' && <X className="w-5 h-5 text-red-600" />}
-            {toast.type === 'warning' && <AlertTriangle className="w-5 h-5 text-orange-600" />}
-            {toast.type === 'info' && <Info className="w-5 h-5 text-neutral-700" />}
-          </div>
-          <div className="toast-content flex-1 min-w-0">
-            {toast.title && <p className="toast-title">{toast.title}</p>}
-            <p className="toast-message">{toast.message}</p>
-          </div>
-          <div className="flex items-center gap-2">
-            {toast.action && (
-              <button onClick={toast.action.onClick} className="text-sm font-medium underline hover:no-underline">
-                {toast.action.label}
-              </button>
-            )}
-            <button onClick={() => onRemove(toast.id)} className="toast-close">
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-        </div>
-      ))}
     </div>
   );
 }

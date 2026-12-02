@@ -5,7 +5,8 @@ import { useRecordRoute } from './useRecordRoute';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { Grid, Table as TableIcon } from 'lucide-react';
 import { api, Contact, ContactCreateInput, Company } from './api';
-import { Table, FormField, Input, Textarea, Select, Badge, ToastContainer, Toast, ConfirmDialog, getStatusBadge, Button, DataTableToolbar, Avatar } from './components';
+import { Table, FormField, Input, Textarea, Select, Badge, ConfirmDialog, getStatusBadge, Button, DataTableToolbar, Avatar } from './components';
+import { useToastActions } from './ToastContext';
 
 const DEFAULT_PAGE_SIZE = 25;
 
@@ -15,6 +16,7 @@ const statusOptions = [
 ];
 
 export function ContactsPage() {
+  const { success, error } = useToastActions();
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [companies, setCompanies] = useState<Company[]>([]);
   const [total, setTotal] = useState(0);
@@ -26,7 +28,6 @@ export function ContactsPage() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const requestSequence = useRef(0);
-  const [toasts, setToasts] = useState<Toast[]>([]);
   const [modalOpen, setModalOpen] = useState(false);
   const [editingContact, setEditingContact] = useState<Contact | null>(null);
   const [formData, setFormData] = useState<ContactCreateInput>({
@@ -41,12 +42,6 @@ export function ContactsPage() {
   const [viewMode, setViewMode] = useState<'table' | 'cards'>('table');
 
   useEffect(() => { setSelectedIds(new Set()); }, [query, statusFilter, companyFilter, page, pageSize]);
-
-  const showToast = useCallback((type: Toast['type'], message: string) => {
-    const id = Date.now() + Math.random();
-    setToasts((prev) => [...prev, { id, type, message }]);
-    setTimeout(() => setToasts((prev) => prev.filter((t) => t.id !== id)), 5000);
-  }, []);
 
   const fetchContacts = useCallback(async () => {
     const sequence = ++requestSequence.current;
@@ -120,7 +115,11 @@ export function ContactsPage() {
     try {
       const result = await workBatch([...selectedIds], api.contacts.archive);
       setSelectedIds(new Set(result.failed));
-      showToast(result.failed.length ? 'error' : 'success', result.succeeded.length + ' archived' + (result.failed.length ? '; ' + result.failed.length + ' failed. Retry the selected records.' : ' successfully'));
+      if (result.failed.length) {
+        error(result.succeeded.length + ' archived; ' + result.failed.length + ' failed. Retry the selected records.');
+      } else {
+        success(result.succeeded.length + ' archived successfully');
+      }
       await fetchContacts();
     } finally { setSubmitLoading(false); }
   };
@@ -129,10 +128,10 @@ export function ContactsPage() {
     setSubmitLoading(true);
     try {
       await api.contacts.archive(deleteConfirm.id);
-      showToast('success', 'Contact archived successfully');
+      success('Contact archived successfully');
       fetchContacts();
     } catch {
-      showToast('error', 'Failed to archive contact');
+      error('Failed to archive contact');
     } finally {
       setSubmitLoading(false);
       setDeleteConfirm(null);
@@ -155,16 +154,16 @@ export function ContactsPage() {
     try {
       if (editingContact) {
         await api.contacts.update(editingContact.id, formData);
-        showToast('success', 'Contact updated successfully');
+        success('Contact updated successfully');
       } else {
         await api.contacts.create(formData);
-        showToast('success', 'Contact created successfully');
+        success('Contact created successfully');
       }
       setModalOpen(false);
       fetchContacts();
     } catch (error: any) {
-      if (error.status === 400) showToast('error', error.message);
-      else showToast('error', 'Failed to save contact');
+      if (error.status === 400) error(error.message);
+      else error('Failed to save contact');
     } finally {
       setSubmitLoading(false);
     }
@@ -212,7 +211,7 @@ export function ContactsPage() {
 
   const handleSelectionChange = (ids: Set<string>) => setSelectedIds(ids);
 
-  useRecordRoute({ getRecord: api.contacts.get, onCreate: handleCreate, onRecord: handleEdit, onError: message => showToast('error', message) });
+  useRecordRoute({ getRecord: api.contacts.get, onCreate: handleCreate, onRecord: handleEdit, onError: message => error(message) });
 
   return (
     <div className="crm-area crm-contacts">
@@ -320,8 +319,6 @@ export function ContactsPage() {
         variant="danger"
         loading={submitLoading}
       />
-
-      <ToastContainer toasts={toasts} onRemove={(id) => setToasts((prev) => prev.filter((t) => t.id !== id))} />
     </div>
   );
 }

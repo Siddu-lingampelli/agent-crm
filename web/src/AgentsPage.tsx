@@ -3,7 +3,8 @@ import { AdminTitle } from './AdminArea';
 import { useState, useEffect, useCallback } from 'react';
 import { Plus, Search, Key, Loader2, Trash2, Edit, Copy, Shield, Wifi, Globe, Database, TestTube, RefreshCw, Eye, RotateCw } from 'lucide-react';
 import { api } from './api';
-import { Table, Modal, FormField, Input, Textarea, Select, Badge, Pagination, SearchFilter, ToastContainer, Toast, ConfirmDialog, getStatusBadge } from './components';
+import { Table, Modal, FormField, Input, Textarea, Select, Badge, Pagination, SearchFilter, ConfirmDialog, getStatusBadge } from './components';
+import { useToastActions } from './ToastContext';
 
 export interface ApiKey {
   id: string;
@@ -65,6 +66,7 @@ const agentTypes = [
 ];
 
 export function AgentsPage() {
+  const { success, error } = useToastActions();
   const [apiKeys, setApiKeys] = useState<ApiKey[]>([]);
   const [agents, setAgents] = useState<Agent[]>([]);
   const [totalKeys, setTotalKeys] = useState(0);
@@ -75,7 +77,6 @@ export function AgentsPage() {
   const [params] = useSearchParams();
   const [activeTab, setActiveTab] = useState<'keys' | 'agents'>(() => params.get('tab') === 'agents' ? 'agents' : 'keys');
   const [loading, setLoading] = useState(false);
-  const [toasts, setToasts] = useState<Toast[]>([]);
   const [modalOpen, setModalOpen] = useState(false);
   const [editingKey, setEditingKey] = useState<ApiKey | null>(null);
   const [editingAgent, setEditingAgent] = useState<Agent | null>(null);
@@ -98,12 +99,6 @@ export function AgentsPage() {
 
   const totalPages = Math.ceil((activeTab === 'keys' ? totalKeys : totalAgents) / pageSize);
 
-  const showToast = useCallback((type: Toast['type'], message: string) => {
-    const id = Date.now();
-    setToasts((prev) => [...prev, { id, type, message }]);
-    setTimeout(() => setToasts((prev) => prev.filter((t) => t.id !== id)), 5000);
-  }, []);
-
   const fetchApiKeys = useCallback(async () => {
     setLoading(true);
     try {
@@ -114,11 +109,11 @@ export function AgentsPage() {
       setTotalKeys(response.total || 0);
     } catch (error) {
       console.error('Failed to fetch API keys:', error);
-      showToast('error', 'Failed to load API keys');
+      error('Failed to load API keys');
     } finally {
       setLoading(false);
     }
-  }, [query, page, pageSize, showToast]);
+  }, [query, page, pageSize]);
 
   const fetchAgents = useCallback(async () => {
     setLoading(true);
@@ -130,11 +125,11 @@ export function AgentsPage() {
       setTotalAgents(response.total || 0);
     } catch (error) {
       console.error('Failed to fetch agents:', error);
-      showToast('error', 'Failed to load agents');
+      error('Failed to load agents');
     } finally {
       setLoading(false);
     }
-  }, [query, page, pageSize, showToast]);
+  }, [query, page, pageSize]);
 
   useEffect(() => {
     if (activeTab === 'keys') fetchApiKeys();
@@ -183,10 +178,10 @@ export function AgentsPage() {
   const handleRestoreAgent = async (a: Agent) => {
     try {
       await api.patch(`/agents/${a.id}/restore`, {});
-      showToast('success', `Agent "${a.name}" re-enabled — its keys work again`);
+      success(`Agent "${a.name}" re-enabled — its keys work again`);
       fetchAgents();
     } catch (e: any) {
-      showToast('error', e.message || 'Failed to restore agent');
+      error(e.message || 'Failed to restore agent');
     }
   };
 
@@ -198,19 +193,19 @@ export function AgentsPage() {
       if (deleteType === 'key') {
         if (permanentDelete) {
           await api.apiKeys.delete(deleteConfirm.id);
-          showToast('success', 'API key permanently deleted — the row is gone for good');
+          success('API key permanently deleted — the row is gone for good');
         } else {
           await api.delete(`/api-keys/${deleteConfirm.id}`);
-          showToast('success', 'API key revoked — it no longer works');
+          success('API key revoked — it no longer works');
         }
         fetchApiKeys();
       } else {
         await api.delete(`/agents/${deleteConfirm.id}`);
-        showToast('success', 'Agent disabled — its API keys are revoked too');
+        success('Agent disabled — its API keys are revoked too');
         fetchAgents();
       }
     } catch (error) {
-      showToast('error', 'Failed to delete');
+      error('Failed to delete');
     } finally {
       setSubmitLoading(false);
       setDeleteConfirm(null);
@@ -242,10 +237,10 @@ export function AgentsPage() {
         const keyData = { name: formData.name, ...(editingKey ? {} : {agent_id: selectedAgentID}), scopes: formData.scopes, rate_limit: Number(formData.rate_limit), expires_at: formData.expires_at ? new Date(formData.expires_at + 'T23:59:59Z').toISOString() : (editingKey ? '' : undefined) };
         if (editingKey) {
           await api.patch(`/api-keys/${editingKey.id}`, keyData);
-          showToast('success', 'API key updated successfully');
+          success('API key updated successfully');
         } else {
           const response = await api.post<{ key: string; api_key: ApiKey }>('/api-keys/create', keyData);
-          showToast('success', 'API key created successfully');
+          success('API key created successfully');
           setGeneratedKey(response.key);
         }
         fetchApiKeys();
@@ -253,19 +248,19 @@ export function AgentsPage() {
         const agentData = { name: formData.name, description: formData.description, provider: formData.type, enabled: editingAgent?.enabled ?? true, scopes: formData.scopes, rate_limit: Number(formData.rate_limit) };
         if (editingAgent) {
           await api.patch(`/agents/${editingAgent.id}`, agentData);
-          showToast('success', 'Agent updated successfully');
+          success('Agent updated successfully');
         } else {
           await api.post('/agents/create', agentData);
-          showToast('success', 'Agent created successfully');
+          success('Agent created successfully');
         }
         fetchAgents();
       }
       setModalOpen(false);
     } catch (error: any) {
       if (error.status === 400) {
-        showToast('error', error.message || 'Validation failed');
+        error(error.message || 'Validation failed');
       } else {
-        showToast('error', 'Failed to save');
+        error('Failed to save');
       }
     } finally {
       setSubmitLoading(false);
@@ -275,7 +270,7 @@ export function AgentsPage() {
   const copyKey = () => {
     if (generatedKey) {
       navigator.clipboard.writeText(generatedKey);
-      showToast('success', 'API key copied to clipboard');
+      success('API key copied to clipboard');
     }
   };
 
@@ -294,9 +289,9 @@ export function AgentsPage() {
       try {
         const res = await api.post<{ key: string }>(`/api-keys/${k.id}/reveal`, {});
         await navigator.clipboard.writeText(res.key);
-        showToast('success', 'Full API key copied to clipboard — use it as Bearer token for POST /mcp');
+        success('Full API key copied to clipboard — use it as Bearer token for POST /mcp');
       } catch (e: any) {
-        showToast('error', e.message || 'Could not reveal key');
+        error(e.message || 'Could not reveal key');
       }
     } else if (action === 'show') {
       try {
@@ -304,7 +299,7 @@ export function AgentsPage() {
         setRevealedKey(res.key);
         setRevealedFor(k.id);
       } catch (e: any) {
-        showToast('error', e.message || 'Could not reveal key');
+        error(e.message || 'Could not reveal key');
       }
     } else if (action === 'rotate') {
       try {
@@ -312,10 +307,10 @@ export function AgentsPage() {
         setGeneratedKey(res.key);
         setRevealedKey(null);
         setRevealedFor(null);
-        showToast('success', 'Key rotated — old key stopped working, copy the new one now');
+        success('Key rotated — old key stopped working, copy the new one now');
         fetchApiKeys();
       } catch (e: any) {
-        showToast('error', e.message || 'Could not rotate key');
+        error(e.message || 'Could not rotate key');
       }
     }
   };
@@ -406,7 +401,7 @@ export function AgentsPage() {
               <p className="text-sm font-medium mb-2">Full API key (shown once — copy it now):</p>
               <div className="flex items-center gap-2">
                 <code className="text-xs break-all bg-white dark:bg-neutral-900 p-2 rounded flex-1">{revealedKey}</code>
-                <button className="btn-secondary text-sm" onClick={() => { navigator.clipboard.writeText(revealedKey); showToast('success', 'Copied'); }}>
+                <button className="btn-secondary text-sm" onClick={() => { navigator.clipboard.writeText(revealedKey); success('Copied'); }}>
                   <Copy className="w-4 h-4" />
                 </button>
                 <button className="btn-secondary text-sm" onClick={() => { setRevealedKey(null); setRevealedFor(null); }}>Hide</button>
@@ -538,8 +533,6 @@ export function AgentsPage() {
         variant="danger"
         loading={submitLoading}
       />
-
-      <ToastContainer toasts={toasts} onRemove={(id) => setToasts((prev) => prev.filter((t) => t.id !== id))} />
     </div>
   );
 }

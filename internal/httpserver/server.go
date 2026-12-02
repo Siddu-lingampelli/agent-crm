@@ -111,7 +111,7 @@ func (s *Server) ServeStatic(prefix, fsPath string) {
 		}
 
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
-			http.Error(w, "method not allowed", 405)
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
 		root, err := os.OpenRoot(fsPath)

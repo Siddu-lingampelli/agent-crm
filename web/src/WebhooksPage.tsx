@@ -2,7 +2,8 @@ import { AdminTitle } from './AdminArea';
 import { useState, useEffect, useCallback } from 'react';
 import { Plus, Search, Zap, Loader2, Trash2, Edit, TestTube, Shield, Key, Globe } from 'lucide-react';
 import { api } from './api';
-import { Table, Modal, FormField, Input, Textarea, Select, Badge, Pagination, SearchFilter, ToastContainer, Toast, ConfirmDialog, getStatusBadge } from './components';
+import { Table, Modal, FormField, Input, Textarea, Select, Badge, Pagination, SearchFilter, ConfirmDialog, getStatusBadge } from './components';
+import { useToastActions } from './ToastContext';
 
 interface Webhook {
   id: string;
@@ -30,6 +31,7 @@ const statusOptions = [
 ];
 
 export function WebhooksPage() {
+  const { success, error } = useToastActions();
   const [webhooks, setWebhooks] = useState<Webhook[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
@@ -37,7 +39,6 @@ export function WebhooksPage() {
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [loading, setLoading] = useState(false);
-  const [toasts, setToasts] = useState<Toast[]>([]);
   const [modalOpen, setModalOpen] = useState(false);
   const [editingWebhook, setEditingWebhook] = useState<Webhook | null>(null);
   const [deleteConfirm, setDeleteConfirm] = useState<Webhook | null>(null);
@@ -53,7 +54,7 @@ export function WebhooksPage() {
   const [formData, setFormData] = useState<WebhookFormData>({
     name: '',
     url: '',
-    events: '',
+    events: '["lead.created", "deal.updated"]',
     secret: '',
     status: 'active',
   });
@@ -61,12 +62,6 @@ export function WebhooksPage() {
   const [submitLoading, setSubmitLoading] = useState(false);
 
   const totalPages = Math.ceil(total / pageSize);
-
-  const showToast = useCallback((type: Toast['type'], message: string) => {
-    const id = Date.now();
-    setToasts((prev) => [...prev, { id, type, message }]);
-    setTimeout(() => setToasts((prev) => prev.filter((t) => t.id !== id)), 5000);
-  }, []);
 
   const fetchWebhooks = useCallback(async () => {
     setLoading(true);
@@ -80,11 +75,11 @@ export function WebhooksPage() {
       setTotal(response.total || 0);
     } catch (error) {
       console.error('Failed to fetch webhooks:', error);
-      showToast('error', 'Failed to load webhooks');
+      error('Failed to load webhooks');
     } finally {
       setLoading(false);
     }
-  }, [statusFilter, page, pageSize, showToast]);
+  }, [statusFilter, page, pageSize]);
 
   useEffect(() => {
     fetchWebhooks();
@@ -125,10 +120,10 @@ export function WebhooksPage() {
     setSubmitLoading(true);
     try {
       await api.webhooks.archive(deleteConfirm.id);
-      showToast('success', 'Webhook deleted successfully');
+      success('Webhook deleted successfully');
       fetchWebhooks();
     } catch (error) {
-      showToast('error', 'Failed to delete webhook');
+      error('Failed to delete webhook');
     } finally {
       setSubmitLoading(false);
       setDeleteConfirm(null);
@@ -139,10 +134,10 @@ export function WebhooksPage() {
     setTestLoading(webhook.id);
     try {
       await api.webhooks.test(webhook.id);
-      showToast('success', 'Test webhook sent successfully');
+      success('Test webhook sent successfully');
       fetchWebhooks();
     } catch (error) {
-      showToast('error', 'Failed to test webhook');
+      error('Failed to test webhook');
     } finally {
       setTestLoading(null);
     }
@@ -180,18 +175,18 @@ export function WebhooksPage() {
       };
       if (editingWebhook) {
         await api.webhooks.update(editingWebhook.id, webhookData);
-        showToast('success', 'Webhook updated successfully');
+        success('Webhook updated successfully');
       } else {
         await api.webhooks.create({ ...webhookData, secret: formData.secret });
-        showToast('success', 'Webhook created successfully');
+        success('Webhook created successfully');
       }
       setModalOpen(false);
       fetchWebhooks();
     } catch (error: any) {
       if (error.status === 400) {
-        showToast('error', error.message || 'Validation failed');
+        error(error.message || 'Validation failed');
       } else {
-        showToast('error', 'Failed to save webhook');
+        error('Failed to save webhook');
       }
     } finally {
       setSubmitLoading(false);
@@ -301,8 +296,6 @@ export function WebhooksPage() {
         variant="danger"
         loading={submitLoading}
       />
-
-      <ToastContainer toasts={toasts} onRemove={(id) => setToasts((prev) => prev.filter((t) => t.id !== id))} />
     </div>
   );
 }

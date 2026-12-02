@@ -270,7 +270,6 @@ func Register(ctx context.Context, database *db.DB, name, email, password string
 	defer tx.Rollback() // no-op if committed
 
 	workspaceID := uuid.New()
-	userID := uuid.New()
 	now := time.Now().UTC().Format(time.RFC3339)
 
 	// 1) Create workspace
@@ -306,7 +305,7 @@ func Register(ctx context.Context, database *db.DB, name, email, password string
 	}
 
 	// 3) Create user
-	userID = uuid.New()
+	userID := uuid.New()
 	if _, err := tx.ExecContext(ctx,
 		`INSERT INTO users (id, workspace_id, email, display_name, password_hash, created_at, updated_at)
 		 VALUES (?, ?, ?, ?, ?, ?, ?)`,
@@ -346,6 +345,8 @@ func Register(ctx context.Context, database *db.DB, name, email, password string
 }
 
 // SessionMiddleware creates middleware that validates session cookies.
+// Requests with an Authorization: Bearer header are passed through to allow
+// token-based auth (API keys, OAuth JWT) to be handled by the endpoint.
 func SessionMiddleware(db *db.DB, log *slog.Logger, configured ...SessionOptions) func(http.Handler) http.Handler {
 	options := DefaultSessionOptions()
 	if len(configured) > 0 {
@@ -353,6 +354,14 @@ func SessionMiddleware(db *db.DB, log *slog.Logger, configured ...SessionOptions
 	}
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			// Allow token-based auth to pass through: endpoints like /mcp handle
+			// Bearer tokens themselves. Only enforce session cookie when no
+			// Authorization header is present.
+			if authHeader := r.Header.Get("Authorization"); authHeader != "" && strings.HasPrefix(strings.ToLower(authHeader), "bearer ") {
+				next.ServeHTTP(w, r)
+				return
+			}
+
 			cookie, err := r.Cookie(options.CookieName)
 			if err != nil {
 				http.Error(w, "unauthorized", http.StatusUnauthorized)
