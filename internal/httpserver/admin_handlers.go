@@ -703,11 +703,12 @@ func (h *AdminHandler) BackupImport(w http.ResponseWriter, r *http.Request) {
 	// Serialize imports
 	<-h.importMu
 	defer func() { h.importMu <- struct{}{} }()
-	// Write uploaded file to temp location for validation and ATTACH
-	targetDir := filepath.Dir(h.dbPath)
-	tmpDir, err := os.MkdirTemp(targetDir, ".crm-import-*")
+	// Stage the upload in the system temp directory, not beside the live
+	// database. A directory under filepath.Dir(dbPath) put attacker-controlled
+	// content in the same directory as the production file and its WAL sidecar.
+	tmpDir, err := os.MkdirTemp("", "crm-import-*")
 	if err != nil {
-		jsonutil.Error(w, http.StatusInternalServerError, "internal_error", "cannot create temp dir beside database")
+		jsonutil.Error(w, http.StatusInternalServerError, "internal_error", "cannot create temp dir")
 		return
 	}
 	defer os.RemoveAll(tmpDir)
@@ -754,10 +755,26 @@ func (h *AdminHandler) BackupImport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Attach the uploaded DB and copy only CRM records in a single transaction.
-	mainDB := h.db.SQL()
-	conn, err := mainDB.Conn(r.Context())
+	//
+	// This runs on its own dedicated handle rather than a connection drawn from
+	// the shared pool. ATTACH is per-connection state, so attaching to a pooled
+	// connection made import_db visible to every other request that happened to
+	// be served by that same connection while the import was running. A handle
+	// pinned to MaxOpenConns(1)/MaxIdleConns(1) keeps the uploaded schema
+	// reachable only from this request, and closing it detaches implicitly.
+	importDSN := "file:" + filepath.ToSlash(h.dbPath) + "?_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)"
+	importHandle, err := sql.Open("sqlite", importDSN)
 	if err != nil {
-		jsonutil.Error(w, http.StatusInternalServerError, "internal_error", "cannot get database connection")
+		jsonutil.Error(w, http.StatusInternalServerError, "internal_error", "cannot open import connection")
+		return
+	}
+	defer importHandle.Close()
+	importHandle.SetMaxOpenConns(1)
+	importHandle.SetMaxIdleConns(1)
+
+	conn, err := importHandle.Conn(r.Context())
+	if err != nil {
+		jsonutil.Error(w, http.StatusInternalServerError, "internal_error", "cannot get import connection")
 		return
 	}
 	defer conn.Close()
@@ -861,7 +878,7 @@ func (h *AdminHandler) BackupImport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Checkpoint WAL to make it durable and clean
-	if _, err := mainDB.Exec("PRAGMA wal_checkpoint(FULL)"); err != nil {
+	if _, err := importHandle.Exec("PRAGMA wal_checkpoint(FULL)"); err != nil {
 		// Non-fatal
 	}
 	jsonutil.Write(w, http.StatusOK, map[string]any{
