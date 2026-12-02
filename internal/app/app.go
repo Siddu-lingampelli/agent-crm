@@ -235,6 +235,11 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 
 	webhookRepo := repository.NewWebhookRepository(database.SQL())
 	webhookSvc := webhooks.New(webhookRepo, log)
+	// Webhook signing secrets were stored plaintext while integration credentials
+	// and API keys were sealed. Sealing here means a backup download or a direct
+	// row read no longer yields a credential that lets a receiver's signature
+	// check be satisfied by an attacker.
+	webhookSvc.SetEncryptionKey(os.Getenv("CRM_ENCRYPTION_KEY"))
 
 	adminRepo := repository.NewAdminRepository(database.SQL())
 	adminSvc := admin.New(adminRepo, log)

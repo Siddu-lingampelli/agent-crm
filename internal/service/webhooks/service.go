@@ -25,11 +25,43 @@ import (
 type Service struct {
 	repo *repository.WebhookRepository
 	log  *slog.Logger
+	// encryptionKey seals the signing secret at rest. Empty means unsealed, which
+	// is the historical behaviour and is only safe when CRM_ENCRYPTION_KEY is also
+	// unset (i.e. nothing on this deployment has encrypted material yet).
+	encryptionKey string
 }
 
 // New returns a webhook service.
 func New(repo *repository.WebhookRepository, log *slog.Logger) *Service {
 	return &Service{repo: repo, log: log}
+}
+
+// SetEncryptionKey supplies CRM_ENCRYPTION_KEY. Integration credentials and API
+// keys are already sealed with it; the webhook signing secret was stored
+// plaintext, so a backup download or a read of the row exposed a credential that
+// lets a receiver's verifier be satisfied by an attacker.
+func (s *Service) SetEncryptionKey(key string) { s.encryptionKey = key }
+
+// sealSecret seals a signing secret for storage. With no key configured it is
+// stored as-is, matching the pre-existing behaviour rather than failing a
+// deployment that has not opted into encryption.
+func (s *Service) sealSecret(plain string) (string, error) {
+	if s.encryptionKey == "" {
+		return plain, nil
+	}
+	return security.SealCredentials(plain, s.encryptionKey)
+}
+
+// unsealSecret recovers a signing secret, tolerating legacy plaintext rows written
+// before sealing was introduced so existing webhooks keep working.
+func (s *Service) unsealSecret(stored string) string {
+	if stored == "" || s.encryptionKey == "" {
+		return stored
+	}
+	if plain, err := security.UnsealCredentials(stored, s.encryptionKey); err == nil {
+		return plain
+	}
+	return stored
 }
 
 // CreateInput is the input for creating a webhook.
@@ -72,13 +104,21 @@ func (s *Service) Create(ctx context.Context, actor permissions.AuthContext, in 
 	now := time.Now().UTC()
 	eventsJSON, _ := json.Marshal(in.Events)
 
+	// The signing secret is stored sealed: it is a credential that lets anyone
+	// holding it produce a signature the receiver will accept, so it must not sit
+	// in plaintext where a backup download or direct row read can recover it.
+	sealedSecret, err := s.sealSecret(in.Secret)
+	if err != nil {
+		return nil, fmt.Errorf("seal webhook secret: %w", err)
+	}
+
 	webhook := &model.Webhook{
 		ID:          uuid.New(),
 		WorkspaceID: actor.WorkspaceID,
 		Name:        in.Name,
 		URL:         in.URL,
 		Events:      string(eventsJSON),
-		Secret:      in.Secret,
+		Secret:      sealedSecret,
 		Status:      in.Status,
 		CreatedAt:   now,
 		UpdatedAt:   now,
@@ -104,6 +144,10 @@ func (s *Service) Get(ctx context.Context, actor permissions.AuthContext, id str
 	if webhook == nil || webhook.WorkspaceID != actor.WorkspaceID {
 		return nil, fmt.Errorf("not found")
 	}
+	// Never hand the signing secret back to a caller. The model tag json:"-"
+	// suppresses it on the wire, but returning the loaded row still puts the
+	// (now sealed) value in memory that any code path can log or marshal.
+	webhook.Secret = ""
 	return webhook, nil
 }
 
@@ -117,12 +161,12 @@ type ListInput struct {
 	Order       string `json:"order"`
 }
 
-// List returns a page of webhooks.
+// List returns a page of webhooks. The signing secret is stripped, matching Get.
 func (s *Service) List(ctx context.Context, actor permissions.AuthContext, in ListInput) ([]model.Webhook, error) {
 	if err := permissions.Authorize(actor, "webhooks:read"); err != nil {
 		return nil, err
 	}
-	return s.repo.List(ctx, repository.WebhookListOptions{
+	items, err := s.repo.List(ctx, repository.WebhookListOptions{
 		WorkspaceID: actor.WorkspaceID,
 		Status:      in.Status,
 		Limit:       in.Limit,
@@ -130,6 +174,13 @@ func (s *Service) List(ctx context.Context, actor permissions.AuthContext, in Li
 		Sort:        in.Sort,
 		Order:       in.Order,
 	})
+	if err != nil {
+		return nil, err
+	}
+	for i := range items {
+		items[i].Secret = ""
+	}
+	return items, nil
 }
 
 // UpdateInput holds updatable fields.
@@ -165,7 +216,19 @@ func (s *Service) Update(ctx context.Context, actor permissions.AuthContext, id 
 		webhook.Events = string(eventsJSON)
 	}
 	if in.Secret != nil {
-		webhook.Secret = *in.Secret
+		// Stored sealed, so a new secret must be sealed too; validation runs on
+		// the plaintext the caller supplied, not on the ciphertext.
+		sealed, err := s.sealSecret(*in.Secret)
+		if err != nil {
+			return nil, fmt.Errorf("seal webhook secret: %w", err)
+		}
+		webhook.Secret = sealed
+	}
+	// Everything below reads what will be persisted, so work from the plaintext
+	// form of the secret for validation.
+	secret := s.unsealSecret(webhook.Secret)
+	if in.Secret != nil && strings.TrimSpace(*in.Secret) == "" {
+		return nil, fmt.Errorf("secret required")
 	}
 	if in.Status != nil {
 		webhook.Status = *in.Status
@@ -174,7 +237,7 @@ func (s *Service) Update(ctx context.Context, actor permissions.AuthContext, id 
 	webhook.UpdatedAt = time.Now().UTC()
 	var events []string
 	_ = json.Unmarshal([]byte(webhook.Events), &events)
-	if err := validateWebhook(webhook.Name, webhook.URL, events, webhook.Secret, webhook.Status); err != nil {
+	if err := validateWebhook(webhook.Name, webhook.URL, events, secret, webhook.Status); err != nil {
 		return nil, err
 	}
 	// SSRF: validate on update as well (URL may have changed).
@@ -276,7 +339,7 @@ func (s *Service) Test(ctx context.Context, actor permissions.AuthContext, id st
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("User-Agent", "CRM-Webhook/1.0")
-	mac := hmac.New(sha256.New, []byte(webhook.Secret))
+	mac := hmac.New(sha256.New, []byte(s.unsealSecret(webhook.Secret)))
 	_, _ = mac.Write(jsonPayload)
 	req.Header.Set("X-Webhook-Signature", "sha256="+hex.EncodeToString(mac.Sum(nil)))
 
