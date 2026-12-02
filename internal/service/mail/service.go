@@ -440,10 +440,27 @@ func (s *Service) UpdateInboundFlags(ctx context.Context, actor permissions.Auth
 	return s.repo.UpdateInboundFlags(ctx, actor.WorkspaceID, id, isRead, isArchived, relatedType, relatedID)
 }
 
-// PollAll polls every enabled connection once. Used by the background loop
-// and by the manual "sync now" endpoint.
+// PollAll polls every enabled connection once. Used by the background loop,
+// which legitimately serves every workspace.
 func (s *Service) PollAll(ctx context.Context) {
-	conns, err := s.repo.ListEnabledConnections(ctx)
+	s.pollConnections(ctx, nil)
+}
+
+// PollWorkspace polls only the enabled connections belonging to one workspace.
+// A manual "sync now" is a user action, so it must reach neither another
+// tenant's mailboxes nor their stored credentials.
+func (s *Service) PollWorkspace(ctx context.Context, workspaceID string) {
+	s.pollConnections(ctx, &workspaceID)
+}
+
+func (s *Service) pollConnections(ctx context.Context, workspaceID *string) {
+	var conns []model.MailConnection
+	var err error
+	if workspaceID == nil {
+		conns, err = s.repo.ListEnabledConnections(ctx)
+	} else {
+		conns, err = s.repo.ListEnabledConnectionsForWorkspace(ctx, *workspaceID)
+	}
 	if err != nil {
 		s.log.Error("list mail connections for polling", "error", err)
 		return

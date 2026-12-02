@@ -156,7 +156,9 @@ func (h *MailHandler) SyncNow(w http.ResponseWriter, r *http.Request) {
 	// and the poll is not cancelled if the client disconnects mid-request.
 	go func() {
 		defer h.endSync()
-		h.svc.PollAll(context.Background())
+		// Poll only the caller's workspace: a manual sync is a user action, so it
+		// must not log in to another tenant's mailboxes or consume their quota.
+		h.svc.PollWorkspace(context.Background(), actor.WorkspaceID)
 	}()
 	jsonutil.Write(w, http.StatusOK, map[string]any{"ok": true, "actor": actor.ActorID})
 }
@@ -391,11 +393,7 @@ func (h *MailHandler) OAuthCallback(w http.ResponseWriter, r *http.Request) {
 // explicit trusted-proxy allowlist, which is a deployment configuration decision
 // rather than something to infer from an unauthenticated request header.
 func clientIP(r *http.Request) string {
-	host := r.RemoteAddr
-	if i := strings.LastIndex(host, ":"); i > 0 {
-		host = host[:i]
-	}
-	return strings.Trim(host, "[]")
+	return remoteHost(r.RemoteAddr)
 }
 
 func remoteHost(remoteAddr string) string {

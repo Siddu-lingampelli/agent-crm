@@ -1141,7 +1141,9 @@ func (t *CRMTools) syncMail(ctx context.Context, req *mcp.CallToolRequest, args 
 	// Detached context: a cancelled MCP request must not abort an in-flight poll.
 	go func() {
 		defer t.finishPoll()
-		t.mailSvc.PollAll(context.Background())
+		// Poll only the actor's workspace, matching the REST path: a manual sync
+		// must not reach other tenants' mailboxes or their stored credentials.
+		t.mailSvc.PollWorkspace(context.Background(), mcpAuthContext(ctx).WorkspaceID)
 	}()
 	return &mcp.CallToolResult{StructuredContent: map[string]any{"ok": true, "started": true}}, map[string]any{"ok": true, "started": true}, nil
 }

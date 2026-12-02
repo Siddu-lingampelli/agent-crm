@@ -126,6 +126,26 @@ func (r *MailRepository) ListEnabledConnections(ctx context.Context) ([]model.Ma
 	return out, rows.Err()
 }
 
+// ListEnabledConnectionsForWorkspace returns enabled connections due for polling
+// within one workspace. The background loop polls every connection, but a manual
+// "sync now" is a user action and must not touch another tenant's mailboxes.
+func (r *MailRepository) ListEnabledConnectionsForWorkspace(ctx context.Context, workspaceID string) ([]model.MailConnection, error) {
+	rows, err := r.db.QueryContext(ctx, `SELECT `+mailConnectionColumns+` FROM mail_connections WHERE enabled = 1 AND workspace_id = ? ORDER BY created_at`, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []model.MailConnection{}
+	for rows.Next() {
+		c, err := scanMailConnection(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *c)
+	}
+	return out, rows.Err()
+}
+
 // UpdateConnection modifies a connection (password_sealed empty = keep existing).
 func (r *MailRepository) UpdateConnection(ctx context.Context, c *model.MailConnection) error {
 	_, err := r.db.ExecContext(ctx, `
