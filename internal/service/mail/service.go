@@ -238,11 +238,13 @@ func (s *Service) GetConnection(ctx context.Context, actor permissions.AuthConte
 	if err := permissions.Authorize(actor, "integrations:read"); err != nil {
 		return nil, err
 	}
-	c, err := s.repo.GetConnection(ctx, id)
+	// Scoped at the query, not only the post-fetch compare: this row carries
+	// sealed credentials and the repository layer is otherwise workspace-blind.
+	c, err := s.repo.GetConnectionInWorkspace(ctx, id, actor.WorkspaceID)
 	if err != nil {
 		return nil, err
 	}
-	if c == nil || c.WorkspaceID != actor.WorkspaceID {
+	if c == nil {
 		return nil, fmt.Errorf("not found")
 	}
 	c.PasswordSealed = ""

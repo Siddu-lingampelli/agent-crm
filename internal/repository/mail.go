@@ -90,6 +90,22 @@ func (r *MailRepository) GetConnection(ctx context.Context, id string) (*model.M
 	return c, err
 }
 
+// GetConnectionInWorkspace returns a connection scoped to one workspace. Tenant
+// isolation lives in the service layer throughout this codebase, which leaves a
+// single point of failure per path; passing the workspace down to the query gives
+// these credential-bearing reads a second line of defence.
+func (r *MailRepository) GetConnectionInWorkspace(ctx context.Context, id, workspaceID string) (*model.MailConnection, error) {
+	if workspaceID == "" {
+		return nil, fmt.Errorf("workspace required")
+	}
+	row := r.db.QueryRowContext(ctx, `SELECT `+mailConnectionColumns+` FROM mail_connections WHERE id = ? AND workspace_id = ?`, id, workspaceID)
+	c, err := scanMailConnection(row)
+	if err == sql.ErrNoRows {
+		return nil, nil
+	}
+	return c, err
+}
+
 // ListConnections returns all connections for a workspace.
 func (r *MailRepository) ListConnections(ctx context.Context, workspaceID string) ([]model.MailConnection, error) {
 	rows, err := r.db.QueryContext(ctx, `SELECT `+mailConnectionColumns+` FROM mail_connections WHERE workspace_id = ? ORDER BY created_at DESC`, workspaceID)
