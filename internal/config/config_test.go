@@ -1,6 +1,7 @@
 package config
 
 import (
+	"strings"
 	"testing"
 	"time"
 )
@@ -52,7 +53,29 @@ func TestProductionAcceptsExplicitOAuthSecret(t *testing.T) {
 	t.Setenv("CRM_SECURITY_CSRF_ENABLED", "true")
 	t.Setenv("CRM_SECURITY_HTTP_CLIENT_SKIP_VERIFY", "false")
 	t.Setenv("CRM_OAUTH_SECRET", "0123456789abcdef0123456789abcdef")
+	// The CORS default is the Vite dev origin set and it pairs with credentialed
+	// requests, so production must name the real frontend origin.
+	t.Setenv("CRM_SECURITY_CORS_ORIGINS", "https://crm.example.com")
 	if _, err := Load(); err != nil {
 		t.Fatalf("production refused a complete config: %v", err)
+	}
+}
+
+// TestProductionRejectsLocalhostCORSWithCredentials pins the new refusal: the
+// default origin set is the dev server, so a deployment that never overrides it
+// would silently trust the dev origin with credentials.
+func TestProductionRejectsLocalhostCORSWithCredentials(t *testing.T) {
+	t.Setenv("CRM_ENV", "production")
+	t.Setenv("CRM_SECURITY_SESSION_COOKIE_SECURE", "1")
+	t.Setenv("CRM_SECURITY_CSRF_ENABLED", "true")
+	t.Setenv("CRM_SECURITY_HTTP_CLIENT_SKIP_VERIFY", "false")
+	t.Setenv("CRM_OAUTH_SECRET", "0123456789abcdef0123456789abcdef")
+	t.Setenv("CRM_SECURITY_CORS_ORIGINS", "http://localhost:5173,https://crm.example.com")
+	_, err := Load()
+	if err == nil {
+		t.Fatal("production started with a credentialed localhost CORS origin")
+	}
+	if !strings.Contains(err.Error(), "localhost") {
+		t.Fatalf("error = %v, want it to name the offending origin", err)
 	}
 }

@@ -276,6 +276,17 @@ func (c Config) Validate() error {
 	if strings.EqualFold(c.Server.Env, "production") && !c.Security.CSRFEnabled {
 		return fmt.Errorf("production requires CSRF protection")
 	}
+	// The default CORS set is the Vite dev origins, and it pairs with
+	// AllowCredentials: true. A production deployment that never overrides it
+	// would silently trust the dev server with credentialed requests, so refuse to
+	// boot rather than leave that to an operator noticing the setting.
+	if strings.EqualFold(c.Server.Env, "production") && c.Security.CORSAllowCredentials {
+		for _, origin := range c.Security.CORSAllowedOrigins {
+			if strings.HasPrefix(strings.ToLower(origin), "http://localhost") || strings.HasPrefix(strings.ToLower(origin), "http://127.0.0.1") {
+				return fmt.Errorf("production must not allow credentialed CORS from a localhost origin (%s); set CRM_SECURITY_CORS_ORIGINS to the real frontend origin", origin)
+			}
+		}
+	}
 	if strings.EqualFold(c.Server.Env, "production") && c.Security.HTTPClientSkipVerify {
 		return fmt.Errorf("production requires verified TLS for outbound HTTP clients")
 	}
