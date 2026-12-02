@@ -40,4 +40,6 @@ dev_cookies.txt
 empty_cookies.txt
 crm.exe~
 crm.db.pre-import-*
+# Scratch output from local code-review runs
+.reviewtmp/
 .github/
