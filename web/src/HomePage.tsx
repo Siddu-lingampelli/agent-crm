@@ -1,10 +1,45 @@
-﻿import { useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from 'react';
-import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
+import {
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowDown, ArrowRight, ArrowUpRight, Check, CheckCheck, ChevronDown, CircleHelp, Code2, Contact, GitBranch, LayoutGrid, ListTodo, Menu, MoreHorizontal, Pause, Play, Plus, Search, Users, Webhook, X } from 'lucide-react';
+import { animate, createTimeline, stagger, svg } from 'animejs';
+import {
+  ArrowLeft,
+  ArrowRight,
+  ArrowUpRight,
+  Bot,
+  Building2,
+  Check,
+  CheckSquare,
+  ChevronDown,
+  Code2,
+  Database,
+  Filter,
+  GitBranch,
+  Home,
+  LayoutDashboard,
+  Layers,
+  Menu,
+  MoreHorizontal,
+  Plus,
+  Search,
+  Server,
+  ShieldCheck,
+  Sparkles,
+  Star,
+  Terminal,
+  Users,
+  Webhook,
+  Workflow,
+  X,
+} from 'lucide-react';
 import './HomePage.css';
 
-const ease = [0.22, 1, 0.36, 1] as const;
+type Scheme = 'muted' | 'light' | 'dark';
 const year = new Date().getFullYear();
 
 const reducedMotionQuery = '(prefers-reduced-motion: reduce)';
@@ -14,161 +49,1480 @@ function subscribeMotionPreference(onChange: () => void) {
   return () => media.removeEventListener('change', onChange);
 }
 function useMotionPreference() {
-  return useSyncExternalStore(subscribeMotionPreference, () => window.matchMedia(reducedMotionQuery).matches, () => true);
+  return useSyncExternalStore(
+    subscribeMotionPreference,
+    () => window.matchMedia(reducedMotionQuery).matches,
+    () => true
+  );
 }
 
 function Brand({ inverse = false }: { inverse?: boolean }) {
-  return <span className={`th-brand${inverse ? ' th-brand-inverse' : ''}`}><svg viewBox="0 0 30 30" fill="none" aria-hidden="true"><path d="M3 8h20v6H3zM9 20h20v6H9z" fill="currentColor" transform="rotate(-28 16 16)" /></svg><span>torq<span>.</span></span></span>;
+  return (
+    <span className={`tq-brand${inverse ? ' is-inverse' : ''}`}>
+      <svg viewBox="0 0 30 30" fill="none" aria-hidden="true">
+        <path
+          d="M3 8h20v6H3zM9 20h20v6H9z"
+          fill="currentColor"
+          transform="rotate(-28 16 16)"
+        />
+      </svg>
+      <span>
+        torq<span>.</span>
+      </span>
+    </span>
+  );
 }
 
-function Reveal({ children, className = '', delay = 0 }: { children: ReactNode; className?: string; delay?: number }) {
-  const reduce = useMotionPreference();
-  return <motion.div className={className} initial={reduce ? false : { opacity: 0, y: 18 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, amount: 0.08 }} transition={{ duration: reduce ? 0 : 0.6, delay: reduce ? 0 : delay, ease }}>{children}</motion.div>;
+function SweepButton({
+  to,
+  href,
+  variant = 'filled',
+  tone = 'default',
+  size = 'medium',
+  children,
+  onClick,
+}: {
+  to?: string;
+  href?: string;
+  variant?: 'filled' | 'outlined';
+  tone?: 'default' | 'orange' | 'purple';
+  size?: 'small' | 'medium';
+  children: ReactNode;
+  onClick?: () => void;
+}) {
+  const inner = (
+    <>
+      <span className="tq-btn-hover-layer" aria-hidden="true">
+        <span />
+      </span>
+      <span className="tq-btn-content">{children}</span>
+    </>
+  );
+
+  if (to) {
+    return (
+      <Link
+        to={to}
+        className="tq-btn"
+        data-variant={variant}
+        data-tone={tone}
+        data-size={size}
+        onClick={onClick}
+      >
+        {inner}
+      </Link>
+    );
+  }
+  return (
+    <a
+      href={href ?? '#'}
+      className="tq-btn"
+      data-variant={variant}
+      data-tone={tone}
+      data-size={size}
+      onClick={onClick}
+    >
+      {inner}
+    </a>
+  );
 }
 
-function Eyebrow({ children }: { children: ReactNode }) {
-  return <span className="th-eyebrow"><span aria-hidden="true">/</span>{children}</span>;
+function ChamferShoulderCard({
+  children,
+  dark = false,
+  className = '',
+}: {
+  children: ReactNode;
+  dark?: boolean;
+  className?: string;
+}) {
+  return (
+    <div className={`tq-chamfer-card${dark ? ' is-dark' : ''} ${className}`}>
+      <div className="tq-chamfer-shoulder-tab" aria-hidden="true" />
+      <div className="tq-chamfer-inner">{children}</div>
+    </div>
+  );
 }
 
-function HeroIllustration() {
-  const reduce = useMotionPreference();
-  const [playing, setPlaying] = useState(true);
-  return <div className={`th-hero-art${!playing || reduce ? ' is-paused' : ''}`}>
-    <div className="th-art-meta"><span>CONTACT / OPPORTUNITY</span><button type="button" className="th-motion-toggle" onClick={() => setPlaying(value => !value)} disabled={!!reduce} aria-label={reduce ? 'Illustration motion disabled by your preference' : playing ? 'Pause illustration animation' : 'Play illustration animation'} aria-pressed={playing && !reduce}>{playing && !reduce ? <Pause size={12} /> : <Play size={12} />}<span>{reduce ? 'Motion off' : playing ? 'Pause motion' : 'Play motion'}</span></button></div>
-    <svg className="th-hero-drawing" viewBox="0 0 600 510" role="img" aria-labelledby="th-art-title th-art-desc">
-      <title id="th-art-title">Contact and deal tracking</title><desc id="th-art-desc">A contact record, an open deal, and an assigned follow-up task.</desc>
-      <defs><pattern id="th-dot-pattern" width="18" height="18" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1" fill="#000" /></pattern></defs>
-      <circle cx="336" cy="257" r="181" fill="none" stroke="#000" strokeWidth="1" />
-      <path d="M155 257a181 181 0 0 1 181-181" fill="none" stroke="#FF5A1F" strokeWidth="9" />
-      <path className="th-route-line" d="M68 160v215h105M449 112h94v232" fill="none" stroke="#000" strokeWidth="1.5" strokeDasharray="5 7" />
-      <path d="m168 369 8 6-8 6m369-43 6 8 6-8" fill="none" stroke="#000" strokeWidth="1.5" />
-      <path d="M374 408h108v65H374z" fill="url(#th-dot-pattern)" />
-      <g className="th-growth-arrow"><path d="M241 369V227h-65L346 57l170 170h-65v142Z" fill="#FF5A1F" stroke="#000" strokeWidth="2" strokeLinejoin="round" /><path d="M262 347V211h-46L346 81" fill="none" stroke="#fff" strokeWidth="2" /></g>
-      <g className="th-art-contact"><path d="M22 85h168v104H22z" fill="#fff" stroke="#000" strokeWidth="1.5" /><path d="M22 112h168" stroke="#000" /><circle cx="35" cy="99" r="2" fill="#FF5A1F" /><text x="46" y="102" fontSize="8" letterSpacing="1.1" fill="#000">CONTACT RECORD</text><circle cx="52" cy="148" r="20" fill="#000" /><circle cx="52" cy="142" r="6" fill="#fff" /><path d="M41 162c0-17 22-17 22 0" fill="#fff" /><text x="85" y="145" fontSize="12" fontWeight="600" fill="#000">Alex Morgan</text><text x="85" y="162" fontSize="9" fill="#000">Studio North</text></g>
-      <g className="th-art-deal"><path d="M380 310h197v105H380z" fill="#fff" stroke="#000" strokeWidth="1.5" /><path d="M380 338h197" stroke="#000" /><text x="394" y="328" fontSize="8" letterSpacing="1" fill="#000">OPEN DEAL</text><text x="394" y="376" fontSize="30" fontWeight="600" letterSpacing="-1" fill="#000">$12,000</text><text x="395" y="398" fontSize="9" fill="#000">Proposal sent</text><path d="M538 353v28m-14-14h28m-24 10 20-20m-20 0 20 20" stroke="#FF5A1F" strokeWidth="4" /></g>
-      <g className="th-illustrated-hand" fill="#fff" stroke="#000" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m108 505 30-97c5-20 12-38 24-55l51-77c5-8 15-9 21-3 5 5 4 13 0 20l-24 39 57-69c5-7 14-8 20-3 6 5 5 14 0 20l-35 47 47-49c6-6 15-5 20 1 4 5 2 13-3 19l-43 49 36-29c7-6 15-4 19 2 4 6 1 13-5 19l-48 45c-10 11-12 25-8 36l15 37-4 93" /><path d="m173 400 19-43 18-25m12 30 30-35m-10 49 31-30m-58 78c-9-21-4-39 7-52m-76 67 96 36m-101-23 98 36" /><path d="m108 505 12-41 128 38-1 3" fill="#FF5A1F" /></g>
-      <g transform="translate(505 42)" stroke="#000" strokeWidth="2"><path d="M0 17h34M17 0v34" /><circle cx="17" cy="17" r="10" fill="none" /></g>
-      <g className="th-art-check"><rect x="25" y="272" width="133" height="40" fill="#000" /><circle cx="46" cy="292" r="10" fill="#FF5A1F" /><path d="m41 292 4 4 7-8" fill="none" stroke="#000" strokeWidth="1.5" /><text x="63" y="295" fontSize="9" fill="#fff">Follow-up assigned</text></g>
-      <path d="M313 460h24m-12-12v24" stroke="#000" /><text x="377" y="493" fontSize="8" letterSpacing="1.2" fill="#000">CONTACTS / DEALS / TASKS</text>
-    </svg>
-    <span className="th-art-caption">Contact details and deal tracking.</span>
-  </div>;
+function SideNotchFrame({
+  children,
+  dark = true,
+  className = '',
+}: {
+  children: ReactNode;
+  dark?: boolean;
+  className?: string;
+}) {
+  return (
+    <div className={`tq-notch-frame${dark ? ' is-dark' : ''} ${className}`}>
+      <div className="tq-notch-inner">{children}</div>
+    </div>
+  );
 }
 
-type PreviewView = 'pipeline' | 'contacts' | 'tasks';
-const previewViews: { id: PreviewView; label: string; icon: typeof LayoutGrid; description: string }[] = [
-  { id: 'pipeline', label: 'Pipeline', icon: LayoutGrid, description: 'Track opportunities by sales stage.' },
-  { id: 'contacts', label: 'Contacts', icon: Users, description: 'Contact and company records.' },
-  { id: 'tasks', label: 'Tasks', icon: ListTodo, description: 'Assign tasks and track follow-up dates.' },
-];
-const pipeline = [
-  { name: 'Discovery', total: '$18,000', deals: [{ company: 'Form Studio', name: 'Brand partnership', value: '$6,000', initials: 'FS', note: 'Introduction call' }, { company: 'Arbor & Co.', name: 'Growth consulting', value: '$12,000', initials: 'AC', note: 'Send follow-up' }] },
-  { name: 'In conversation', total: '$17,000', deals: [{ company: 'Northline', name: 'Workspace expansion', value: '$9,000', initials: 'N', note: 'Review proposal' }, { company: 'Paperplane', name: 'Platform rollout', value: '$8,000', initials: 'P', note: 'Meet the team' }] },
-  { name: 'Proposal', total: '$19,000', deals: [{ company: 'Sonder', name: 'Annual partnership', value: '$15,000', initials: 'S', note: 'Confirm details' }, { company: 'Common Ground', name: 'A new collaboration', value: '$4,000', initials: 'CG', note: 'Proposal review' }] },
-];
-const contacts = [
-  { name: 'Alex Morgan', role: 'Founder', company: 'Studio North', email: 'alex@studionorth.example', initials: 'AM' },
-  { name: 'Jamie Chen', role: 'Creative director', company: 'Form Studio', email: 'jamie@formstudio.example', initials: 'JC' },
-  { name: 'Sam Rivera', role: 'Partnerships', company: 'Arbor & Co.', email: 'sam@arbor.example', initials: 'SR' },
-  { name: 'Taylor Ellis', role: 'Co-founder', company: 'Paperplane', email: 'taylor@paperplane.example', initials: 'TE' },
-];
-const sampleTasks = [
-  { id: 'proposal', title: 'Send the Studio North proposal', company: 'Studio North', due: 'Today', priority: 'High priority' },
-  { id: 'intro', title: 'Introduce Jamie to the team', company: 'Form Studio', due: 'Today', priority: 'Follow-up' },
-  { id: 'review', title: 'Review the partnership details', company: 'Arbor & Co.', due: 'Tomorrow', priority: 'Review' },
-  { id: 'thanks', title: 'Send a thank-you note', company: 'Paperplane', due: 'Tomorrow', priority: 'Follow-up' },
+type HeroRecord = {
+  id: string;
+  company: string;
+  mark: string;
+  color: string;
+  domain: string;
+  owner: string;
+  stage: string;
+  icp: boolean;
+  value: string;
+};
+
+const heroCompanies: HeroRecord[] = [
+  { id: '1', company: 'Anthropic', mark: 'A', color: '#1c1c1c', domain: 'anthropic.com', owner: 'Alex Morgan', stage: 'Proposal', icp: true, value: '$24,000' },
+  { id: '2', company: 'Figma', mark: 'F', color: '#FF5A1F', domain: 'figma.com', owner: 'Jamie Chen', stage: 'Discovery', icp: true, value: '$18,500' },
+  { id: '3', company: 'Stripe', mark: 'S', color: '#4a38f5', domain: 'stripe.com', owner: 'Sam Rivera', stage: 'Negotiation', icp: true, value: '$42,000' },
+  { id: '4', company: 'Notion', mark: 'N', color: '#2a2a2a', domain: 'notion.so', owner: 'Taylor Ellis', stage: 'Qualified', icp: false, value: '$12,000' },
+  { id: '5', company: 'Linear', mark: 'L', color: '#4a38f5', domain: 'linear.app', owner: 'Alex Morgan', stage: 'Proposal', icp: true, value: '$15,200' },
+  { id: '6', company: 'Vercel', mark: 'V', color: '#1c1c1c', domain: 'vercel.com', owner: 'Jamie Chen', stage: 'Closed Won', icp: true, value: '$36,000' },
 ];
 
-function ProductPreview() {
-  const [active, setActive] = useState<PreviewView>('pipeline');
-  const [completed, setCompleted] = useState<string[]>(['thanks']);
-  const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
-  const reduce = useMotionPreference();
-  const current = previewViews.find(view => view.id === active)!;
-  const onTabKey = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
-    let next = index;
-    if (event.key === 'ArrowRight') next = (index + 1) % previewViews.length;
-    else if (event.key === 'ArrowLeft') next = (index + previewViews.length - 1) % previewViews.length;
-    else if (event.key === 'Home') next = 0;
-    else if (event.key === 'End') next = previewViews.length - 1;
-    else return;
-    event.preventDefault(); setActive(previewViews[next].id); tabRefs.current[next]?.focus();
-  };
-  return <>
-    <div className="th-preview-controls"><div className="th-preview-tabs" role="tablist" aria-label="Explore the CRM preview">{previewViews.map((view, index) => <button key={view.id} id={`th-tab-${view.id}`} type="button" role="tab" aria-selected={active === view.id} aria-controls={`th-panel-${view.id}`} tabIndex={active === view.id ? 0 : -1} ref={element => { tabRefs.current[index] = element; }} onKeyDown={event => onTabKey(event, index)} onClick={() => setActive(view.id)}><view.icon size={17} />{view.label}</button>)}</div><span className="th-preview-hint">Preview CRM views <ArrowDown size={15} /></span></div>
-    <figure className="th-product-figure">
-      <div className="th-product-window">
-        <aside className="th-product-sidebar" aria-hidden="true"><Brand /><span className="th-demo-workspace">Studio workspace <ChevronDown size={12} /></span><div className="th-demo-nav">{previewViews.map(view => <span key={view.id} className={active === view.id ? 'is-active' : ''}><view.icon size={16} />{view.label}</span>)}<span><GitBranch size={16} />Workflows</span></div><span className="th-demo-help"><CircleHelp size={15} />Help & resources</span><div className="th-demo-user"><span>AM</span><div>Alex Morgan<small>Your workspace</small></div></div></aside>
-        <div className="th-product-main"><div className="th-preview-topbar"><span>Workspace <span>/</span> {current.label}</span><span className="th-preview-top-icons" aria-hidden="true"><Search size={16} /><span>AM</span></span></div>
-          <div className="th-preview-heading"><div><span className="th-preview-kicker">STUDIO WORKSPACE</span><h3>{active === 'pipeline' ? 'Sales pipeline.' : active === 'contacts' ? 'Contacts.' : 'Tasks.'}</h3><p>{active === 'pipeline' ? '$54,000 in pipeline / 6 open deals' : active === 'contacts' ? '4 contact records' : `${sampleTasks.length - completed.length} open tasks`}</p></div><Link className="th-preview-open" aria-label={`Open your ${current.label.toLowerCase()} workspace`} to={active === 'contacts' ? '/contacts' : active === 'tasks' ? '/tasks' : '/deals'}><span>Open CRM</span><ArrowUpRight size={15} /></Link></div>
-          <AnimatePresence mode="wait" initial={false}><motion.div key={active} role="tabpanel" id={`th-panel-${active}`} aria-labelledby={`th-tab-${active}`} tabIndex={0} className="th-preview-panel" initial={{ opacity: 0, y: reduce ? 0 : 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: reduce ? 0 : -4 }} transition={{ duration: reduce ? 0 : 0.16 }}>
-            {active === 'pipeline' && <><p className="th-swipe-hint">Scroll to explore the pipeline <ArrowRight size={12} aria-hidden="true" /></p><div className="th-demo-pipeline">{pipeline.map((column, index) => <div className="th-pipeline-column" key={column.name}><div className="th-column-heading"><span><i className={index === 2 ? 'is-orange' : ''} />{column.name}<small>2</small></span><MoreHorizontal size={15} /></div>{column.deals.map(deal => <article className="th-deal" key={deal.company}><div className="th-deal-company"><span className="th-company-mark">{deal.initials}</span>{deal.company}<MoreHorizontal size={14} /></div><h4>{deal.name}</h4><strong>{deal.value}</strong><div className="th-deal-footer"><span><CheckCheck size={12} />{deal.note}</span><ArrowUpRight size={13} /></div></article>)}<span className="th-column-total">Stage value <strong>{column.total}</strong></span></div>)}</div></>}
-            {active === 'contacts' && <div className="th-contacts-scroll"><table className="th-demo-contacts"><thead><tr><th>Name</th><th>Company</th><th>Email</th><th>Status</th></tr></thead><tbody>{contacts.map(contact => <tr key={contact.name}><td><div><span className="th-person-initial">{contact.initials}</span><span><strong>{contact.name}</strong><small>{contact.role}</small></span></div></td><td>{contact.company}</td><td>{contact.email}</td><td><span className="th-relationship-tag"><Check size={12} />Active</span></td></tr>)}</tbody></table></div>}
-            {active === 'tasks' && <div className="th-demo-tasks"><div className="th-task-list-caption"><span>YOUR NEXT STEPS</span><span>Try checking one off <ArrowDown size={12} /></span></div>{sampleTasks.map(task => <label className={`th-task-row${completed.includes(task.id) ? ' is-complete' : ''}`} key={task.id}><input type="checkbox" checked={completed.includes(task.id)} onChange={() => setCompleted(previous => previous.includes(task.id) ? previous.filter(id => id !== task.id) : [...previous, task.id])} /><span className="th-task-description"><strong>{task.title}</strong><small>{task.company}</small></span><span className="th-task-priority">{task.priority}</span><span className="th-task-due">{task.due}</span></label>)}</div>}
-          </motion.div></AnimatePresence>
+const promptIdeas = [
+  'Add an ICP score column & alert MCP agent on >$20k deals',
+  'Create a webhook trigger when a deal moves to Proposal',
+  'Summarize last 3 email threads for Studio North',
+];
+
+function HeroProductShowcase({ reduce }: { reduce: boolean }) {
+  const [activeNav, setActiveNav] = useState<'Companies' | 'Opportunities' | 'Workflows'>('Companies');
+  const [icpOnly, setIcpOnly] = useState(false);
+  const [overlayTab, setOverlayTab] = useState<'ai' | 'editor'>('ai');
+  const [promptIndex, setPromptIndex] = useState(0);
+  const [pulseSeed, setPulseSeed] = useState(0);
+  const wfRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setPromptIndex((prev) => (prev + 1) % promptIdeas.length);
+    }, 3600);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    if (activeNav !== 'Workflows' || reduce || !wfRef.current) return;
+    const nodes = wfRef.current.querySelectorAll('.tq-wf-node');
+    const paths = wfRef.current.querySelectorAll('.tq-wf-draw-path');
+    animate(nodes, {
+      translateY: [12, 0],
+      opacity: [0, 1],
+      duration: 420,
+      delay: stagger(110),
+      ease: 'outExpo',
+    });
+    if (paths.length > 0) {
+      animate(svg.createDrawable(paths), {
+        draw: ['0 0', '0 1'],
+        duration: 550,
+        delay: stagger(160, { start: 120 }),
+        ease: 'outQuad',
+      });
+    }
+  }, [activeNav, pulseSeed, reduce]);
+
+  const visibleRows = icpOnly ? heroCompanies.filter((r) => r.icp) : heroCompanies;
+
+  return (
+    <div className="tq-hero-frame" data-hero-item>
+      <div className="tq-app-window">
+        <div className="tq-app-chrome">
+          <div className="tq-chrome-dots" aria-hidden="true">
+            <span />
+            <span />
+            <span />
+          </div>
+          <div className="tq-chrome-url">
+            <span className="tq-chrome-dot-live" aria-hidden="true" />
+            <span>torq.internal / workspace / {activeNav.toLowerCase()}</span>
+          </div>
+          <div className="tq-chrome-actions">
+            <span className="tq-chrome-pill">SINGLE BINARY</span>
+          </div>
         </div>
-      </div><figcaption><span><span className="th-sample-mark" />Interactive product preview</span><span>Sample data only. No changes are made to your CRM.</span></figcaption>
-    </figure><p className="th-preview-description" aria-live="polite">{current.description}</p>
-  </>;
+
+        <div className="tq-app-body">
+          <aside className="tq-app-sidebar" aria-label="Preview workspace navigation">
+            <div className="tq-sidebar-ws">
+              <span className="tq-ws-avatar">T</span>
+              <div>
+                <strong>TORQ Studio</strong>
+                <small>Self-hosted</small>
+              </div>
+              <ChevronDown size={13} aria-hidden="true" />
+            </div>
+
+            <div className="tq-sidebar-group">
+              <span className="tq-sidebar-label">FAVORITES</span>
+              <button type="button" className="tq-sidebar-item" onClick={() => setActiveNav('Opportunities')}>
+                <LayoutDashboard size={14} />
+                <span>Sales Dashboard</span>
+              </button>
+            </div>
+
+            <div className="tq-sidebar-group">
+              <span className="tq-sidebar-label">WORKSPACE</span>
+              <button
+                type="button"
+                className={`tq-sidebar-item${activeNav === 'Companies' ? ' is-active' : ''}`}
+                onClick={() => setActiveNav('Companies')}
+              >
+                <Building2 size={14} />
+                <span>Companies</span>
+              </button>
+              <button
+                type="button"
+                className={`tq-sidebar-item${activeNav === 'Opportunities' ? ' is-active' : ''}`}
+                onClick={() => setActiveNav('Opportunities')}
+              >
+                <Layers size={14} />
+                <span>Opportunities</span>
+              </button>
+              <button
+                type="button"
+                className={`tq-sidebar-item tq-anim-sidebar-flash${activeNav === 'Workflows' ? ' is-active' : ''}`}
+                onClick={() => {
+                  setActiveNav('Workflows');
+                  setPulseSeed((n) => n + 1);
+                }}
+              >
+                <Workflow size={14} />
+                <span>Workflows</span>
+                <span className="tq-sidebar-badge">MCP</span>
+              </button>
+              <Link to="/agent-console" className="tq-sidebar-item">
+                <Bot size={14} />
+                <span>Agent Console</span>
+              </Link>
+              <Link to="/contacts" className="tq-sidebar-item">
+                <Users size={14} />
+                <span>People</span>
+              </Link>
+            </div>
+          </aside>
+
+          <div className="tq-app-main">
+            <div className="tq-app-toolbar">
+              <div className="tq-toolbar-left">
+                <span className="tq-toolbar-title">
+                  {activeNav === 'Companies'
+                    ? 'All Companies'
+                    : activeNav === 'Opportunities'
+                      ? 'Active Pipeline'
+                      : 'Agent Workflows'}
+                </span>
+                <span className="tq-toolbar-count">{visibleRows.length}</span>
+              </div>
+              <div className="tq-toolbar-right">
+                <button
+                  type="button"
+                  className={`tq-filter-chip${icpOnly ? ' is-selected' : ''}`}
+                  onClick={() => setIcpOnly((v) => !v)}
+                >
+                  <Filter size={12} />
+                  <span>{icpOnly ? 'ICP: True ×' : 'Filter ICP'}</span>
+                </button>
+                <Link to="/dashboard" className="tq-new-record-btn">
+                  <Plus size={12} />
+                  <span>New Record</span>
+                </Link>
+              </div>
+            </div>
+
+            {activeNav === 'Workflows' ? (
+              <div className="tq-hero-workflow-mini" ref={wfRef} key={pulseSeed}>
+                <div className="tq-wf-node">
+                  <span className="tq-wf-tag is-orange">TRIGGER</span>
+                  <strong>Deal Stage → Proposal</strong>
+                </div>
+                <svg className="tq-wf-connector" viewBox="0 0 80 28" aria-hidden="true">
+                  <path
+                    className="tq-wf-draw-path"
+                    d="M0 14 H72 M66 8 L74 14 L66 20"
+                    fill="none"
+                    stroke="#FF5A1F"
+                    strokeWidth="1.75"
+                  />
+                </svg>
+                <div className="tq-wf-node">
+                  <span className="tq-wf-tag is-purple">MCP AGENT</span>
+                  <strong>Enrich &amp; Draft Follow-up</strong>
+                </div>
+                <svg className="tq-wf-connector" viewBox="0 0 80 28" aria-hidden="true">
+                  <path
+                    className="tq-wf-draw-path"
+                    d="M0 14 H72 M66 8 L74 14 L66 20"
+                    fill="none"
+                    stroke="#4a38f5"
+                    strokeWidth="1.75"
+                  />
+                </svg>
+                <div className="tq-wf-node">
+                  <span className="tq-wf-tag is-dark">AUDIT LOG</span>
+                  <strong>Signed Webhook 200 OK</strong>
+                </div>
+              </div>
+            ) : (
+              <div className="tq-table-wrap">
+                <table className="tq-hero-table">
+                  <thead>
+                    <tr className="tq-anim-table-head">
+                      <th>Company</th>
+                      <th>Domain</th>
+                      <th>Owner</th>
+                      <th>{activeNav === 'Opportunities' ? 'Value' : 'Stage'}</th>
+                      <th>ICP</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {visibleRows.map((row, index) => (
+                      <tr
+                        key={row.id + (icpOnly ? '-icp' : '')}
+                        className="tq-anim-table-row"
+                        style={{ animationDelay: `${index * 55}ms` }}
+                      >
+                        <td>
+                          <span className="tq-row-entity">
+                            <span className="tq-row-mark" style={{ backgroundColor: row.color }}>
+                              {row.mark}
+                            </span>
+                            <strong>{row.company}</strong>
+                          </span>
+                        </td>
+                        <td className="tq-mono-muted">{row.domain}</td>
+                        <td>{row.owner}</td>
+                        <td>
+                          <span className="tq-stage-pill">
+                            {activeNav === 'Opportunities' ? row.value : row.stage}
+                          </span>
+                        </td>
+                        <td>
+                          <span className={`tq-icp-pill${row.icp ? ' is-true' : ''}`}>
+                            {row.icp ? 'True' : 'Eval'}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Overlapping Floating Copilot / Editor */}
+      <div className="tq-floating-copilot" data-hero-copilot>
+        <div className="tq-copilot-bar">
+          <div className="tq-copilot-tabs" role="tablist" aria-label="AI or Code editor view">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={overlayTab === 'ai'}
+              onClick={() => setOverlayTab('ai')}
+            >
+              <Sparkles size={12} />
+              <span>AI Chat</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={overlayTab === 'editor'}
+              onClick={() => setOverlayTab('editor')}
+            >
+              <Code2 size={12} />
+              <span>Editor</span>
+            </button>
+          </div>
+          <div className="tq-copilot-meta">
+            <span className="tq-diff-plus">+ 1795</span>
+            <span className="tq-diff-minus">- 112</span>
+            <span className="tq-repo-path">~/torq/agent-app</span>
+          </div>
+        </div>
+
+        {overlayTab === 'ai' ? (
+          <div className="tq-copilot-body">
+            <div className="tq-copilot-prompt">
+              <span className="tq-anim-object-icon">
+                <Bot size={13} />
+              </span>
+              <span key={promptIndex} className="tq-anim-prompt-swap">
+                {promptIdeas[promptIndex]}
+              </span>
+              <span className="tq-caret" aria-hidden="true" />
+            </div>
+            <div className="tq-copilot-reply">
+              <span className="tq-thinking-dots" aria-hidden="true">
+                <span />
+                <span />
+                <span />
+              </span>
+              <code>mcp.deals.watch(&quot;Proposal&quot;) → active · audit #9041</code>
+            </div>
+          </div>
+        ) : (
+          <pre className="tq-copilot-code">
+            <code>{`export const onProposal = defineWebhook({
+  event: "deal.stage_changed",
+  when: (d) => d.stage === "proposal",
+  run: (ctx) => ctx.mcp.notify("ops-agent"),
+});`}</code>
+          </pre>
+        )}
+      </div>
+    </div>
+  );
 }
 
-function StepIllustration({ step }: { step: number }) {
-  return <svg viewBox="0 0 300 175" fill="none" aria-hidden="true" className="th-step-art">
-    {step === 0 ? <><path d="M41 22h183v130H41z" fill="#000" stroke="#fff" /><path d="M41 45h183" stroke="#fff" /><circle cx="54" cy="34" r="2" fill="#FF5A1F" /><circle cx="88" cy="91" r="28" fill="#FF5A1F" /><circle cx="88" cy="81" r="9" fill="#000" /><path d="M71 110c0-25 34-25 34 0" fill="#000" /><path d="M133 76h62m-62 17h45m-45 17h54" stroke="#fff" /><path d="M213 119h53v40h-53z" fill="#FF5A1F" /><path d="m229 138 7 7 15-17" stroke="#000" strokeWidth="2" /></> : step === 1 ? <><path d="M30 132h240M52 132V91h45v41M124 132V64h45v68" stroke="#fff" /><path d="M196 132V35h45v97" fill="#FF5A1F" /><path className="th-step-dash" d="m43 67 63-37 54 9 70-25" stroke="#fff" strokeDasharray="4 5" /><path d="m216 10 15 3-7 13" stroke="#fff" /><circle cx="106" cy="30" r="5" fill="#000" stroke="#fff" /><circle cx="160" cy="39" r="5" fill="#000" stroke="#fff" /></> : <><circle cx="153" cy="87" r="65" stroke="#fff" /><circle cx="153" cy="87" r="44" stroke="#fff" /><circle cx="153" cy="87" r="22" fill="#FF5A1F" /><path d="m152 88 88-60m-35 0h35v34" stroke="#FF5A1F" strokeWidth="5" /><path d="M65 126h31m-15-15v30M65 40h12M71 34v12" stroke="#fff" /><path d="M228 132h24m-12-12v24" stroke="#FF5A1F" /></>}
-  </svg>;
+const architectureSteps = [
+  {
+    num: '01',
+    title: 'Begin with production-grade building blocks',
+    copy: 'Contacts, companies, deals, tasks, projects, IMAP/SMTP, and CalDAV ship inside one self-hosted binary.',
+    diagram: [
+      { label: 'CORE ENTITIES', accent: 'orange', items: ['Companies', 'Contacts', 'Opportunities', 'Projects'] },
+      { label: 'PERSISTENCE', accent: 'purple', items: ['Embedded SQLite', 'FTS5 Full-Text', 'Zero Runtime Deps'] },
+      { label: 'COMMS SYNC', accent: 'orange', items: ['IMAP / SMTP', 'CalDAV Events', 'Timeline Match'] },
+    ],
+  },
+  {
+    num: '02',
+    title: 'Continue iteration without friction',
+    copy: 'Extend schemas, trigger signed webhooks, and wire AI copilots with typed REST & MCP tool endpoints.',
+    diagram: [
+      { label: 'MCP TOOLS', accent: 'purple', items: ['upsert_contact', 'advance_stage', 'log_activity'] },
+      { label: 'WORKFLOWS', accent: 'orange', items: ['Stage Triggers', 'Delayed Steps', 'HTTP Actions'] },
+      { label: 'DEVELOPER SDK', accent: 'purple', items: ['REST API v1', 'Scoped API Keys', 'Typed Payloads'] },
+    ],
+  },
+  {
+    num: '03',
+    title: 'Stay in control with self-hosted software',
+    copy: 'Every human edit and AI agent mutation is captured in an immutable audit log on your own infrastructure.',
+    diagram: [
+      { label: 'SECURITY', accent: 'orange', items: ['Role Permissions', 'Field Controls', 'Session Auth'] },
+      { label: 'AUDIT TRAIL', accent: 'purple', items: ['Actor Context', 'Before / After', 'Webhook Receipts'] },
+      { label: 'DEPLOYMENT', accent: 'orange', items: ['Single Binary', 'Docker / K8s', 'Own Your Data'] },
+    ],
+  },
+];
+
+function ArchitectureShowcase({ reduce }: { reduce: boolean }) {
+  const [step, setStep] = useState(0);
+  const colsRef = useRef<HTMLDivElement>(null);
+  const current = architectureSteps[step];
+
+  useEffect(() => {
+    if (reduce || !colsRef.current) return;
+    const cols = colsRef.current.querySelectorAll('.tq-arch-col');
+    animate(cols, {
+      translateY: [14, 0],
+      opacity: [0, 1],
+      duration: 420,
+      delay: stagger(75),
+      ease: 'outExpo',
+    });
+  }, [step, reduce]);
+
+  return (
+    <div className="tq-arch-layout">
+      <SideNotchFrame dark className="tq-arch-canvas">
+        <div className="tq-arch-canvas-head">
+          <span className="tq-mono-tag">SYSTEM TOPOLOGY · STEP {current.num}</span>
+          <span className="tq-live-badge">
+            <span className="tq-live-dot" />
+            TORQ ENGINE
+          </span>
+        </div>
+
+        <div className="tq-arch-columns" ref={colsRef} key={current.num}>
+          {current.diagram.map((col) => (
+            <div className="tq-arch-col" key={col.label}>
+              <span className="tq-arch-col-title">{col.label}</span>
+              <div className="tq-arch-nodes">
+                {col.items.map((item) => (
+                  <div className="tq-arch-node" key={item}>
+                    <span className={`tq-node-dot is-${col.accent}`} />
+                    <span>{item}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      </SideNotchFrame>
+
+      <div className="tq-arch-steps" role="tablist" aria-label="Architecture steps">
+        {architectureSteps.map((item, idx) => (
+          <button
+            key={item.num}
+            type="button"
+            role="tab"
+            aria-selected={step === idx}
+            className={`tq-arch-step${step === idx ? ' is-active' : ''}`}
+            onClick={() => setStep(idx)}
+          >
+            <span className="tq-step-num">{item.num}</span>
+            <h3>{item.title}</h3>
+            <p>{item.copy}</p>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
 }
 
-function ConnectedIllustration() {
-  return <div className="th-connected-art" role="img" aria-label="CRM records connect to agent tools and webhooks, with each step recorded in an audit log">
-    <span className="th-connected-caption">CRM / CONNECTIONS</span><svg viewBox="0 0 520 340" fill="none" aria-hidden="true"><path className="th-connector-dash" d="M129 102h131v134h131M260 102h131" stroke="#000" strokeWidth="1.5" strokeDasharray="5 6" /><circle cx="260" cy="102" r="6" fill="#fff" stroke="#000" /><circle cx="260" cy="236" r="6" fill="#fff" stroke="#000" /><path d="m378 96 8 6-8 6m0 122 8 6-8 6" stroke="#000" /><circle cx="130" cy="102" r="55" fill="#FF5A1F" stroke="#000" /><path d="M108 80h44v45h-44z" stroke="#000" strokeWidth="2" /><circle cx="130" cy="96" r="6" fill="#000" /><path d="M119 116c0-16 22-16 22 0" fill="#000" /><rect x="390" y="48" width="100" height="108" fill="#fff" stroke="#000" /><path d="m427 78-15 15 15 15m27-30 15 15-15 15m-8-35-12 40" stroke="#000" strokeWidth="2" /><text x="404" y="140" fill="#000" fontSize="10">AGENT TOOLS</text><rect x="390" y="190" width="100" height="100" fill="#000" /><circle cx="424" cy="223" r="9" stroke="#fff" /><circle cx="458" cy="223" r="9" stroke="#fff" /><path d="m424 223 17 20 17-20m-17 20v10" stroke="#fff" /><text x="405" y="276" fill="#fff" fontSize="10">WEBHOOKS</text><text x="83" y="184" fill="#000" fontSize="10" letterSpacing="1">YOUR CRM DATA</text><rect x="47" y="233" width="194" height="51" fill="#fff" stroke="#000" /><path d="m63 257 5 5 10-11" stroke="#FF5A1F" strokeWidth="2" /><text x="89" y="262" fill="#000" fontSize="11">Context. Action. Audit trail.</text><path d="M31 36h20m-10-10v20M307 299h20m-10-10v20" stroke="#000" /></svg><span className="th-connected-footer">CRM records, agent tools, and webhooks.</span>
-  </div>;
+const initialKanban = [
+  {
+    stage: 'Identified',
+    count: 2,
+    dot: '#4a38f5',
+    cards: [
+      { company: 'GitHub', mark: 'GH', amount: '$6,562', owner: 'Chris W.', code: 'OPP-1' },
+      { company: 'Figma', mark: 'FG', amount: '$12,400', owner: 'Dylan F.', code: 'OPP-2' },
+    ],
+  },
+  {
+    stage: 'Proposal',
+    count: 2,
+    dot: '#FF5A1F',
+    cards: [
+      { company: 'Airbnb', mark: 'AB', amount: '$18,900', owner: 'Brian C.', code: 'OPP-8' },
+      { company: 'Notion', mark: 'NT', amount: '$9,650', owner: 'Ivan Z.', code: 'OPP-9' },
+    ],
+  },
+  {
+    stage: 'Negotiation',
+    count: 1,
+    dot: '#1c1c1c',
+    cards: [{ company: 'Stripe', mark: 'ST', amount: '$34,000', owner: 'Patrick C.', code: 'OPP-12' }],
+  },
+];
+
+const gtmTasks = [
+  { id: 't1', label: 'Send Studio North SLA & architecture brief', tag: 'Today' },
+  { id: 't2', label: 'Approve MCP agent scope for Inbound Sync', tag: 'Workflow' },
+  { id: 't3', label: 'Verify CalDAV team availability link', tag: 'Calendar' },
+];
+
+function GtmExperienceSection({ reduce }: { reduce: boolean }) {
+  const [checkedTasks, setCheckedTasks] = useState<string[]>(['t3']);
+
+  const toggleTask = (id: string, buttonEl: HTMLButtonElement) => {
+    const willCheck = !checkedTasks.includes(id);
+    setCheckedTasks((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+    if (willCheck && !reduce) {
+      const particles = buttonEl.querySelectorAll('.tq-confetti-dot');
+      animate(particles, {
+        translateX: (_el, i) => [0, Math.cos(((i ?? 0) / particles.length) * Math.PI * 2) * 26],
+        translateY: (_el, i) => [0, Math.sin(((i ?? 0) / particles.length) * Math.PI * 2) * 20],
+        scale: [0.5, 1.15, 0],
+        opacity: [1, 1, 0],
+        duration: 580,
+        ease: 'outExpo',
+      });
+    }
+  };
+
+  return (
+    <div className="tq-gtm-stack">
+      {/* Card 1: Kanban */}
+      <article className="tq-gtm-card" data-reveal>
+        <div className="tq-gtm-visual tq-grad-purple">
+          <div className="tq-gtm-mockup">
+            <div className="tq-mockup-head">
+              <span>
+                <LayoutDashboard size={13} />
+                All opportunities <strong>5</strong>
+              </span>
+              <Link to="/deals" className="tq-mockup-link">
+                Open pipeline <ArrowUpRight size={13} />
+              </Link>
+            </div>
+            <div className="tq-kanban-grid">
+              {initialKanban.map((lane) => (
+                <div className="tq-kanban-lane" key={lane.stage}>
+                  <div className="tq-lane-head">
+                    <span className="tq-lane-dot" style={{ backgroundColor: lane.dot }} />
+                    <span>{lane.stage}</span>
+                    <small>{lane.count}</small>
+                  </div>
+                  {lane.cards.map((card) => (
+                    <div className="tq-kanban-card" key={card.code}>
+                      <div className="tq-kc-top">
+                        <span className="tq-kc-mark">{card.mark}</span>
+                        <span>{card.company}</span>
+                        <MoreHorizontal size={12} />
+                      </div>
+                      <strong>{card.amount}</strong>
+                      <div className="tq-kc-foot">
+                        <span>{card.owner}</span>
+                        <code>{card.code}</code>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+        <div className="tq-gtm-copy">
+          <h3>Familiar, modern interface</h3>
+          <p>
+            Fast keyboard navigation, clean Kanban stages, and zero clutter so sales reps actually enjoy updating
+            opportunities.
+          </p>
+        </div>
+      </article>
+
+      {/* Card 2: Live Data & AI */}
+      <article className="tq-gtm-card" data-reveal>
+        <div className="tq-gtm-visual tq-grad-orange">
+          <div className="tq-gtm-mockup tq-mockup-enrichment">
+            <div className="tq-float-pill is-orange">AI Enriched</div>
+            <div className="tq-float-pill is-purple">MCP Synced</div>
+            <div className="tq-float-pill is-dark">Audit #4812</div>
+            <div className="tq-mockup-head">
+              <span>
+                <Search size={13} />
+                Live Contact &amp; Deal Context
+              </span>
+              <Link to="/contacts" className="tq-mockup-link">
+                Open contacts <ArrowUpRight size={13} />
+              </Link>
+            </div>
+            <div className="tq-enrichment-rows">
+              {[
+                { name: 'Alex Morgan', role: 'Founder · Studio North', status: 'IMAP Thread Matched' },
+                { name: 'Jamie Chen', role: 'VP Design · Form Studio', status: 'CalDAV Meeting Booked' },
+                { name: 'Sam Rivera', role: 'Ops · Arbor & Co.', status: 'Webhook Enriched' },
+              ].map((person) => (
+                <div className="tq-enrich-row" key={person.name}>
+                  <div>
+                    <strong>{person.name}</strong>
+                    <small>{person.role}</small>
+                  </div>
+                  <span className="tq-enrich-status">{person.status}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+        <div className="tq-gtm-copy">
+          <h3>Live data and AI built in</h3>
+          <p>
+            Sync emails and calendars automatically, match contacts via FTS5, and let AI agents enrich records with
+            full attribution.
+          </p>
+        </div>
+      </article>
+
+      {/* Card 3: Fast Path to Action */}
+      <article className="tq-gtm-card" data-reveal>
+        <div className="tq-gtm-visual tq-grad-hybrid">
+          <div className="tq-gtm-mockup">
+            <div className="tq-mockup-head">
+              <span>
+                <CheckSquare size={13} />
+                Next Steps &amp; Automated Handoffs
+              </span>
+              <Link to="/workflows" className="tq-mockup-link">
+                Open workflows <ArrowUpRight size={13} />
+              </Link>
+            </div>
+            <div className="tq-gtm-checklist">
+              {gtmTasks.map((task) => {
+                const done = checkedTasks.includes(task.id);
+                return (
+                  <button
+                    key={task.id}
+                    type="button"
+                    className={`tq-check-row${done ? ' is-done' : ''}`}
+                    onClick={(e) => toggleTask(task.id, e.currentTarget)}
+                  >
+                    <span className="tq-checkbox-box" aria-hidden="true">
+                      {done && <Check size={12} />}
+                    </span>
+                    <span className="tq-check-label">{task.label}</span>
+                    <span className="tq-check-tag">{task.tag}</span>
+                    <span className="tq-confetti-anchor" aria-hidden="true">
+                      <span className="tq-confetti-dot is-orange" />
+                      <span className="tq-confetti-dot is-purple" />
+                      <span className="tq-confetti-dot is-orange" />
+                      <span className="tq-confetti-dot is-purple" />
+                      <span className="tq-confetti-dot is-dark" />
+                      <span className="tq-confetti-dot is-orange" />
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+        <div className="tq-gtm-copy">
+          <h3>Fast path to action</h3>
+          <p>
+            Turn every stage transition into an instant follow-up task, webhook call, or agent workflow with zero
+            manual data entry.
+          </p>
+        </div>
+      </article>
+    </div>
+  );
 }
 
-const questions = [
-  { question: 'Which records does TORQ support?', answer: 'Manage contacts, companies, leads, deals, tasks, and projects. The sales pipeline tracks deal stages, values, and expected close dates.' },
-  { question: 'How do I access my workspace?', answer: 'Select Log in and use the account created by your workspace administrator. Contact the administrator if you need an account.' },
-  { question: 'Does the preview use my CRM data?', answer: 'No. The preview uses sample records. Changing views or checking off tasks in the preview does not affect your workspace.' },
-  { question: 'Can I self-host TORQ and connect other tools?', answer: 'Yes. TORQ can run on your infrastructure and supports API access, agent tools, workflows, and webhooks. Configure connections and permissions in the workspace.' },
+const quotes = [
+  {
+    quote:
+      'The flexibility is what made the difference. Our deal stages and agent automations evolve weekly—with TORQ we adapt them in minutes instead of waiting on a vendor.',
+    author: 'Olivier Reinaud',
+    role: 'Co-founder · NetZero Ops',
+  },
+  {
+    quote:
+      'Running a single self-hosted binary with SQLite and native MCP tools meant our engineering team wired Claude and internal webhooks on day one.',
+    author: 'Maya Lin',
+    role: 'Head of Revenue Systems · Northline',
+  },
+  {
+    quote:
+      'Every contact timeline, email thread, and agent mutation is auditable in one place. We replaced three fragile spreadsheets and a legacy SaaS CRM.',
+    author: 'Daniel Park',
+    role: 'VP Operations · Studio North',
+  },
+];
+
+function TestimonialCarousel({ reduce }: { reduce: boolean }) {
+  const [index, setIndex] = useState(0);
+  const quoteRef = useRef<HTMLDivElement>(null);
+  const current = quotes[index];
+
+  useEffect(() => {
+    if (reduce || !quoteRef.current) return;
+    animate(quoteRef.current, {
+      translateY: [10, 0],
+      opacity: [0, 1],
+      duration: 420,
+      ease: 'outExpo',
+    });
+  }, [index, reduce]);
+
+  return (
+    <div className="tq-testimonial-wrap" data-reveal>
+      <div className="tq-testimonial-controls">
+        <span className="tq-mono-counter">
+          {index + 1} <span>/</span> {quotes.length}
+        </span>
+        <div className="tq-pager-btns">
+          <button
+            type="button"
+            aria-label="Previous testimonial"
+            onClick={() => setIndex((prev) => (prev - 1 + quotes.length) % quotes.length)}
+          >
+            <ArrowLeft size={15} />
+          </button>
+          <button
+            type="button"
+            aria-label="Next testimonial"
+            onClick={() => setIndex((prev) => (prev + 1) % quotes.length)}
+          >
+            <ArrowRight size={15} />
+          </button>
+        </div>
+      </div>
+
+      <div className="tq-quote-card" ref={quoteRef}>
+        <blockquote>{current.quote}</blockquote>
+        <div className="tq-quote-author">
+          <span className="tq-author-avatar">
+            {current.author
+              .split(' ')
+              .map((p) => p[0])
+              .join('')}
+          </span>
+          <div>
+            <strong>{current.author}</strong>
+            <small>{current.role}</small>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+const faqs = [
+  {
+    q: 'Which records does TORQ support?',
+    a: 'Companies, contacts, leads, opportunities (deals), tasks, projects, emails, and calendar events—all linked in one unified timeline.',
+  },
+  {
+    q: 'Is TORQ completely self-hosted?',
+    a: 'Yes. TORQ ships as a single self-hosted binary with embedded SQLite + FTS5 search, keeping every customer record and audit log inside your own infrastructure.',
+  },
+  {
+    q: 'Does TORQ work with AI agents and MCP?',
+    a: 'Yes. Configure scoped API keys and connect MCP-compatible assistants or internal agents to read and update CRM records with full audit attribution.',
+  },
+  {
+    q: 'Can I customize pipelines, webhooks, and workflows?',
+    a: 'Yes. Define custom deal stages with weighted probabilities, configure signed outbound webhooks, and build automated multi-step workflows inside the workspace.',
+  },
+  {
+    q: 'How do I access my workspace?',
+    a: 'Click Open workspace or Log in to sign in with your instance credentials, or register an account if signup is enabled.',
+  },
 ];
 
 export function HomePage() {
+  const [headerScheme, setHeaderScheme] = useState<Scheme>('muted');
+  const [elevated, setElevated] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [openQuestion, setOpenQuestion] = useState<number | null>(0);
+  const [openFaq, setOpenFaq] = useState<number | null>(0);
   const reduce = useMotionPreference();
   const menuRef = useRef<HTMLButtonElement>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
+
   useEffect(() => {
     const previousTitle = document.title;
-    document.title = 'TORQ - Contacts, deals, and tasks';
-    return () => { document.title = previousTitle; };
+    document.title = 'TORQ — Self-hosted AI & Agent CRM';
+    return () => {
+      document.title = previousTitle;
+    };
   }, []);
+
+  // Hero entrance choreography + scroll reveals using Anime.js v5
+  useEffect(() => {
+    if (!rootRef.current) return;
+    if (reduce) {
+      rootRef.current
+        .querySelectorAll<HTMLElement>('[data-hero-item], [data-hero-copilot], [data-reveal]')
+        .forEach((el) => {
+          el.style.opacity = '1';
+          el.style.transform = 'none';
+        });
+      return;
+    }
+
+    const heroItems = rootRef.current.querySelectorAll('[data-hero-item]');
+    const copilot = rootRef.current.querySelector('[data-hero-copilot]');
+
+    const tl = createTimeline({ defaults: { ease: 'outExpo' } });
+    tl.add(heroItems, {
+      translateY: [20, 0],
+      opacity: [0, 1],
+      duration: 620,
+      delay: stagger(75),
+    });
+    if (copilot) {
+      tl.add(
+        copilot,
+        {
+          translateY: [18, 0],
+          opacity: [0, 1],
+          duration: 520,
+        },
+        '-=260'
+      );
+    }
+
+    const revealEls = Array.from(rootRef.current.querySelectorAll<HTMLElement>('[data-reveal]'));
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const visible = entries
+          .filter((entry) => entry.isIntersecting)
+          .map((entry) => entry.target as HTMLElement);
+        if (visible.length > 0) {
+          animate(visible, {
+            translateY: [22, 0],
+            opacity: [0, 1],
+            duration: 580,
+            delay: stagger(80),
+            ease: 'outExpo',
+          });
+          visible.forEach((el) => observer.unobserve(el));
+        }
+      },
+      { threshold: 0.12, rootMargin: '0px 0px -40px 0px' }
+    );
+    revealEls.forEach((el) => observer.observe(el));
+
+    return () => {
+      tl.revert();
+      observer.disconnect();
+    };
+  }, [reduce]);
+
+  // Adaptive header scheme tracking scroll
+  useEffect(() => {
+    const onScroll = () => {
+      setElevated(window.scrollY > 12);
+      const sections = document.querySelectorAll<HTMLElement>('.torq-home [data-menu-surface]');
+      const headerHeight = 72;
+      let active: Scheme = 'muted';
+      sections.forEach((sec) => {
+        const rect = sec.getBoundingClientRect();
+        if (rect.top <= headerHeight && rect.bottom > headerHeight) {
+          const scheme = sec.getAttribute('data-scheme') as Scheme | null;
+          if (scheme) active = scheme;
+        }
+      });
+      setHeaderScheme(active);
+    };
+
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+
   useEffect(() => {
     if (!mobileOpen) return;
-    const close = (event: globalThis.KeyboardEvent) => { if (event.key === 'Escape') { setMobileOpen(false); menuRef.current?.focus(); } };
-    window.addEventListener('keydown', close);
-    return () => window.removeEventListener('keydown', close);
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setMobileOpen(false);
+        menuRef.current?.focus();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
   }, [mobileOpen]);
-  const heroMotion = (delay: number) => ({ initial: reduce ? false as const : { opacity: 0, y: 18 }, animate: { opacity: 1, y: 0 }, transition: { duration: reduce ? 0 : 0.7, delay: reduce ? 0 : delay, ease } });
 
-  return <MotionConfig reducedMotion={reduce ? 'always' : 'never'}><div className="torq-home" id="th-top">
-    <a href="#th-main" className="th-skip-link">Skip to content</a>
-    <header className="th-header"><div className="th-container th-header-inner"><Link to="/" className="th-brand-link" aria-label="TORQ home"><Brand /></Link><nav className="th-desktop-nav" aria-label="Main navigation"><a href="#th-product">Product</a><a href="#th-how">How it works</a><a href="#th-connect">Connections</a></nav><div className="th-header-actions"><Link to="/login" className="th-sign-in">Log in <ArrowUpRight size={14} /></Link><Link to="/dashboard" className="th-button th-button-black th-header-cta">Open workspace <ArrowUpRight size={15} /></Link><button type="button" ref={menuRef} className="th-menu-toggle" onClick={() => setMobileOpen(value => !value)} aria-label={mobileOpen ? 'Close navigation' : 'Open navigation'} aria-expanded={mobileOpen} aria-controls="th-mobile-nav">{mobileOpen ? <X size={23} /> : <Menu size={23} />}</button></div></div>
-      <nav className={`th-mobile-nav${mobileOpen ? ' is-open' : ''}`} id="th-mobile-nav" aria-label="Mobile navigation" inert={!mobileOpen}>{[['Product', '#th-product'], ['How it works', '#th-how'], ['Connections', '#th-connect'], ['Questions', '#th-questions']].map(([label, href]) => <a key={href} href={href} onClick={() => setMobileOpen(false)}>{label}<ArrowUpRight size={17} /></a>)}<Link to="/dashboard" onClick={() => setMobileOpen(false)}>Open workspace<ArrowUpRight size={17} /></Link></nav>
-    </header>
-    <main id="th-main" tabIndex={-1}>
-      <section className="th-hero th-container" aria-labelledby="th-hero-title"><div className="th-hero-copy"><motion.div {...heroMotion(0)}><Eyebrow>SELF-HOSTED CRM</Eyebrow></motion.div><motion.h1 id="th-hero-title" {...heroMotion(0.07)}>Self-hosted<br /><span>CRM for teams.</span></motion.h1><motion.p className="th-hero-description" {...heroMotion(0.14)}>Manage contacts, companies, leads, deals, tasks, and projects in one place.<br className="th-desktop-break" /> Run TORQ on your own infrastructure.</motion.p><motion.div className="th-hero-actions" {...heroMotion(0.21)}><Link to="/dashboard" className="th-button th-button-orange">Open workspace <ArrowUpRight size={18} /></Link><a href="#th-product" className="th-text-link">View product <ArrowDown size={16} /></a></motion.div><motion.div className="th-hero-footnote" {...heroMotion(0.28)}><span><Check size={13} />Self-hosted</span><span><Check size={13} />CRM and project tracking</span></motion.div></div><motion.div className="th-hero-visual" {...heroMotion(0.15)}><HeroIllustration /></motion.div><div className="th-hero-bottom"><span>TORQ / CUSTOMER RELATIONSHIP MANAGEMENT</span><a href="#th-product">PRODUCT OVERVIEW <ArrowDown size={13} /></a></div></section>
+  return (
+    <div ref={rootRef} className={`torq-home${reduce ? ' is-reduced-motion' : ''}`} id="tq-top">
+      <a href="#tq-main" className="tq-skip-link">
+        Skip to content
+      </a>
 
-      <div className="th-manifesto" aria-label="Contacts, deals, and tasks"><div className="th-container"><span>Contacts.</span><span className="th-band-separator" aria-hidden="true">/</span><span>Deals.</span><span className="th-band-separator" aria-hidden="true">/</span><span>Tasks.</span><ArrowUpRight /></div></div>
+      {/* Adaptive Sticky Header */}
+      <header
+        className="tq-header"
+        data-scheme={headerScheme}
+        data-elevated={elevated ? 'true' : undefined}
+      >
+        <div className="tq-container tq-header-inner">
+          <Link to="/" className="tq-brand-link" aria-label="TORQ home">
+            <Brand inverse={headerScheme === 'dark'} />
+          </Link>
 
-      <section className="th-product-section th-container" id="th-product" aria-labelledby="th-product-title"><Reveal><Eyebrow>01 / PRODUCT</Eyebrow><div className="th-section-heading"><h2 id="th-product-title">Customer records<br />and sales activity.</h2><p>View contacts, companies, deal stages, and assigned work together. Use the preview to see the main CRM views.</p></div></Reveal><Reveal><ProductPreview /></Reveal><div className="th-feature-columns">{[{icon:Contact,title:'Contacts & companies',copy:'Store contact details, company information, and related activity.'},{icon:LayoutGrid,title:'Deal pipeline',copy:'Review deal values and stages from discovery through proposal.'},{icon:CheckCheck,title:'Tasks & follow-ups',copy:'Assign owners, set due dates, and review upcoming work.'}].map((item,index)=><Reveal key={item.title} delay={index*0.06}><div className="th-feature-top"><span>0{index+1}</span><item.icon size={21} strokeWidth={1.5} /></div><h3>{item.title}</h3><p>{item.copy}</p></Reveal>)}</div></section>
+          <nav className="tq-desktop-nav" aria-label="Primary navigation">
+            <a href="#tq-value">Product</a>
+            <a href="#tq-architecture">Architecture</a>
+            <a href="#tq-gtm">GTM</a>
+            <a href="#tq-cases">Customers</a>
+            <a href="#tq-faq">FAQ</a>
+          </nav>
 
-      <section className="th-how-section" id="th-how" aria-labelledby="th-how-title"><div className="th-container"><Reveal><Eyebrow>HOW IT WORKS</Eyebrow><div className="th-section-heading"><h2 id="th-how-title">A straightforward<br />sales workflow.</h2><p>Keep customer records current, update deal stages, and assign follow-up tasks.</p></div></Reveal><div className="th-step-grid">{[{title:'Add customer records',copy:'Create contact and company records with the relevant details.'},{title:'Update deal stages',copy:'Record the deal value and move each opportunity through your pipeline.'},{title:'Assign follow-up tasks',copy:'Set an owner and due date for the next action.'}].map((item,index)=><Reveal className="th-step" key={item.title} delay={index*0.08}><div className="th-step-label"><span>STEP 0{index+1}</span><ArrowUpRight size={17} /></div><StepIllustration step={index} /><h3>{item.title}</h3><p>{item.copy}</p></Reveal>)}</div><div className="th-how-bottom"><span>Contacts, deals, and assigned tasks.</span><Link to="/dashboard">Open workspace <ArrowRight size={17} /></Link></div></div></section>
+          <div className="tq-header-actions">
+            <Link to="/agent-console" className="tq-stat-pill" aria-label="Agent Console and MCP">
+              <Star size={12} />
+              <span>MCP v1</span>
+            </Link>
+            <Link to="/login" className="tq-login-link">
+              Log in
+            </Link>
+            <SweepButton to="/dashboard" size="small" variant="filled" tone="orange">
+              Open workspace
+            </SweepButton>
+            <button
+              ref={menuRef}
+              type="button"
+              className="tq-menu-toggle"
+              aria-label={mobileOpen ? 'Close menu' : 'Open menu'}
+              aria-expanded={mobileOpen}
+              aria-controls="tq-mobile-nav"
+              onClick={() => setMobileOpen((v) => !v)}
+            >
+              {mobileOpen ? <X size={19} /> : <Menu size={19} />}
+            </button>
+          </div>
+        </div>
 
-      <section className="th-connect-section th-container" id="th-connect" aria-labelledby="th-connect-title"><Reveal className="th-connect-visual"><ConnectedIllustration /></Reveal><Reveal className="th-connect-copy" delay={0.08}><Eyebrow>02 / CONNECTIONS</Eyebrow><h2 id="th-connect-title">Integrate with<br /><span>your tools.</span></h2><p>Use APIs, agent tools, workflows, and webhooks to connect TORQ with your existing systems. Configure access and permissions in the workspace.</p><div className="th-connection-links"><Link to="/agent-console"><Code2 size={18} />Agent console<ArrowUpRight size={17} /></Link><Link to="/webhooks"><Webhook size={18} />Webhooks<ArrowUpRight size={17} /></Link><Link to="/workflows"><GitBranch size={18} />Workflows<ArrowUpRight size={17} /></Link></div></Reveal></section>
+        <nav
+          id="tq-mobile-nav"
+          className={`tq-mobile-nav${mobileOpen ? ' is-open' : ''}`}
+          aria-label="Mobile navigation"
+          inert={!mobileOpen}
+        >
+          {[
+            ['Product', '#tq-value'],
+            ['Architecture', '#tq-architecture'],
+            ['GTM Experience', '#tq-gtm'],
+            ['Use Cases', '#tq-cases'],
+            ['FAQ', '#tq-faq'],
+          ].map(([label, href]) => (
+            <a key={href} href={href} onClick={() => setMobileOpen(false)}>
+              <span>{label}</span>
+              <ArrowUpRight size={15} />
+            </a>
+          ))}
+          <div className="tq-mobile-cta-row">
+            <SweepButton to="/login" variant="outlined" onClick={() => setMobileOpen(false)}>
+              Log in
+            </SweepButton>
+            <SweepButton to="/dashboard" variant="filled" tone="orange" onClick={() => setMobileOpen(false)}>
+              Open workspace
+            </SweepButton>
+          </div>
+        </nav>
+      </header>
 
-      <section className="th-questions th-container" id="th-questions" aria-labelledby="th-questions-title"><Reveal className="th-questions-intro"><Eyebrow>03 / FAQ</Eyebrow><h2 id="th-questions-title">Frequently<br />asked questions.</h2><p>Product, access, and hosting.</p></Reveal><div className="th-faq-list">{questions.map((item,index)=><Reveal key={item.question} delay={index*0.03}><article className={`th-faq${openQuestion===index?' is-open':''}`}><h3><button type="button" onClick={()=>setOpenQuestion(openQuestion===index?null:index)} aria-expanded={openQuestion===index} aria-controls={`th-answer-${index}`} id={`th-question-${index}`}><span>{item.question}</span><Plus size={19} aria-hidden="true" /></button></h3><div className="th-faq-answer" id={`th-answer-${index}`} role="region" aria-labelledby={`th-question-${index}`} inert={openQuestion!==index}><div><p>{item.answer}</p></div></div></article></Reveal>)}</div></section>
+      <main id="tq-main" tabIndex={-1}>
+        {/* Section 1: Hero */}
+        <section className="tq-section" data-menu-surface="" data-rhythm="hero" data-scheme="muted">
+          <div className="tq-container">
+            <div className="tq-hero-header">
+              <div className="tq-hero-kicker" data-hero-item>
+                <span className="tq-orange-dot" aria-hidden="true" />
+                <span>SELF-HOSTED · SINGLE BINARY · MCP READY</span>
+              </div>
+              <h1 data-hero-item>
+                Build your Self-Hosted CRM at <span>AI Speed</span>
+              </h1>
+              <p data-hero-item>
+                TORQ gives engineering and revenue teams a single-binary CRM with live AI-agent tools, custom
+                workflows, and complete infrastructure ownership.
+              </p>
+              <div className="tq-hero-ctas" data-hero-item>
+                <SweepButton to="/dashboard" variant="filled" tone="orange">
+                  Open workspace
+                </SweepButton>
+                <SweepButton href="#tq-gtm" variant="outlined" tone="purple">
+                  Explore live demo
+                </SweepButton>
+              </div>
+            </div>
 
-      <section className="th-final-cta" aria-labelledby="th-cta-title"><div className="th-container"><Reveal><Eyebrow>TORQ CRM</Eyebrow><h2 id="th-cta-title">Open your<br />workspace.</h2><div className="th-final-actions"><Link to="/dashboard" className="th-button th-button-black">Open your workspace<ArrowUpRight size={19} /></Link><Link to="/login" className="th-text-link">Already here? Log in <ArrowRight size={16} /></Link></div></Reveal><svg className="th-cta-arrow" viewBox="0 0 300 300" fill="none" aria-hidden="true"><circle cx="150" cy="150" r="146" stroke="#000" /><path d="M76 224 224 76M76 76h148v148" stroke="#000" strokeWidth="22" /><path d="M51 248 248 51" stroke="#fff" strokeWidth="2" /></svg></div></section>
-    </main>
-    <footer className="th-footer"><div className="th-container"><div className="th-footer-top"><div><Link to="/" className="th-brand-link" aria-label="TORQ home"><Brand inverse /></Link><p>Contacts, deals, and tasks.</p></div><nav aria-label="Footer navigation"><a href="#th-product">Product</a><a href="#th-how">How it works</a><a href="#th-questions">Questions</a><Link to="/login">Log in<ArrowUpRight size={14} /></Link></nav><a className="th-back-top" href="#th-top">Back to top<ArrowUpRight size={18} /></a></div><div className="th-footer-bottom"><span>&copy; {year} TORQ</span><span>Self-hosted CRM</span><span>Your infrastructure. Your workspace.</span></div></div></footer>
-  </div></MotionConfig>;
+            <HeroProductShowcase reduce={reduce} />
+          </div>
+        </section>
+
+        {/* Section 2: Standards Bar + Dark Notched Core Frame */}
+        <section
+          className="tq-section"
+          data-menu-surface=""
+          data-rhythm="section"
+          data-scheme="light"
+          aria-label="Core capabilities and runtime stack"
+        >
+          <div className="tq-container">
+            <div className="tq-logo-strip" data-reveal>
+              <span className="tq-logo-kicker">BUILT ON OPEN STANDARDS</span>
+              <div className="tq-logo-row">
+                <span>SQLite + FTS5</span>
+                <span>MCP Protocol</span>
+                <span>IMAP / SMTP</span>
+                <span>CalDAV</span>
+                <span>Webhooks</span>
+                <span>REST API</span>
+                <span className="tq-logo-more">+ single binary</span>
+              </div>
+            </div>
+
+            <div data-reveal>
+              <SideNotchFrame dark className="tq-featured-dark-slab">
+                <div className="tq-slab-grid">
+                  <div className="tq-slab-left">
+                    <span className="tq-mono-tag">TORQ CORE ENGINE</span>
+                    <h2>One binary. Zero runtime dependencies. Instant full-text CRM search.</h2>
+                    <p>
+                      Run contacts, deals, projects, inbox sync, and AI-agent automations on your own server without
+                      third-party SaaS lock-in.
+                    </p>
+                  </div>
+                  <div className="tq-slab-metrics">
+                    <div>
+                      <code className="is-orange">&lt; 2ms</code>
+                      <span>FTS5 entity lookup across all records</span>
+                    </div>
+                    <div>
+                      <code className="is-purple">100%</code>
+                      <span>Audited human &amp; MCP agent mutations</span>
+                    </div>
+                    <div>
+                      <code className="is-white">0</code>
+                      <span>External databases or brokers required</span>
+                    </div>
+                  </div>
+                </div>
+              </SideNotchFrame>
+            </div>
+          </div>
+        </section>
+
+        {/* Section 3: The Problem */}
+        <section className="tq-section" data-menu-surface="" data-rhythm="section" data-scheme="light">
+          <div className="tq-container tq-problem-wrap" data-reveal>
+            <div className="tq-eyebrow-row">
+              <span className="tq-accent-square is-orange" aria-hidden="true" />
+              <span>The Problem.</span>
+            </div>
+            <h2 className="tq-display-md">
+              A custom CRM gives your org an edge, but building one comes with tradeoffs
+            </h2>
+
+            <div className="tq-problem-grid">
+              <div className="tq-problem-row">
+                <h3>The Giant Monolith</h3>
+                <p>
+                  Legacy SaaS CRMs lock your customer data behind per-seat tiers, slow rate limits, rigid schemas, and
+                  black-box automation rules.
+                </p>
+              </div>
+              <div className="tq-problem-row">
+                <h3>The In-house Burden</h3>
+                <p>
+                  Rolling your own starts fast, then stalls on auth, IMAP sync, audit logging, permissions, and brittle
+                  agent glue code.
+                </p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* Section 4: Value Prop + 3 Chamfered Shoulder Cards */}
+        <section
+          id="tq-value"
+          className="tq-section"
+          data-menu-surface=""
+          data-rhythm="section"
+          data-scheme="light"
+        >
+          <div className="tq-container">
+            <div data-reveal>
+              <div className="tq-eyebrow-row">
+                <span className="tq-accent-square is-purple" aria-hidden="true" />
+                <span>Stop settling for trade-offs.</span>
+              </div>
+              <h2 className="tq-display-md">
+                Assemble, iterate and adapt a robust CRM, that&apos;s quick to flex
+              </h2>
+            </div>
+
+            <div className="tq-shoulder-stack">
+              <div data-reveal>
+                <ChamferShoulderCard>
+                  <div className="tq-shoulder-top">
+                    <span className="tq-card-pill is-orange">CORE RECORDS</span>
+                    <h3>Production grade quality</h3>
+                    <p>
+                      Contacts, companies, deals, tasks, projects, and email sync ship ready with permissions, auth, and
+                      audit logging baked in.
+                    </p>
+                  </div>
+                  <div className="tq-shoulder-preview">
+                    <div className="tq-mini-record-row">
+                      <Database size={14} className="is-orange" />
+                      <span>Company → 14 Contacts · 4 Deals · 2 Projects</span>
+                      <code>FTS5</code>
+                    </div>
+                    <div className="tq-mini-record-row">
+                      <ShieldCheck size={14} className="is-purple" />
+                      <span>Role-scoped permissions &amp; immutable audit trail</span>
+                      <code>LIVE</code>
+                    </div>
+                  </div>
+                  <footer className="tq-card-footer">
+                    <span>CORE</span>
+                    <span>/</span>
+                    <span>MODULAR MONOLITH</span>
+                    <Link to="/dashboard" className="tq-card-arrow" aria-label="Open CRM core">
+                      <ArrowUpRight size={14} />
+                    </Link>
+                  </footer>
+                </ChamferShoulderCard>
+              </div>
+
+              <div data-reveal>
+                <ChamferShoulderCard>
+                  <div className="tq-shoulder-top">
+                    <span className="tq-card-pill is-purple">AGENT TOOLS</span>
+                    <h3>AI for rapid iterations</h3>
+                    <p>
+                      Connect Claude, Cursor, or custom internal agents via scoped API keys and inspect every tool call
+                      in the Agent Console.
+                    </p>
+                  </div>
+                  <div className="tq-shoulder-preview">
+                    <div className="tq-mini-record-row">
+                      <Terminal size={14} className="is-purple" />
+                      <span>mcp.deals.advance_stage(&quot;Studio North&quot;, &quot;proposal&quot;)</span>
+                      <code>200 OK</code>
+                    </div>
+                    <div className="tq-mini-record-row">
+                      <Bot size={14} className="is-orange" />
+                      <span>Every agent write tagged with actor &amp; diff</span>
+                      <code>AUDITED</code>
+                    </div>
+                  </div>
+                  <footer className="tq-card-footer">
+                    <span>MCP</span>
+                    <span>/</span>
+                    <span>AI AGENT READY</span>
+                    <Link to="/agent-console" className="tq-card-arrow" aria-label="Open Agent Console">
+                      <ArrowUpRight size={14} />
+                    </Link>
+                  </footer>
+                </ChamferShoulderCard>
+              </div>
+
+              <div data-reveal>
+                <ChamferShoulderCard>
+                  <div className="tq-shoulder-top">
+                    <span className="tq-card-pill is-orange">INFRASTRUCTURE</span>
+                    <h3>Control without drag</h3>
+                    <p>
+                      Deploy anywhere as a single binary or container. Keep your customer relationships, email history,
+                      and webhooks under your roof.
+                    </p>
+                  </div>
+                  <div className="tq-shoulder-preview">
+                    <div className="tq-mini-record-row">
+                      <Server size={14} className="is-orange" />
+                      <span>Single Go binary + embedded SQLite storage</span>
+                      <code>SELF-HOSTED</code>
+                    </div>
+                    <div className="tq-mini-record-row">
+                      <Webhook size={14} className="is-purple" />
+                      <span>Signed webhooks &amp; REST API v1</span>
+                      <code>OPEN</code>
+                    </div>
+                  </div>
+                  <footer className="tq-card-footer">
+                    <span>OWNERSHIP</span>
+                    <span>/</span>
+                    <span>ZERO LOCK-IN</span>
+                    <Link to="/webhooks" className="tq-card-arrow" aria-label="Open Webhooks">
+                      <ArrowUpRight size={14} />
+                    </Link>
+                  </footer>
+                </ChamferShoulderCard>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* Section 5: 01 / 02 / 03 Architecture Showcase */}
+        <section
+          id="tq-architecture"
+          className="tq-section"
+          data-menu-surface=""
+          data-rhythm="section"
+          data-scheme="muted"
+        >
+          <div className="tq-container" data-reveal>
+            <ArchitectureShowcase reduce={reduce} />
+          </div>
+        </section>
+
+        {/* Section 6: GTM Team Experience */}
+        <section
+          id="tq-gtm"
+          className="tq-section"
+          data-menu-surface=""
+          data-rhythm="section"
+          data-scheme="light"
+        >
+          <div className="tq-container">
+            <div data-reveal>
+              <div className="tq-eyebrow-row">
+                <span className="tq-accent-square is-orange" aria-hidden="true" />
+                <span>Skip the clunky UX that always comes with custom.</span>
+              </div>
+              <h2 className="tq-display-md">Make your GTM team happy with a CRM they&apos;ll love</h2>
+            </div>
+            <GtmExperienceSection reduce={reduce} />
+          </div>
+        </section>
+
+        {/* Section 7: Production Blueprints */}
+        <section
+          id="tq-cases"
+          className="tq-section"
+          data-menu-surface=""
+          data-rhythm="flush"
+          data-scheme="muted"
+        >
+          <div className="tq-container tq-cases-pad">
+            <div data-reveal>
+              <div className="tq-eyebrow-row">
+                <span className="tq-accent-square is-purple" aria-hidden="true" />
+                <span>In production.</span>
+              </div>
+              <h2 className="tq-display-md">Dev teams power company-wide change with TORQ</h2>
+            </div>
+
+            <div className="tq-cases-grid">
+              {[
+                {
+                  brand: 'Agent Console',
+                  accent: 'orange',
+                  title: 'Ship an agent-ready CRM',
+                  copy: 'Expose typed CRM operations over MCP with scoped keys and real-time execution traces.',
+                  to: '/agent-console',
+                  cta: 'Open Agent Console',
+                },
+                {
+                  brand: 'Self-Hosted Core',
+                  accent: 'purple',
+                  title: 'Own your CRM end to end',
+                  copy: 'Replace fragmented spreadsheets and SaaS seat taxes with a single fast workspace.',
+                  to: '/dashboard',
+                  cta: 'Open workspace',
+                },
+                {
+                  brand: 'Workflows & Webhooks',
+                  accent: 'orange',
+                  title: 'Grow with a flexible foundation',
+                  copy: 'Connect billing, onboarding, and notifications cleanly using signed webhooks and workflows.',
+                  to: '/workflows',
+                  cta: 'Explore workflows',
+                },
+              ].map((item) => (
+                <div data-reveal key={item.title}>
+                  <ChamferShoulderCard>
+                    <div className="tq-case-body">
+                      <span className={`tq-case-brand is-${item.accent}`}>{item.brand}</span>
+                      <h3>{item.title}</h3>
+                      <p>{item.copy}</p>
+                    </div>
+                    <footer className="tq-card-footer">
+                      <Link to={item.to} className="tq-case-link">
+                        <span>{item.cta}</span>
+                        <ArrowRight size={14} />
+                      </Link>
+                    </footer>
+                  </ChamferShoulderCard>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        {/* Section 8: Paginated Testimonial Slider */}
+        <section className="tq-section" data-menu-surface="" data-rhythm="spacious" data-scheme="muted">
+          <div className="tq-container">
+            <TestimonialCarousel reduce={reduce} />
+          </div>
+        </section>
+
+        {/* Section 9: Final Dark Band — CTA + FAQ */}
+        <section
+          id="tq-faq"
+          className="tq-section"
+          data-menu-surface=""
+          data-rhythm="spacious"
+          data-scheme="dark"
+        >
+          <div className="tq-container">
+            <div className="tq-dark-cta" data-reveal>
+              <div className="tq-eyebrow-row">
+                <span className="tq-accent-square is-orange" aria-hidden="true" />
+                <span>Any Questions?</span>
+              </div>
+              <h2 className="tq-display-lg">Stop fighting custom. Start building, with TORQ</h2>
+              <div className="tq-hero-ctas">
+                <SweepButton to="/dashboard" variant="filled" tone="orange">
+                  Open workspace
+                </SweepButton>
+                <SweepButton to="/signup" variant="outlined" tone="purple">
+                  Create account
+                </SweepButton>
+              </div>
+            </div>
+
+            <div className="tq-faq-list" data-reveal>
+              {faqs.map((item, idx) => {
+                const open = openFaq === idx;
+                return (
+                  <article className="tq-faq-item" key={item.q} data-open={open ? 'true' : undefined}>
+                    <h3>
+                      <button
+                        type="button"
+                        aria-expanded={open}
+                        aria-controls={`tq-faq-ans-${idx}`}
+                        onClick={() => setOpenFaq(open ? null : idx)}
+                      >
+                        <span>{item.q}</span>
+                        <Plus size={18} aria-hidden="true" />
+                      </button>
+                    </h3>
+                    <div
+                      id={`tq-faq-ans-${idx}`}
+                      className="tq-faq-panel"
+                      data-open={open ? 'true' : undefined}
+                      inert={!open}
+                    >
+                      <div>
+                        <p>{item.a}</p>
+                      </div>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          </div>
+        </section>
+      </main>
+
+      {/* Dark Footer */}
+      <footer className="tq-footer" data-menu-surface="" data-scheme="dark">
+        <div className="tq-container">
+          <div className="tq-footer-grid">
+            <div className="tq-footer-brand">
+              <Link to="/" aria-label="TORQ home">
+                <Brand inverse />
+              </Link>
+              <p>Self-hosted CRM, workflow automation, and MCP tools for modern teams.</p>
+            </div>
+
+            <div>
+              <h4>Workspace</h4>
+              <ul>
+                <li><Link to="/dashboard">Dashboard</Link></li>
+                <li><Link to="/deals">Deals Pipeline</Link></li>
+                <li><Link to="/contacts">Contacts</Link></li>
+                <li><Link to="/companies">Companies</Link></li>
+                <li><Link to="/tasks">Tasks</Link></li>
+              </ul>
+            </div>
+
+            <div>
+              <h4>Automation</h4>
+              <ul>
+                <li><Link to="/agent-console">Agent Console</Link></li>
+                <li><Link to="/workflows">Workflows</Link></li>
+                <li><Link to="/webhooks">Webhooks</Link></li>
+                <li><Link to="/audit">Audit Log</Link></li>
+              </ul>
+            </div>
+
+            <div>
+              <h4>Access</h4>
+              <ul>
+                <li><Link to="/login">Log in</Link></li>
+                <li><Link to="/signup">Create account</Link></li>
+                <li><a href="#tq-faq">FAQ</a></li>
+                <li>
+                  <a href="#tq-top">
+                    <Home size={12} /> Back to top
+                  </a>
+                </li>
+              </ul>
+            </div>
+          </div>
+
+          <div className="tq-footer-bottom">
+            <span>&copy; {year} — TORQ</span>
+            <span>Single-binary self-hosted CRM</span>
+            <span className="tq-footer-links">
+              <Link to="/system">System Health</Link>
+              <GitBranch size={13} aria-hidden="true" />
+            </span>
+          </div>
+        </div>
+      </footer>
+    </div>
+  );
 }
