@@ -13,6 +13,7 @@ import {
   Network,
   RefreshCw,
   ShieldCheck,
+  Trash2,
   X,
 } from 'lucide-react';
 import { api, type McpClient, type McpToken, type McpToolStat, type McpToolCall, ApiError } from './api';
@@ -51,7 +52,8 @@ export function McpConnectionsPage() {
   const agentFieldId = useId();
   const keyNameFieldId = useId();
   const returnFocusRef = useRef<HTMLElement | null>(null);
-  const [deleteTokenId, setDeleteTokenId] = useState<string | null>(null);
+  const [deleteTokenAction, setDeleteTokenAction] = useState<{ hash: string; hard: boolean } | null>(null);
+  const [deleteClient, setDeleteClient] = useState<McpClient | null>(null);
   const [revokeLoading, setRevokeLoading] = useState(false);
 
   useEffect(() => {
@@ -250,6 +252,7 @@ export function McpConnectionsPage() {
                   <th scope="col">Scopes</th>
                   <th scope="col">Redirect URIs</th>
                   <th scope="col">Created</th>
+                  <th scope="col">Actions</th>
                 </tr>
               </thead>
               <tbody>
@@ -287,6 +290,17 @@ export function McpConnectionsPage() {
                       </div>
                     </td>
                     <td>{formatTime(c.created_at)}</td>
+                    <td>
+                      <button
+                        className="ad-icon-button ad-danger"
+                        onClick={() => setDeleteClient(c)}
+                        aria-label={`Delete OAuth client ${c.name}`}
+                        title="Delete OAuth client"
+                        disabled={loading}
+                      >
+                        <Trash2 size={12} />
+                      </button>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -357,17 +371,28 @@ export function McpConnectionsPage() {
                       <td>{formatTime(t.expires_at)}</td>
                       <td>{formatTime(t.created_at)}</td>
                       <td>
-                        {alive && (
+                        <div className="flex items-center gap-1">
+                          {alive && (
+                            <button
+                              className="ad-icon-button ad-danger"
+                              onClick={() => setDeleteTokenAction({ hash: t.token_hash, hard: false })}
+                              aria-label="Revoke token"
+                              title="Revoke token"
+                              disabled={loading}
+                            >
+                              <X size={12} />
+                            </button>
+                          )}
                           <button
                             className="ad-icon-button ad-danger"
-                            onClick={() => setDeleteTokenId(t.token_hash)}
-                            aria-label="Revoke token"
-                            title="Revoke token"
+                            onClick={() => setDeleteTokenAction({ hash: t.token_hash, hard: true })}
+                            aria-label="Delete token"
+                            title="Delete token"
                             disabled={loading}
                           >
-                            <X size={12} />
+                            <Trash2 size={12} />
                           </button>
-                        )}
+                        </div>
                       </td>
                     </tr>
                   );
@@ -515,25 +540,54 @@ export function McpConnectionsPage() {
       </footer>
 
       <ConfirmDialog
-        isOpen={Boolean(deleteTokenId)}
-        onClose={() => { if (!revokeLoading) setDeleteTokenId(null); }}
+        isOpen={Boolean(deleteTokenAction)}
+        onClose={() => { if (!revokeLoading) setDeleteTokenAction(null); }}
         onConfirm={async () => {
-          if (!deleteTokenId || revokeLoading) return;
+          if (!deleteTokenAction || revokeLoading) return;
           setRevokeLoading(true);
           try {
-            await api.delete(`/mcp/tokens/${encodeURIComponent(deleteTokenId)}`);
-            success('Access token revoked');
-            setDeleteTokenId(null);
+            const suffix = deleteTokenAction.hard ? '?action=delete' : '';
+            await api.delete(`/mcp/tokens/${encodeURIComponent(deleteTokenAction.hash)}${suffix}`);
+            success(deleteTokenAction.hard ? 'Access token deleted' : 'Access token revoked');
+            setDeleteTokenAction(null);
             fetchAll();
           } catch (e: any) {
-            toastError(e.message || 'Failed to revoke token');
+            toastError(e.message || 'Failed to update token');
           } finally {
             setRevokeLoading(false);
           }
         }}
-        title="Revoke access token"
-        message="This will immediately revoke the access token. The token can no longer be used to authenticate MCP requests. This action cannot be undone."
-        confirmText="Revoke"
+        title={deleteTokenAction?.hard ? 'Delete access token' : 'Revoke access token'}
+        message={
+          deleteTokenAction?.hard
+            ? 'This will permanently delete this access token record from the workspace.'
+            : 'This will immediately revoke the access token. The token can no longer be used to authenticate MCP requests. This action cannot be undone.'
+        }
+        confirmText={deleteTokenAction?.hard ? 'Delete' : 'Revoke'}
+        variant="danger"
+        loading={revokeLoading}
+      />
+
+      <ConfirmDialog
+        isOpen={Boolean(deleteClient)}
+        onClose={() => { if (!revokeLoading) setDeleteClient(null); }}
+        onConfirm={async () => {
+          if (!deleteClient || revokeLoading) return;
+          setRevokeLoading(true);
+          try {
+            await api.delete(`/mcp/clients/${encodeURIComponent(deleteClient.id)}`);
+            success(`OAuth client "${deleteClient.name}" deleted`);
+            setDeleteClient(null);
+            fetchAll();
+          } catch (e: any) {
+            toastError(e.message || 'Failed to delete OAuth client');
+          } finally {
+            setRevokeLoading(false);
+          }
+        }}
+        title="Delete OAuth client"
+        message={`Delete OAuth client "${deleteClient?.name}"? Any issued access tokens for this client will also be removed.`}
+        confirmText="Delete client"
         variant="danger"
         loading={revokeLoading}
       />
@@ -576,7 +630,7 @@ export function McpConnectionsPage() {
                     <label htmlFor={keyNameFieldId} className="block text-sm font-medium mb-1">Key name</label>
                     <input id={keyNameFieldId} value={genName} onChange={e => setGenName(e.target.value)} className="w-full px-3 py-2 border border-neutral-300 rounded bg-white text-sm" placeholder="MCP agent key" />
                   </div>
-                  {genError && <p className="text-sm text-red-600 dark:text-red-400">{genError}</p>}
+                  {genError && <p className="text-sm text-red-600">{genError}</p>}
                 </div>
               </div>
             )}

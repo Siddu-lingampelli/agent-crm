@@ -116,10 +116,10 @@ export function ToastContainer() {
           className={`toast toast-${toast.type} flex items-start gap-3 px-4 py-3 rounded-xl shadow-xl border animate-slide-in-right`}
         >
           <div className="toast-icon flex-shrink-0 mt-0.5">
-            {toast.type === 'success' && <Check className="w-5 h-5 text-orange-600" />}
+            {toast.type === 'success' && <Check className="w-5 h-5 text-emerald-600" />}
             {toast.type === 'error' && <X className="w-5 h-5 text-red-600" />}
-            {toast.type === 'warning' && <AlertTriangle className="w-5 h-5 text-orange-600" />}
-            {toast.type === 'info' && <Info className="w-5 h-5 text-neutral-700" />}
+            {toast.type === 'warning' && <AlertTriangle className="w-5 h-5 text-amber-600" />}
+            {toast.type === 'info' && <Info className="w-5 h-5 text-[#4a38f5]" />}
           </div>
           <div className="toast-content flex-1 min-w-0">
             {toast.title && <p className="toast-title">{toast.title}</p>}

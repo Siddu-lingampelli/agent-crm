@@ -441,6 +441,16 @@ func (s *Service) ListAccessTokens(ctx context.Context, workspaceID string, limi
 	return s.repo.ListAccessTokens(ctx, workspaceID, limit)
 }
 
+// DeleteClient removes an OAuth client (and its issued tokens) in a workspace.
+func (s *Service) DeleteClient(ctx context.Context, workspaceID, idOrClientID string) (bool, error) {
+	return s.repo.DeleteClient(ctx, workspaceID, idOrClientID)
+}
+
+// RevokeOrDeleteAccessToken revokes or permanently deletes an access token by hash prefix.
+func (s *Service) RevokeOrDeleteAccessToken(ctx context.Context, workspaceID, hashPrefix string, hardDelete bool) (bool, error) {
+	return s.repo.RevokeOrDeleteAccessTokenByPrefix(ctx, workspaceID, hashPrefix, hardDelete)
+}
+
 // --- RFC 9728 protected resource metadata ---
 
 // ProtectedResourceMetadata returns the /.well-known/oauth-protected-resource document.

@@ -520,7 +520,10 @@ export function AgentsPage() {
                             <button type="button" title="Reveal key" aria-label="Reveal key" onClick={() => void handleKeyAction('show', k)}><Eye size={13} /></button>
                             <button type="button" title="Rotate key" aria-label="Rotate key" onClick={() => void handleKeyAction('rotate', k)}><RotateCw size={13} /></button>
                             <button type="button" title="Edit key" aria-label="Edit key" onClick={() => handleEditKey(k)}><Pencil size={13} /></button>
-                            <button type="button" className="is-danger" title="Revoke key" aria-label="Revoke key" onClick={() => void handleKeyAction('revoke', k)}><Trash2 size={13} /></button>
+                            {isActive && (
+                              <button type="button" title="Revoke key" aria-label="Revoke key" onClick={() => void handleKeyAction('revoke', k)}><X size={13} /></button>
+                            )}
+                            <button type="button" className="is-danger" title="Delete key permanently" aria-label="Delete key permanently" onClick={() => void handleKeyAction('delete', k)}><Trash2 size={13} /></button>
                           </div>
                         </td>
                       </tr>

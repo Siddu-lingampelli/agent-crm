@@ -575,6 +575,16 @@ func (h *AdminHandler) RequireAdminRead(next http.HandlerFunc) http.HandlerFunc 
 	}
 }
 
+// RequireAdminWrite wraps a handler to enforce admin:write and the adminEmails allowlist.
+func (h *AdminHandler) RequireAdminWrite(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !h.requireAdminScope(w, r, "admin:write") {
+			return
+		}
+		next(w, r)
+	}
+}
+
 func (h *AdminHandler) requireAdminScope(w http.ResponseWriter, r *http.Request, scope string) bool {
 	actor := getAuth(r)
 	// The service-layer scope mechanism is the first gate, but it cannot be the

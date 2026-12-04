@@ -556,7 +556,9 @@ func (a *App) registerRoutes(srv *httpserver.Server) {
 
 	// MCP connections: OAuth clients, issued access tokens, and per-tool activity.
 	srv.HandleFunc("/api/v1/mcp/clients", a.adminHandler.RequireAdminRead(a.oauthHandler.ListClients))
+	srv.HandleFunc("DELETE /api/v1/mcp/clients/{id}", a.adminHandler.RequireAdminWrite(a.oauthHandler.DeleteClient))
 	srv.HandleFunc("/api/v1/mcp/tokens", a.adminHandler.RequireAdminRead(a.oauthHandler.ListAccessTokens))
+	srv.HandleFunc("DELETE /api/v1/mcp/tokens/{hash}", a.adminHandler.RequireAdminWrite(a.oauthHandler.DeleteAccessToken))
 	srv.HandleFunc("/api/v1/mcp/stats", a.adminHandler.MCPToolStats)
 	srv.HandleFunc("/api/v1/mcp/calls", a.adminHandler.MCPToolCalls)
 	srv.HandleFunc("/api/v1/admin/agents", a.adminHandler.Agents)

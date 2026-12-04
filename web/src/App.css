@@ -1,38 +1,42 @@
-/* TORQ Application Styles */
+/* TORQ Application Styles — clean light SaaS surfaces for dialogs, forms, tables, and toasts. */
 .sidebar-item {
   @apply flex items-center gap-3 px-3 py-2 rounded-lg text-neutral-300 hover:bg-neutral-800 hover:text-white transition-colors;
 }
 
 .sidebar-item:focus-visible {
-  @apply outline outline-2 outline-black outline-offset-2;
+  @apply outline outline-2 outline-[#FF5A1F] outline-offset-2;
 }
 
 .input-field {
-  @apply bg-white dark:bg-neutral-800 border border-neutral-300 dark:border-neutral-700 rounded-lg text-sm text-neutral-900 dark:text-white placeholder:text-neutral-400 focus:outline-none focus:ring-2 focus:ring-black focus:border-transparent;
+  @apply bg-white border border-neutral-300 rounded-lg text-sm text-neutral-900 placeholder:text-neutral-400 focus:outline-none focus:ring-2 focus:ring-[#FF5A1F] focus:border-[#FF5A1F];
 }
 
 .btn-primary {
-  @apply inline-flex items-center gap-2 px-4 py-2 bg-[#FF5A1F] text-white font-medium rounded-lg hover:bg-[#E64D1A] focus:outline-none focus:ring-2 focus:ring-[#FF5A1F] focus:ring-offset-2 dark:focus:ring-offset-neutral-950 transition-colors disabled:opacity-50 disabled:cursor-not-allowed;
+  @apply inline-flex items-center justify-center gap-2 px-4 py-2 bg-[#FF5A1F] text-white font-medium rounded-lg hover:bg-[#E64D1A] focus:outline-none focus:ring-2 focus:ring-[#FF5A1F] focus:ring-offset-2 transition-colors disabled:opacity-50 disabled:cursor-not-allowed;
 }
 
 .btn-secondary {
-  @apply inline-flex items-center gap-2 px-4 py-2 bg-white dark:bg-neutral-800 border border-neutral-300 dark:border-neutral-700 text-neutral-700 dark:text-neutral-300 font-medium rounded-lg hover:bg-neutral-50 dark:hover:bg-neutral-700 focus:outline-none focus:ring-2 focus:ring-black focus:ring-offset-2 dark:focus:ring-offset-neutral-950 transition-colors;
+  @apply inline-flex items-center justify-center gap-2 px-4 py-2 bg-white border border-neutral-300 text-neutral-700 font-medium rounded-lg hover:bg-neutral-50 focus:outline-none focus:ring-2 focus:ring-[#FF5A1F] focus:ring-offset-2 transition-colors disabled:opacity-50 disabled:cursor-not-allowed;
 }
 
 .btn-danger {
-  @apply inline-flex items-center gap-2 px-4 py-2 bg-red-500 text-white font-medium rounded-lg hover:bg-red-400 focus:outline-none focus:ring-2 focus:ring-red-500 focus:ring-offset-2 dark:focus:ring-offset-neutral-950 transition-colors;
+  @apply inline-flex items-center justify-center gap-2 px-4 py-2 bg-red-600 text-white font-medium rounded-lg hover:bg-red-700 focus:outline-none focus:ring-2 focus:ring-red-500 focus:ring-offset-2 transition-colors disabled:opacity-50 disabled:cursor-not-allowed;
+}
+
+.btn-warning {
+  @apply inline-flex items-center justify-center gap-2 px-4 py-2 bg-amber-600 text-white font-medium rounded-lg hover:bg-amber-700 focus:outline-none focus:ring-2 focus:ring-amber-500 focus:ring-offset-2 transition-colors disabled:opacity-50 disabled:cursor-not-allowed;
 }
 
 .btn-ghost {
-  @apply inline-flex items-center gap-2 px-3 py-1.5 text-sm text-neutral-500 dark:text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200 hover:bg-neutral-100 dark:hover:bg-neutral-800 rounded-lg transition-colors;
+  @apply inline-flex items-center justify-center gap-2 px-3 py-1.5 text-sm text-neutral-600 hover:text-neutral-900 hover:bg-neutral-100 rounded-lg transition-colors;
 }
 
 .card {
-  @apply bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-xl shadow-sm;
+  @apply bg-white border border-neutral-200 rounded-xl shadow-sm;
 }
 
 .table-container {
-  @apply overflow-x-auto rounded-lg border border-neutral-200 dark:border-neutral-800;
+  @apply overflow-x-auto rounded-lg border border-neutral-200 bg-white;
 }
 
 .table {
@@ -40,11 +44,11 @@
 }
 
 .table th {
-  @apply px-4 py-3 bg-neutral-50 dark:bg-neutral-800 text-xs font-semibold text-neutral-500 dark:text-neutral-400 uppercase tracking-wider border-b border-neutral-200 dark:border-neutral-700;
+  @apply px-4 py-3 bg-neutral-50 text-xs font-semibold text-neutral-500 uppercase tracking-wider border-b border-neutral-200;
 }
 
 .table td {
-  @apply px-4 py-3 border-b border-neutral-100 dark:border-neutral-800 text-neutral-900 dark:text-white;
+  @apply px-4 py-3 border-b border-neutral-100 text-neutral-900;
 }
 
 .table tr:last-child td {
@@ -52,35 +56,35 @@
 }
 
 .table tr:hover td {
-  @apply bg-neutral-50 dark:bg-neutral-800/50;
+  @apply bg-neutral-50;
 }
 
 .badge {
   @apply inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium;
 }
 
-.badge-active { @apply bg-black text-white dark:bg-white dark:text-black; }
-.badge-inactive { @apply bg-neutral-100 text-neutral-600 dark:bg-neutral-800 dark:text-neutral-400; }
-.badge-won { @apply bg-black text-white dark:bg-white dark:text-black; }
-.badge-lost { @apply bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-400; }
-.badge-pending { @apply bg-yellow-100 text-yellow-800 dark:bg-yellow-900/30 dark:text-yellow-400; }
-.badge-open { @apply bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-400; }
-.badge-closed { @apply bg-neutral-100 text-neutral-600 dark:bg-neutral-800 dark:text-neutral-400; }
+.badge-active { @apply bg-[#1c1c1c] text-white; }
+.badge-inactive { @apply bg-neutral-100 text-neutral-600; }
+.badge-won { @apply bg-[#fff3ee] text-[#c2410c]; }
+.badge-lost { @apply bg-red-100 text-red-800; }
+.badge-pending { @apply bg-amber-100 text-amber-800; }
+.badge-open { @apply bg-[#f1efff] text-[#3728c9]; }
+.badge-closed { @apply bg-neutral-100 text-neutral-600; }
 
 .form-group {
   @apply space-y-1.5;
 }
 
 .form-label {
-  @apply block text-sm font-medium text-neutral-700 dark:text-neutral-300;
+  @apply block text-sm font-medium text-neutral-700;
 }
 
 .form-input {
-  @apply w-full px-3 py-2 bg-white dark:bg-neutral-800 border border-neutral-300 dark:border-neutral-700 rounded-lg text-sm text-neutral-900 dark:text-white placeholder:text-neutral-400 focus:outline-none focus:ring-2 focus:ring-black focus:border-transparent transition-colors;
+  @apply w-full px-3 py-2 bg-white border border-neutral-300 rounded-lg text-sm text-neutral-900 placeholder:text-neutral-400 focus:outline-none focus:ring-2 focus:ring-[#FF5A1F]/25 focus:border-[#FF5A1F] transition-colors;
 }
 
 .form-input:disabled {
-  @apply bg-neutral-100 dark:bg-neutral-800 cursor-not-allowed opacity-50;
+  @apply bg-neutral-100 cursor-not-allowed opacity-60;
 }
 
 .form-textarea {
@@ -92,27 +96,31 @@
 }
 
 .modal-overlay {
-  @apply fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4;
+  @apply fixed inset-0 bg-neutral-950/45 backdrop-blur-[2px] z-[90] flex items-center justify-center p-4;
 }
 
 .modal-content {
-  @apply bg-white rounded-xl shadow-xl max-w-lg w-full max-h-[90vh] overflow-y-auto;
+  @apply bg-white text-neutral-900 border border-neutral-200 rounded-xl shadow-2xl max-w-lg w-full max-h-[90vh] overflow-y-auto;
 }
 
 .modal-header {
-  @apply flex items-center justify-between px-6 py-4 border-b border-neutral-200;
+  @apply flex items-center justify-between px-6 py-4 border-b border-neutral-200 bg-white;
 }
 
 .modal-title {
-  @apply text-lg font-semibold text-neutral-900 dark:text-white;
+  @apply text-lg font-semibold text-neutral-900;
 }
 
 .modal-body {
-  @apply p-6 space-y-4;
+  @apply p-6 space-y-4 bg-white text-neutral-800;
 }
 
 .modal-footer {
-  @apply flex items-center justify-end gap-3 px-6 py-4 border-t border-neutral-200 dark:border-neutral-800;
+  @apply flex items-center justify-end gap-3 px-6 py-4 border-t border-neutral-200 bg-neutral-50/70;
+}
+
+.confirm-dialog-message {
+  @apply text-sm text-neutral-600 leading-relaxed m-0;
 }
 
 .page-header {
@@ -120,7 +128,7 @@
 }
 
 .page-title {
-  @apply text-2xl font-bold text-neutral-900 dark:text-white flex items-center gap-2;
+  @apply text-2xl font-bold text-neutral-900 flex items-center gap-2;
 }
 
 .kpi-card {
@@ -128,11 +136,11 @@
 }
 
 .kpi-title {
-  @apply text-sm font-medium text-neutral-500 dark:text-neutral-400;
+  @apply text-sm font-medium text-neutral-500;
 }
 
 .kpi-value {
-  @apply text-3xl font-bold text-neutral-900 dark:text-white mt-2;
+  @apply text-3xl font-bold text-neutral-900 mt-2;
 }
 
 .kpi-icon {
@@ -140,11 +148,11 @@
 }
 
 .activity-item {
-  @apply flex items-start gap-3 p-3 bg-neutral-50 dark:bg-neutral-800 rounded-lg;
+  @apply flex items-start gap-3 p-3 bg-neutral-50 rounded-lg;
 }
 
 .activity-dot {
-  @apply w-2 h-2 rounded-full bg-black mt-1.5 flex-shrink-0;
+  @apply w-2 h-2 rounded-full bg-[#FF5A1F] mt-1.5 flex-shrink-0;
 }
 
 .activity-content {
@@ -152,15 +160,15 @@
 }
 
 .activity-text {
-  @apply text-sm text-neutral-900 dark:text-white;
+  @apply text-sm text-neutral-900;
 }
 
 .activity-time {
-  @apply text-xs text-neutral-500 dark:text-neutral-400 mt-0.5;
+  @apply text-xs text-neutral-500 mt-0.5;
 }
 
 .pipeline-stage {
-  @apply flex items-center justify-between p-3 bg-neutral-50 dark:bg-neutral-800 rounded-lg;
+  @apply flex items-center justify-between p-3 bg-neutral-50 rounded-lg;
 }
 
 .pipeline-stage-info {
@@ -168,11 +176,11 @@
 }
 
 .pipeline-stage-dot {
-  @apply w-2 h-2 rounded-full bg-blue-500;
+  @apply w-2 h-2 rounded-full bg-[#4a38f5];
 }
 
 .pipeline-stage-stats {
-  @apply flex items-center gap-4 text-sm text-neutral-600 dark:text-neutral-400;
+  @apply flex items-center gap-4 text-sm text-neutral-600;
 }
 
 .empty-state {
@@ -180,35 +188,39 @@
 }
 
 .empty-state-icon {
-  @apply w-12 h-12 text-neutral-300 dark:text-neutral-600 mx-auto mb-4;
+  @apply w-12 h-12 text-neutral-300 mx-auto mb-4;
 }
 
 .empty-state-title {
-  @apply text-lg font-medium text-neutral-900 dark:text-white mb-2;
+  @apply text-lg font-medium text-neutral-900 mb-2;
 }
 
 .empty-state-text {
-  @apply text-neutral-500 dark:text-neutral-400;
+  @apply text-neutral-500;
 }
 
 .loading-spinner {
-  @apply animate-spin rounded-full border-2 border-neutral-200 border-t-black;
+  @apply animate-spin rounded-full border-2 border-neutral-200 border-t-[#FF5A1F];
 }
 
 .toast {
-  @apply fixed bottom-4 right-4 z-50 flex items-center gap-3 px-4 py-3 rounded-lg shadow-lg bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 animate-slide-in;
+  @apply bg-white text-neutral-900 border border-neutral-200 rounded-xl shadow-xl;
 }
 
 .toast-success {
-  @apply border-l-4 border-l-black;
+  @apply border-l-4 border-l-emerald-600;
 }
 
 .toast-error {
-  @apply border-l-4 border-l-red-500;
+  @apply border-l-4 border-l-red-600;
+}
+
+.toast-warning {
+  @apply border-l-4 border-l-amber-500;
 }
 
 .toast-info {
-  @apply border-l-4 border-l-blue-500;
+  @apply border-l-4 border-l-[#4a38f5];
 }
 
 @keyframes slide-in {
@@ -223,5 +235,5 @@
 }
 
 .animate-slide-in {
-  animation: slide-in 0.3s ease-out;
+  animation: slide-in 0.2s ease-out;
 }

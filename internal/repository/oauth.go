@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 
 	"crm.local/internal/model"
@@ -145,6 +146,31 @@ func (r *OAuthRepository) ListClients(ctx context.Context, workspaceID string, l
 	return out, rows.Err()
 }
 
+// DeleteClient removes an OAuth client (and any issued tokens for it) within a workspace.
+func (r *OAuthRepository) DeleteClient(ctx context.Context, workspaceID, idOrClientID string) (bool, error) {
+	cID := strings.TrimSpace(idOrClientID)
+	if cID == "" {
+		return false, nil
+	}
+	var resolvedClientID string
+	err := r.db.QueryRowContext(ctx,
+		`SELECT client_id FROM oauth_clients WHERE workspace_id = ? AND (id = ? OR client_id = ?) LIMIT 1`,
+		workspaceID, cID, cID).Scan(&resolvedClientID)
+	if err != nil {
+		if err == sql.ErrNoRows {
+			return false, nil
+		}
+		return false, fmt.Errorf("lookup oauth client: %w", err)
+	}
+	_, _ = r.db.ExecContext(ctx, `DELETE FROM oauth_access_tokens WHERE workspace_id = ? AND client_id = ?`, workspaceID, resolvedClientID)
+	res, err := r.db.ExecContext(ctx, `DELETE FROM oauth_clients WHERE workspace_id = ? AND client_id = ?`, workspaceID, resolvedClientID)
+	if err != nil {
+		return false, fmt.Errorf("delete oauth client: %w", err)
+	}
+	n, _ := res.RowsAffected()
+	return n > 0, nil
+}
+
 func scanOAuthClient(rows *sql.Rows) (model.OAuthClient, error) {
 	var c model.OAuthClient
 	var secret sql.NullString
@@ -258,6 +284,37 @@ func (r *OAuthRepository) RevokeAccessToken(ctx context.Context, tokenHash strin
 	_, err := r.db.ExecContext(ctx, `UPDATE oauth_access_tokens SET revoked_at = ? WHERE token_hash = ? AND revoked_at IS NULL`,
 		time.Now().UTC().Format(time.RFC3339Nano), tokenHash)
 	return err
+}
+
+// RevokeOrDeleteAccessTokenByPrefix revokes or permanently deletes an access token
+// within a workspace matching a hex hash prefix (>= 8 chars).
+func (r *OAuthRepository) RevokeOrDeleteAccessTokenByPrefix(ctx context.Context, workspaceID, hashPrefix string, hardDelete bool) (bool, error) {
+	prefix := strings.ToLower(strings.TrimSpace(hashPrefix))
+	if len(prefix) < 8 {
+		return false, nil
+	}
+	for _, ch := range prefix {
+		if !((ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f')) {
+			return false, nil
+		}
+	}
+	pattern := prefix + "%"
+	var res sql.Result
+	var err error
+	if hardDelete {
+		res, err = r.db.ExecContext(ctx,
+			`DELETE FROM oauth_access_tokens WHERE workspace_id = ? AND LOWER(token_hash) LIKE ?`,
+			workspaceID, pattern)
+	} else {
+		res, err = r.db.ExecContext(ctx,
+			`UPDATE oauth_access_tokens SET revoked_at = ? WHERE workspace_id = ? AND LOWER(token_hash) LIKE ? AND revoked_at IS NULL`,
+			time.Now().UTC().Format(time.RFC3339Nano), workspaceID, pattern)
+	}
+	if err != nil {
+		return false, fmt.Errorf("update oauth access token: %w", err)
+	}
+	n, _ := res.RowsAffected()
+	return n > 0, nil
 }
 
 // --- MCP tool call records ---

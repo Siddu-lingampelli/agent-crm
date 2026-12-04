@@ -356,6 +356,63 @@ func (h *OAuthHandler) ListClients(w http.ResponseWriter, r *http.Request) {
 	jsonutil.Write(w, http.StatusOK, map[string]any{"items": out})
 }
 
+// DeleteClient removes an OAuth client registered in the caller's workspace.
+func (h *OAuthHandler) DeleteClient(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodDelete {
+		jsonutil.Error(w, http.StatusMethodNotAllowed, "method_not_allowed", "method not allowed")
+		return
+	}
+	actor := getAuth(r)
+	if err := permissions.Authorize(actor, "admin:write"); err != nil {
+		jsonutil.Error(w, http.StatusForbidden, "forbidden", "requires an administrator")
+		return
+	}
+	id := strings.TrimSpace(r.PathValue("id"))
+	if id == "" {
+		jsonutil.Error(w, http.StatusBadRequest, "invalid_request", "client id is required")
+		return
+	}
+	deleted, err := h.svc.DeleteClient(r.Context(), actor.WorkspaceID, id)
+	if err != nil {
+		jsonutil.Error(w, http.StatusInternalServerError, "internal_error", "failed to delete client")
+		return
+	}
+	if !deleted {
+		jsonutil.Error(w, http.StatusNotFound, "not_found", "OAuth client not found")
+		return
+	}
+	jsonutil.Write(w, http.StatusOK, map[string]any{"deleted": true})
+}
+
+// DeleteAccessToken revokes (or permanently deletes with ?action=delete) an access token in the caller's workspace.
+func (h *OAuthHandler) DeleteAccessToken(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodDelete {
+		jsonutil.Error(w, http.StatusMethodNotAllowed, "method_not_allowed", "method not allowed")
+		return
+	}
+	actor := getAuth(r)
+	if err := permissions.Authorize(actor, "admin:write"); err != nil {
+		jsonutil.Error(w, http.StatusForbidden, "forbidden", "requires an administrator")
+		return
+	}
+	hashPrefix := strings.TrimSpace(r.PathValue("hash"))
+	if hashPrefix == "" {
+		jsonutil.Error(w, http.StatusBadRequest, "invalid_request", "token hash is required")
+		return
+	}
+	hardDelete := strings.EqualFold(r.URL.Query().Get("action"), "delete")
+	updated, err := h.svc.RevokeOrDeleteAccessToken(r.Context(), actor.WorkspaceID, hashPrefix, hardDelete)
+	if err != nil {
+		jsonutil.Error(w, http.StatusInternalServerError, "internal_error", "failed to update access token")
+		return
+	}
+	if !updated {
+		jsonutil.Error(w, http.StatusNotFound, "not_found", "access token not found")
+		return
+	}
+	jsonutil.Write(w, http.StatusOK, map[string]any{"deleted": hardDelete, "revoked": true})
+}
+
 // ListAccessTokens returns issued access tokens for the caller's workspace.
 // The raw token value is never exposed; only the hash prefix for identification.
 func (h *OAuthHandler) ListAccessTokens(w http.ResponseWriter, r *http.Request) {
