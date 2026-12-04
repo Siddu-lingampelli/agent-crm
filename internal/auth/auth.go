@@ -159,6 +159,9 @@ func Login(ctx context.Context, database *db.DB, email, password string) (LoginR
 	return LoginWithOptions(ctx, database, email, password, DefaultSessionOptions())
 }
 
+// constant dummy hash used to equalize LoginWithOptions timing when an account does not exist.
+const dummyArgon2Hash = "$argon2id$v=19$m=65536,t=1,p=4$AAAAAAAAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+
 func LoginWithOptions(ctx context.Context, database *db.DB, email, password string, options SessionOptions) (LoginResult, error) {
 	var result LoginResult
 	if len(password) > 4096 || options.MaxAge <= 0 {
@@ -173,6 +176,7 @@ func LoginWithOptions(ctx context.Context, database *db.DB, email, password stri
 		`SELECT id, password_hash FROM users WHERE LOWER(email) = ?`, normalized).Scan(&userID, &hash)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
+			_, _ = VerifyArgon2(dummyArgon2Hash, password)
 			result.Reason = "invalid credentials"
 			return result, nil
 		}
@@ -261,6 +265,10 @@ func Register(ctx context.Context, database *db.DB, name, email, password string
 	}
 	if len(strings.TrimSpace(password)) < 8 {
 		result.Reason = "password must be at least 8 characters"
+		return result, nil
+	}
+	if len(password) > 4096 {
+		result.Reason = "password must be at most 4096 characters"
 		return result, nil
 	}
 	if !strings.Contains(normalizedEmail, "@") {
@@ -364,9 +372,11 @@ func SessionMiddleware(db *db.DB, log *slog.Logger, configured ...SessionOptions
 	}
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			// Only MCP endpoints validate Bearer tokens themselves; all REST routes
-			// must establish a verified user session cookie.
-			if (r.URL.Path == "/mcp" || r.URL.Path == "/api/v1/mcp") {
+			// Only MCP endpoints validate Bearer tokens or return RFC 9728 OAuth
+			// discovery challenges themselves; all other REST routes must establish
+			// a verified user session cookie.
+			isMCPEndpoint := r.URL.Path == "/mcp" || r.URL.Path == "/api/v1/mcp"
+			if isMCPEndpoint {
 				if authHeader := r.Header.Get("Authorization"); authHeader != "" && strings.HasPrefix(strings.ToLower(authHeader), "bearer ") {
 					next.ServeHTTP(w, r)
 					return
@@ -375,6 +385,10 @@ func SessionMiddleware(db *db.DB, log *slog.Logger, configured ...SessionOptions
 
 			cookie, err := r.Cookie(options.CookieName)
 			if err != nil {
+				if isMCPEndpoint {
+					next.ServeHTTP(w, r)
+					return
+				}
 				http.Error(w, "unauthorized", http.StatusUnauthorized)
 				return
 			}

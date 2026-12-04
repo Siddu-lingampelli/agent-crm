@@ -1,6 +1,21 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
-import { ScrollText, ArrowDownLeft, ArrowUpRight, ChevronDown, CircleAlert, Loader2, LogOut, Menu, PanelLeftClose, PanelLeftOpen, Search, Settings, X } from 'lucide-react';
+import {
+  ScrollText,
+  ArrowDownLeft,
+  ArrowUpRight,
+  ChevronDown,
+  CircleAlert,
+  Loader2,
+  LogOut,
+  Menu,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Search,
+  Settings,
+  ShieldCheck,
+  X,
+} from 'lucide-react';
 import { api, type SearchResult } from './api';
 import { recordUrl } from './dashboard-data';
 import './Workspace.css';
@@ -11,6 +26,7 @@ export function WorkspaceShell({ children, navigation, adminNavigation }: { chil
   const location = useLocation();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<SearchResult[]>([]);
   const [searching, setSearching] = useState(false);
@@ -23,6 +39,7 @@ export function WorkspaceShell({ children, navigation, adminNavigation }: { chil
   const menuButton = useRef<HTMLButtonElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
   const sidebar = useRef<HTMLElement>(null);
+  const profileMenuRef = useRef<HTMLDivElement>(null);
   const previouslyOpen = useRef(false);
   useEffect(() => {
     try { setSidebarCollapsed(window.localStorage.getItem('torq-sidebar-collapsed') === 'true'); } catch { /* Storage may be unavailable. */ }
@@ -42,13 +59,33 @@ export function WorkspaceShell({ children, navigation, adminNavigation }: { chil
 
   useEffect(() => {
     let active = true;
-    api.get<{ name?: string; email?: string }>('/auth/me').then(data => { if (active) setUser(data); }).catch(() => {});
+    api.get<{ name?: string; email?: string }>('/auth/me').then(data => { if (active) setUser(data); }).catch(() => { });
     return () => { active = false; };
   }, []);
   useEffect(() => {
     const title = document.title; document.title = `${current} — TORQ`;
     return () => { document.title = title; };
   }, [current]);
+  useEffect(() => {
+    setProfileMenuOpen(false);
+  }, [location.pathname]);
+  useEffect(() => {
+    if (!profileMenuOpen) return;
+    const onPointerDown = (event: MouseEvent) => {
+      if (profileMenuRef.current && !profileMenuRef.current.contains(event.target as Node)) {
+        setProfileMenuOpen(false);
+      }
+    };
+    const onEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setProfileMenuOpen(false);
+    };
+    window.addEventListener('mousedown', onPointerDown);
+    window.addEventListener('keydown', onEscape);
+    return () => {
+      window.removeEventListener('mousedown', onPointerDown);
+      window.removeEventListener('keydown', onEscape);
+    };
+  }, [profileMenuOpen]);
   useEffect(() => {
     if (query.trim().length < 2) return;
     let active = true;
@@ -93,7 +130,7 @@ export function WorkspaceShell({ children, navigation, adminNavigation }: { chil
     const onResize = () => { if (desktop.matches) setSidebarOpen(false); };
     desktop.addEventListener('change', onResize); return () => desktop.removeEventListener('change', onResize);
   }, []);
-  const navigateAway = () => { setSidebarOpen(false); dialog.current?.close(); };
+  const navigateAway = () => { setSidebarOpen(false); setProfileMenuOpen(false); dialog.current?.close(); };
   const toggleSidebar = () => setSidebarCollapsed(collapsed => {
     const next = !collapsed;
     try { window.localStorage.setItem('torq-sidebar-collapsed', String(next)); } catch { /* Keep the in-memory preference. */ }
@@ -116,13 +153,125 @@ export function WorkspaceShell({ children, navigation, adminNavigation }: { chil
     <a className="ws-skip" href="#workspace-content">Skip to content</a>
     {sidebarOpen && <button className="ws-backdrop" aria-label="Close navigation" onClick={() => setSidebarOpen(false)} />}
     <aside ref={sidebar} id="workspace-navigation" className={`ws-sidebar${sidebarOpen ? ' is-open' : ''}`} aria-label="Workspace navigation">
-      <div className="ws-brand-row"><Link to="/dashboard" className="ws-brand" aria-label="TORQ dashboard"><svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><path d="M3 7h20v6H3zM9 19h20v6H9z" fill="currentColor" transform="rotate(-28 16 16)" /></svg>torq</Link><span className="ws-edition">CRM</span><button ref={closeButton} className="ws-icon-button ws-close" onClick={() => setSidebarOpen(false)} aria-label="Close navigation"><X size={19} /></button></div>
-      <Link to="/settings" className="ws-workspace-label"><span className="ws-workspace-symbol">T</span><div>Your workspace<small>CRM workspace</small></div><ChevronDown size={13} /></Link>
-      <nav className="ws-nav" aria-label="Main navigation">{groups.map((group, index) => <div className="ws-nav-group" key={group.label || index}>{group.label && <span className="ws-nav-label">{group.label}</span>}{group.items.map(navLink)}</div>)}<details className="ws-tools" key={current} open={tools.some(item => item.href === location.pathname) || undefined}><summary><Settings size={14} />Administration<ChevronDown size={12} /></summary><div>{tools.map(item => navLink(item.href === '/admin' ? { ...item, name: 'Overview' } : item))}</div></details></nav>
-      <div className="ws-sidebar-bottom"><div className="ws-sidebar-controls"><NavLink to="/settings" title="Settings" className={({ isActive }) => `ws-nav-link ws-settings${isActive ? ' is-active' : ''}`} onClick={navigateAway}><Settings size={16} /><span>Settings</span></NavLink><button className="ws-collapse" onClick={toggleSidebar} aria-label={sidebarCollapsed ? 'Expand navigation' : 'Collapse navigation'} title={sidebarCollapsed ? 'Expand navigation' : 'Collapse navigation'} aria-expanded={!sidebarCollapsed}>{sidebarCollapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}</button></div><div className="ws-user"><span className="ws-avatar">{initials}</span><div><strong>{accountName}</strong><small>{user?.email || 'TORQ account'}</small></div><button className="ws-icon-button" aria-label="Sign out" title="Sign out" disabled={signingOut} onClick={signOut}><LogOut size={15} /></button></div>{error && <p className="ws-signout-error" role="alert">{error}</p>}</div>
+      <div className="ws-brand-row">
+        <Link to="/dashboard" className="ws-brand" aria-label="TORQ dashboard" onClick={navigateAway}>
+          <svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><path d="M3 7h20v6H3zM9 19h20v6H9z" fill="currentColor" transform="rotate(-28 16 16)" /></svg>
+          <span className="ws-brand-text">torq</span>
+        </Link>
+        <span className="ws-edition">CRM</span>
+        <button
+          className="ws-collapse"
+          onClick={toggleSidebar}
+          aria-label={sidebarCollapsed ? 'Expand navigation' : 'Collapse navigation'}
+          title={sidebarCollapsed ? 'Expand navigation' : 'Collapse navigation'}
+          aria-expanded={!sidebarCollapsed}
+        >
+          {sidebarCollapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
+        </button>
+        <button ref={closeButton} className="ws-icon-button ws-close" onClick={() => setSidebarOpen(false)} aria-label="Close navigation"><X size={18} /></button>
+      </div>
+      <div className="ws-workspace-label" aria-label="Current workspace">
+        <span className="ws-workspace-symbol">T</span>
+        <div className="ws-workspace-meta">
+          <strong>Your workspace</strong>
+          <small>Production · TORQ</small>
+        </div>
+      </div>
+      <nav className="ws-nav" aria-label="Main navigation">
+        {groups.map((group, index) => (
+          <div className="ws-nav-group" key={group.label || index}>
+            {group.label && <span className="ws-nav-label">{group.label}</span>}
+            {group.items.map(navLink)}
+          </div>
+        ))}
+        <details className="ws-tools" key={current} open={tools.some(item => item.href === location.pathname) || undefined}>
+          <summary title="Administration">
+            <ShieldCheck size={15} />
+            <span>Administration</span>
+            <ChevronDown size={13} />
+          </summary>
+          <div>{tools.map(item => navLink(item.href === '/admin' ? { ...item, name: 'Overview' } : item))}</div>
+        </details>
+      </nav>
+      <div className="ws-sidebar-bottom">
+        <div className="ws-user">
+          <span className="ws-avatar">{initials}</span>
+          <div className="ws-user-meta">
+            <strong>{accountName}</strong>
+            <small>{user?.email || 'TORQ account'}</small>
+          </div>
+          <button className="ws-icon-button ws-signout-btn" aria-label="Sign out" title="Sign out" disabled={signingOut} onClick={signOut}>
+            <LogOut size={15} />
+          </button>
+        </div>
+        {error && <p className="ws-signout-error" role="alert">{error}</p>}
+      </div>
     </aside>
-      <div className="ws-body">
-      <header className="ws-header"><div className="ws-header-left"><button ref={menuButton} className="ws-icon-button ws-menu" aria-label="Open navigation" aria-expanded={sidebarOpen} aria-controls="workspace-navigation" onClick={() => setSidebarOpen(true)}><Menu size={19} /></button><button className="ws-search" aria-label="Search CRM records and pages" onClick={openSearch}><Search size={14} /><span>Search anything...</span><kbd>Ctrl K</kbd></button></div><div className="ws-header-actions"><Link className="ws-icon-button" to="/audit" aria-label="Audit log" title="Audit log"><ScrollText size={17} /></Link><Link className="ws-avatar" to="/settings" aria-label="Your profile">{initials}</Link></div></header>
+    <div className="ws-body">
+      <header className="ws-header">
+        <div className="ws-header-left">
+          <button ref={menuButton} className="ws-icon-button ws-menu" aria-label="Open navigation" aria-expanded={sidebarOpen} aria-controls="workspace-navigation" onClick={() => setSidebarOpen(true)}>
+            <Menu size={19} />
+          </button>
+          <nav className="ws-breadcrumb" aria-label="Breadcrumb">
+            <Link to="/dashboard" className="ws-breadcrumb-root">TORQ</Link>
+            <span className="ws-breadcrumb-sep" aria-hidden="true">/</span>
+            <span className="ws-breadcrumb-current">{current}</span>
+          </nav>
+        </div>
+        <div className="ws-header-center">
+          <button className="ws-search" aria-label="Search CRM records and pages" onClick={openSearch}>
+            <Search size={14} />
+            <span>Search records, pages...</span>
+            <kbd>Ctrl K</kbd>
+          </button>
+        </div>
+        <div className="ws-header-actions">
+          <NavLink className={({ isActive }) => `ws-header-nav-btn${isActive ? ' is-active' : ''}`} to="/audit" aria-label="Audit log" title="Audit log">
+            <ScrollText size={15} />
+            <span className="ws-header-nav-label">Audit</span>
+          </NavLink>
+          <NavLink className={({ isActive }) => `ws-header-nav-btn ws-header-settings${isActive ? ' is-active' : ''}`} to="/settings" aria-label="Settings" title="Workspace settings">
+            <Settings size={15} />
+            <span className="ws-header-nav-label">Settings</span>
+          </NavLink>
+          <div className="ws-profile-wrap" ref={profileMenuRef}>
+            <button
+              type="button"
+              className={`ws-profile-trigger${profileMenuOpen ? ' is-open' : ''}`}
+              aria-label="Account menu"
+              aria-expanded={profileMenuOpen}
+              aria-haspopup="menu"
+              onClick={() => setProfileMenuOpen(open => !open)}
+            >
+              <span className="ws-avatar ws-avatar-sm">{initials}</span>
+              <span className="ws-profile-name">{accountName}</span>
+              <ChevronDown size={13} className="ws-profile-chevron" />
+            </button>
+            {profileMenuOpen && (
+              <div className="ws-profile-menu" role="menu" aria-label="Account options">
+                <div className="ws-profile-menu-head">
+                  <strong>{accountName}</strong>
+                  <small>{user?.email || 'TORQ account'}</small>
+                </div>
+                <Link to="/settings" role="menuitem" className="ws-profile-menu-item" onClick={navigateAway}>
+                  <Settings size={14} />
+                  <span>Workspace settings</span>
+                </Link>
+                <Link to="/audit" role="menuitem" className="ws-profile-menu-item" onClick={navigateAway}>
+                  <ScrollText size={14} />
+                  <span>Audit log</span>
+                </Link>
+                <div className="ws-profile-menu-sep" />
+                <button type="button" role="menuitem" className="ws-profile-menu-item ws-profile-menu-danger" disabled={signingOut} onClick={signOut}>
+                  <LogOut size={14} />
+                  <span>{signingOut ? 'Signing out...' : 'Sign out'}</span>
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      </header>
       <main id="workspace-content" tabIndex={-1} className="ws-content">{children}</main>
     </div>
     <dialog ref={dialog} className="ws-command" aria-labelledby="ws-command-title" onClick={event => { if (event.target === event.currentTarget) dialog.current?.close(); }}>

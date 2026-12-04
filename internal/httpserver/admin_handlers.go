@@ -565,6 +565,16 @@ func (h *AdminHandler) ForceGC(w http.ResponseWriter, r *http.Request) {
 // The service layer is the only place tenant isolation is enforced, and these
 // handlers bypass it, so the scope check must happen here, before any work.
 // Callers pass "admin:write" for endpoints that mutate process-global state.
+// RequireAdminRead wraps a handler to enforce admin:read and the adminEmails allowlist.
+func (h *AdminHandler) RequireAdminRead(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !h.requireAdminScope(w, r, "admin:read") {
+			return
+		}
+		next(w, r)
+	}
+}
+
 func (h *AdminHandler) requireAdminScope(w http.ResponseWriter, r *http.Request, scope string) bool {
 	actor := getAuth(r)
 	// The service-layer scope mechanism is the first gate, but it cannot be the

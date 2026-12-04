@@ -1,4 +1,4 @@
-export const MCP_ENDPOINT = '/api/v1/mcp';
+export const MCP_ENDPOINT = '/mcp';
 export const MCP_PROTOCOL = '2025-03-26';
 
 export type JsonObject = Record<string, unknown>;

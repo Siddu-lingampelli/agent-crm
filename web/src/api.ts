@@ -131,7 +131,7 @@ export const api = {
   },
   // MCP server: connections, tokens, and per-tool activity.
   mcp: {
-    endpoint: () => '/api/v1/mcp',
+    endpoint: () => '/mcp',
     clients: (limit = 100) => api.get<{ items: McpClient[] }>(`/mcp/clients`, { params: { limit } }),
     tokens: (limit = 100) => api.get<{ items: McpToken[] }>(`/mcp/tokens`, { params: { limit } }),
     stats: (sinceHours = 24) => api.get<{ items: McpToolStat[] }>(`/mcp/stats`, { params: { since_hours: sinceHours } }),

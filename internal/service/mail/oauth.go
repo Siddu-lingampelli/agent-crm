@@ -364,5 +364,10 @@ func (s *Service) httpClient() *http.Client {
 	if s.cfg.HTTPClient != nil {
 		return s.cfg.HTTPClient
 	}
-	return &http.Client{Timeout: 20 * time.Second}
+	blockPrivate := s.cfg.BlockPrivateHosts == nil || *s.cfg.BlockPrivateHosts
+	return security.SecureHTTPClient(security.SecureHTTPClientConfig{
+		Timeout:         20 * time.Second,
+		BlockPrivateIPs: blockPrivate,
+		MaxResponseSize: 2 * 1024 * 1024,
+	})
 }

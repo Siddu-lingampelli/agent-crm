@@ -138,6 +138,7 @@ func (s *Service) Create(ctx context.Context, actor permissions.AuthContext, in 
 	}
 
 	s.log.Info("webhook created", "id", webhook.ID, "actor", actor.ActorID)
+	webhook.Secret = ""
 	return webhook, nil
 }
 
@@ -259,6 +260,7 @@ func (s *Service) Update(ctx context.Context, actor permissions.AuthContext, id 
 	}
 
 	s.log.Info("webhook updated", "id", webhook.ID, "actor", actor.ActorID)
+	webhook.Secret = ""
 	return webhook, nil
 }
 
@@ -352,12 +354,12 @@ func (s *Service) Test(ctx context.Context, actor permissions.AuthContext, id st
 	_, _ = mac.Write(jsonPayload)
 	req.Header.Set("X-Webhook-Signature", "sha256="+hex.EncodeToString(mac.Sum(nil)))
 
+	defer client.CloseIdleConnections()
 	resp, err := client.Do(req)
 	if err != nil {
 		return fmt.Errorf("send test webhook: %w", err)
 	}
 	defer resp.Body.Close()
-	defer client.CloseIdleConnections()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return fmt.Errorf("webhook returned HTTP %d", resp.StatusCode)
 	}

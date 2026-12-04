@@ -148,10 +148,8 @@
 .work-area .au-pagination select { min-height:31px; border-color:#d3dce5; border-radius:5px; font-size:11px; }
 .work-area .au-pagination button:not(.au-button) { width:28px; height:28px; border-radius:5px; }
 .work-area .au-pagination button:not(.au-button):hover { background:#edf2f6; }
-body:has(.work-area) .ws-nav { padding-inline:9px; }
-body:has(.work-area) .ws-nav-link { min-height:35px; border-radius:5px; }
-body:has(.work-area) .ws-nav-link.is-active { position:relative; background:#4b4e53; box-shadow:inset 0 1px #ffffff0a, inset 0 -1px #00000012; }
-body:has(.work-area) .ws-nav-link.is-active::before { position:absolute; inset:6px auto 6px -1px; width:3px; border-radius:0 4px 4px 0; background:#ff704c; content:""; }
+body:has(.work-area) .ws-nav { padding-inline:10px; }
+body:has(.work-area) .ws-nav-link { min-height:34px; border-radius:7px; }
 @media (max-width:1200px) {
   .work-area .wm-toolbar { grid-template-columns:minmax(200px,1fr) auto; grid-template-rows:40px 40px; row-gap:7px; }
   .work-area .wm-toolbar .au-search { grid-column:1; grid-row:1; }

@@ -72,7 +72,11 @@ export function McpConnectionsPage() {
     setGenError(null);
   };
 
+  const reqSeqRef = useRef(0);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
   const fetchAll = useCallback(async () => {
+    const seq = ++reqSeqRef.current;
     setLoading(true);
     setError(null);
     try {
@@ -83,19 +87,22 @@ export function McpConnectionsPage() {
         api.mcp.calls(),
         api.get<{ items: Agent[] }>('/agents'),
       ]);
+      if (seq !== reqSeqRef.current) return;
       setClients(clientsRes.items ?? []);
       setTokens(tokensRes.items ?? []);
       setStats(statsRes.items ?? []);
       setCalls(callsRes.items ?? []);
       setAgents(agentsRes.items ?? []);
+      setNowMs(Date.now());
     } catch (err) {
+      if (seq !== reqSeqRef.current) return;
       if (err instanceof ApiError && err.status === 404) {
         setError('MCP observability not enabled on this server.');
       } else {
         setError(err instanceof Error ? err.message : 'Failed to load MCP connections');
       }
     } finally {
-      setLoading(false);
+      if (seq === reqSeqRef.current) setLoading(false);
     }
   }, [sinceHours]);
 
@@ -133,7 +140,7 @@ export function McpConnectionsPage() {
 
   const isTokenAlive = (token: McpToken) => {
     if (token.revoked_at) return false;
-    return new Date(token.expires_at) > new Date();
+    return new Date(token.expires_at).getTime() > nowMs;
   };
 
   const statusBadge = (status: 'ok' | 'error') => (

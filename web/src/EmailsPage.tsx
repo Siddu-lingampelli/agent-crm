@@ -377,6 +377,7 @@ function EmailReader({
                     className="gm-media-frame"
                     title={media.label}
                     src={media.embedUrl}
+                    sandbox="allow-scripts allow-same-origin allow-presentation"
                     allow="autoplay; fullscreen; picture-in-picture"
                     allowFullScreen
                     referrerPolicy="no-referrer"
@@ -453,7 +454,7 @@ export function EmailsPage() {
   );
   const templates = useAdminData(() => api.emailTemplates.list(), 'inbox-templates');
 
-  const items = messages.data?.items ?? [];
+  const items = useMemo(() => messages.data?.items ?? [], [messages.data?.items]);
   const savedTemplates = templates.data?.items ?? [];
   const selected = items.find((email) => email.id === selectedId);
   const templateItems = savedTemplates.filter((template) =>

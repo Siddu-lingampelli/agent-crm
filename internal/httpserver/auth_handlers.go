@@ -207,6 +207,13 @@ func (h *AuthHandler) Register(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if !h.throttle.allow(in.Email, peerIP(r)) {
+		w.Header().Set("Retry-After", "1")
+		jsonutil.Error(w, http.StatusTooManyRequests, "rate_limited", "too many registration attempts")
+		return
+	}
+
+	w.Header().Set("Cache-Control", "no-store")
 	result, err := auth.Register(r.Context(), h.db, in.Name, in.Email, in.Password)
 	if err != nil {
 		log.Printf("register error: %v", err)
@@ -217,8 +224,6 @@ func (h *AuthHandler) Register(w http.ResponseWriter, r *http.Request) {
 		jsonutil.Error(w, http.StatusBadRequest, "registration_failed", result.Reason)
 		return
 	}
-
-	log.Printf("register success: email=%s", in.Email)
 
 	// Set session cookie (same as login)
 	cookie := &http.Cookie{

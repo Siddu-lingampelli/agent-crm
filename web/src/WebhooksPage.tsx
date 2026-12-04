@@ -13,7 +13,6 @@ import {
   TestTube,
   Trash2,
   Webhook as WebhookIcon,
-  X,
 } from 'lucide-react';
 import { api, safeHttpUrl } from './api';
 import { CrmDialog } from './CrmUI';
@@ -92,7 +91,10 @@ export function WebhooksPage() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
+  const reqSeqRef = useRef(0);
+
   const fetchWebhooks = useCallback(async () => {
+    const seq = ++reqSeqRef.current;
     setLoading(true);
     try {
       const response = await api.webhooks.list({
@@ -101,13 +103,15 @@ export function WebhooksPage() {
         limit: pageSize,
         offset: (page - 1) * pageSize,
       });
+      if (seq !== reqSeqRef.current) return;
       setWebhooks(response.items || []);
       setTotal(response.total || 0);
     } catch (err) {
+      if (seq !== reqSeqRef.current) return;
       console.error('Failed to fetch webhooks:', err);
       toastError('Failed to load webhooks');
     } finally {
-      setLoading(false);
+      if (seq === reqSeqRef.current) setLoading(false);
     }
   }, [query, statusFilter, page, pageSize, toastError]);
 

@@ -12,6 +12,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -340,9 +341,10 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 			CookieName:   cfg.Security.CSRFCookieName,
 			TokenBytes:   cfg.Security.CSRFTokenLength,
 			CookieSecure: cfg.Security.SessionCookieSecure,
-			// Login must work before any CSRF cookie exists; it is still
-			// protected by the cross-origin middleware and login rate limit.
-			ExemptPaths: []string{"/api/v1/auth/login", "/api/v1/auth/register", "/mcp", "/api/v1/mcp", "/oauth/token", "/oauth/revoke", "/oauth/authorize", "/api/v1/mail/oauth/callback"},
+			// Login/register/OAuth token flows must work before any CSRF cookie exists;
+			// they are still protected by the cross-origin middleware and rate limits.
+			// /mcp and /api/v1/mcp only skip CSRF when using Bearer auth (handled in CSRFMiddleware).
+			ExemptPaths: []string{"/api/v1/auth/login", "/api/v1/auth/register", "/oauth/token", "/oauth/revoke", "/oauth/authorize", "/api/v1/mail/oauth/callback"},
 		}))
 	}
 
@@ -553,8 +555,8 @@ func (a *App) registerRoutes(srv *httpserver.Server) {
 	srv.HandleFunc("/api/v1/admin/backup/import", a.adminHandler.BackupImport)
 
 	// MCP connections: OAuth clients, issued access tokens, and per-tool activity.
-	srv.HandleFunc("/api/v1/mcp/clients", a.oauthHandler.ListClients)
-	srv.HandleFunc("/api/v1/mcp/tokens", a.oauthHandler.ListAccessTokens)
+	srv.HandleFunc("/api/v1/mcp/clients", a.adminHandler.RequireAdminRead(a.oauthHandler.ListClients))
+	srv.HandleFunc("/api/v1/mcp/tokens", a.adminHandler.RequireAdminRead(a.oauthHandler.ListAccessTokens))
 	srv.HandleFunc("/api/v1/mcp/stats", a.adminHandler.MCPToolStats)
 	srv.HandleFunc("/api/v1/mcp/calls", a.adminHandler.MCPToolCalls)
 	srv.HandleFunc("/api/v1/admin/agents", a.adminHandler.Agents)
@@ -777,7 +779,7 @@ func (a *App) handleMCP(w http.ResponseWriter, r *http.Request) {
 			// OAuth 2.1 JWT access token (RFC 9068)
 			actx, err := a.oauthSvc.ValidateAccessToken(r.Context(), token)
 			if err != nil {
-				w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token", error_description="`+err.Error()+`"`)
+				w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token", error_description=`+strconv.Quote(err.Error()))
 				jsonutil.Error(w, http.StatusUnauthorized, "unauthorized", err.Error())
 				return
 			}

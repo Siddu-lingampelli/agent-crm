@@ -455,6 +455,7 @@ function InboundReader({
                     className="gm-media-frame"
                     title={media.label}
                     src={media.embedUrl}
+                    sandbox="allow-scripts allow-same-origin allow-presentation"
                     allow="autoplay; fullscreen; picture-in-picture"
                     allowFullScreen
                     referrerPolicy="no-referrer"
@@ -594,7 +595,7 @@ export function MailInboxPage() {
     () => api.inbox.list({ q: search || undefined, is_read: isRead, is_archived: isArchived, limit: size, offset: (page - 1) * size }),
     `inbox:${search}:${folder}:${page}:${size}`,
   );
-  const rawItems = messages.data?.items ?? [];
+  const rawItems = useMemo(() => messages.data?.items ?? [], [messages.data?.items]);
   const items = useMemo(
     () =>
       folder === 'video'

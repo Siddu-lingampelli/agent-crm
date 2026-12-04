@@ -100,6 +100,7 @@ func (s *Server) ServeStatic(prefix, fsPath string) {
 		// First check if this is an API path that should not be served as static
 		// This MUST be checked BEFORE method validation so API methods (DELETE, POST, etc.) work
 		isAPIPath := strings.HasPrefix(r.URL.Path, "/api/") ||
+			r.URL.Path == "/mcp" || strings.HasPrefix(r.URL.Path, "/mcp/") ||
 			strings.HasPrefix(r.URL.Path, "/oauth/") || strings.HasPrefix(r.URL.Path, "/.well-known/") ||
 			strings.HasPrefix(r.URL.Path, "/t/")
 

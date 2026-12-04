@@ -22,7 +22,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { api, ApiError, Company, CompanyCreateInput } from './api';
+import { api, ApiError, Company, CompanyCreateInput, safeHttpUrl } from './api';
 import { FormField, Input, Textarea, Select, Badge, ConfirmDialog, getStatusBadge, Button, Avatar } from './components';
 import { useToastActions } from './ToastContext';
 
@@ -555,19 +555,18 @@ export function CompaniesPage() {
                           </div>
                         </td>
                         <td onClick={(e) => e.stopPropagation()}>
-                          {company.domain ? (
-                            <a
-                              href={company.website || `https://${company.domain}`}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="hs-email-link"
-                            >
-                              <span className="truncate">{company.domain}</span>
-                              <ExternalLink size={12} />
-                            </a>
-                          ) : (
-                            <span className="hs-muted">--</span>
-                          )}
+                          {(() => {
+                            const href = safeHttpUrl(company.website) || (company.domain ? safeHttpUrl(`https://${company.domain}`) : null);
+                            if (href && company.domain) {
+                              return (
+                                <a href={href} target="_blank" rel="noreferrer" className="hs-email-link">
+                                  <span className="truncate">{company.domain}</span>
+                                  <ExternalLink size={12} />
+                                </a>
+                              );
+                            }
+                            return company.domain ? <span className="truncate">{company.domain}</span> : <span className="hs-muted">--</span>;
+                          })()}
                         </td>
                         <td>{company.industry || <span className="hs-muted">--</span>}</td>
                         <td>{company.size_band || <span className="hs-muted">--</span>}</td>

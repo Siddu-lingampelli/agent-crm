@@ -23,7 +23,7 @@ import {
 import { api, type CalendarEvent, type PipelineChoice, type Task } from './api';
 import { useAdminData, type AdminPage, type AuditRecord } from './admin-data';
 import { AutomationDialog } from './AutomationUI';
-import { actorLabel, auditDate, resourceLabel, shortID } from './audit-data';
+import { actorLabel, resourceLabel, shortID } from './audit-data';
 import { addDays, dayStart, eventTime, parseDay, safeHttpURL } from './communications-data';
 import { money, shortDate } from './dashboard-data';
 import { useWorkToday } from './work-data';
@@ -182,10 +182,16 @@ export function DashboardPage() {
     for (const resource of resources) resource.refresh();
   }
 
-  function copyShareLink() {
-    if (navigator.clipboard) {
-      void navigator.clipboard.writeText(window.location.href);
+  async function copyShareLink() {
+    if (!navigator.clipboard?.writeText) {
+      setNotice('Clipboard is unavailable in this browser.');
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(window.location.href);
       setNotice('Dashboard link copied to clipboard.');
+    } catch {
+      setNotice('Could not copy dashboard link.');
     }
   }
 

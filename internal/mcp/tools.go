@@ -997,7 +997,7 @@ func (t *CRMTools) listAuditLogs(ctx context.Context, req *mcp.CallToolRequest, 
 		WorkspaceID:  actor.WorkspaceID,
 		ActorType:    args.ActorType,
 		ActorID:      args.ActorID,
-		Action:       args.Query,
+		Query:        args.Query,
 		ResourceType: args.ResourceType,
 		ResourceID:   args.ResourceID,
 		Limit:        args.Limit,
@@ -1150,6 +1150,9 @@ func (t *CRMTools) syncMail(ctx context.Context, req *mcp.CallToolRequest, args 
 }
 
 func (t *CRMTools) listOAuthProviders(ctx context.Context, req *mcp.CallToolRequest, args struct{}) (*mcp.CallToolResult, map[string]any, error) {
+	if err := permissions.Authorize(mcpAuthContext(ctx), "integrations:read"); err != nil {
+		return handleError(err), nil, err
+	}
 	out := []map[string]any{}
 	for _, p := range mail.Providers() {
 		p.Configured = p.ClientID != "" && p.ClientSecret != ""

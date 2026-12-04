@@ -335,6 +335,10 @@ func (h *OAuthHandler) ListClients(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	actor := getAuth(r)
+	if err := permissions.Authorize(actor, "admin:read"); err != nil {
+		jsonutil.Error(w, http.StatusForbidden, "forbidden", "requires an administrator")
+		return
+	}
 	limit := 100
 	if v := r.URL.Query().Get("limit"); v != "" {
 		if n, err := strconv.Atoi(v); err == nil && n > 0 && n <= 500 {
@@ -360,6 +364,10 @@ func (h *OAuthHandler) ListAccessTokens(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	actor := getAuth(r)
+	if err := permissions.Authorize(actor, "admin:read"); err != nil {
+		jsonutil.Error(w, http.StatusForbidden, "forbidden", "requires an administrator")
+		return
+	}
 	limit := 100
 	if v := r.URL.Query().Get("limit"); v != "" {
 		if n, err := strconv.Atoi(v); err == nil && n > 0 && n <= 500 {

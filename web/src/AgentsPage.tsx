@@ -140,33 +140,44 @@ export function AgentsPage() {
     }
   }, []);
 
+  const keysSeqRef = useRef(0);
+  const agentsSeqRef = useRef(0);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
   const fetchApiKeys = useCallback(async () => {
+    const seq = ++keysSeqRef.current;
     setLoading(true);
     try {
       const response = await api.get<{ items: ApiKey[]; total: number }>('/api-keys', {
         params: { q: query, limit: pageSize, offset: (page - 1) * pageSize },
       });
+      if (seq !== keysSeqRef.current) return;
       setApiKeys(response.items || []);
       setTotalKeys(response.total || 0);
+      setNowMs(Date.now());
     } catch {
+      if (seq !== keysSeqRef.current) return;
       toastError('Failed to load API keys');
     } finally {
-      setLoading(false);
+      if (seq === keysSeqRef.current) setLoading(false);
     }
   }, [query, page, pageSize, toastError]);
 
   const fetchAgents = useCallback(async () => {
+    const seq = ++agentsSeqRef.current;
     setLoading(true);
     try {
       const response = await api.get<{ items: Agent[]; total: number }>('/agents', {
         params: { q: query, limit: pageSize, offset: (page - 1) * pageSize },
       });
+      if (seq !== agentsSeqRef.current) return;
       setAgents(response.items || []);
       setTotalAgents(response.total || 0);
     } catch {
+      if (seq !== agentsSeqRef.current) return;
       toastError('Failed to load agents');
     } finally {
-      setLoading(false);
+      if (seq === agentsSeqRef.current) setLoading(false);
     }
   }, [query, page, pageSize, toastError]);
 
@@ -481,7 +492,7 @@ export function AgentsPage() {
                 </thead>
                 <tbody>
                   {apiKeys.map((k) => {
-                    const isActive = !k.revoked_at && (!k.expires_at || new Date(k.expires_at).getTime() > Date.now());
+                    const isActive = !k.revoked_at && (!k.expires_at || new Date(k.expires_at).getTime() > nowMs);
                     return (
                       <tr key={k.id} onClick={() => handleEditKey(k)}>
                         <td>
