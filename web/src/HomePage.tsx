@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
@@ -9,6 +10,8 @@ import { Link } from 'react-router-dom';
 import { animate, createTimeline, stagger, svg } from 'animejs';
 import {
   Activity,
+  ArrowLeft,
+  ArrowRight,
   ArrowUpRight,
   Bot,
   Building2,
@@ -25,14 +28,14 @@ import {
   Menu,
   MoreHorizontal,
   Plus,
-  Server,
-  ShieldCheck,
+  RotateCcw,
   Terminal,
   Users,
   Webhook,
   Workflow,
   X,
 } from 'lucide-react';
+import { AsciiServerStackCanvas, AsciiTorusBgCanvas } from './AsciiHalftone';
 import './HomePage.css';
 
 type Scheme = 'muted' | 'light' | 'dark';
@@ -52,6 +55,30 @@ function useMotionPreference() {
   );
 }
 
+function useElementSize<T extends HTMLElement>() {
+  const ref = useRef<T>(null);
+  const [size, setSize] = useState({ width: 0, height: 0 });
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const update = () => {
+      const rect = el.getBoundingClientRect();
+      setSize((prev) =>
+        Math.abs(prev.width - rect.width) < 1 && Math.abs(prev.height - rect.height) < 1
+          ? prev
+          : { width: Math.round(rect.width), height: Math.round(rect.height) }
+      );
+    };
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  return { ref, size };
+}
+
 function Brand({ inverse = false }: { inverse?: boolean }) {
   return (
     <span className={`tq-brand${inverse ? ' is-inverse' : ''}`}>
@@ -62,9 +89,7 @@ function Brand({ inverse = false }: { inverse?: boolean }) {
           transform="rotate(-28 16 16)"
         />
       </svg>
-      <span>
-        torq<span>.</span>
-      </span>
+      <span>torq</span>
     </span>
   );
 }
@@ -123,23 +148,70 @@ function SweepButton({
   );
 }
 
+/* Crisp continuous 1px-stroked 45-degree chamfer shoulder card matching Twenty.com */
 function ChamferShoulderCard({
   children,
   dark = false,
+  accent = 'purple',
   className = '',
 }: {
   children: ReactNode;
   dark?: boolean;
+  accent?: 'orange' | 'purple';
   className?: string;
 }) {
+  const { ref, size } = useElementSize<HTMLDivElement>();
+  const w = Math.max(size.width, 200);
+  const h = Math.max(size.height, 160);
+  const shoulder = w > 540 ? 156 : w > 340 ? Math.round(w * 0.28) : Math.round(w * 0.22);
+  const drop = w < 380 ? 18 : 24;
+  const r = 4;
+
+  const d = useMemo(() => {
+    const x1 = w - shoulder - drop;
+    const x2 = w - shoulder;
+    return [
+      `M ${r} 0.5`,
+      `H ${x1 - 2}`,
+      `Q ${x1} 0.5 ${x1 + 2} 2.5`,
+      `L ${x2 - 2} ${drop - 1.5}`,
+      `Q ${x2} ${drop + 0.5} ${x2 + 2} ${drop + 0.5}`,
+      `H ${w - r}`,
+      `A ${r} ${r} 0 0 1 ${w - 0.5} ${drop + r}`,
+      `V ${h - r}`,
+      `A ${r} ${r} 0 0 1 ${w - r} ${h - 0.5}`,
+      `H ${r}`,
+      `A ${r} ${r} 0 0 1 0.5 ${h - r}`,
+      `V ${r}`,
+      `A ${r} ${r} 0 0 1 ${r} 0.5 Z`,
+    ].join(' ');
+  }, [w, h, shoulder, drop]);
+
   return (
-    <div className={`tq-chamfer-card${dark ? ' is-dark' : ''} ${className}`}>
-      <div className="tq-chamfer-shoulder-tab" aria-hidden="true" />
+    <div ref={ref} className={`tq-chamfer-card is-accent-${accent}${dark ? ' is-dark' : ''} ${className}`}>
+      {size.width > 0 && (
+        <svg
+          className="tq-chamfer-svg"
+          viewBox={`0 0 ${w} ${h}`}
+          preserveAspectRatio="none"
+          fill="none"
+          aria-hidden="true"
+        >
+          <path
+            d={d}
+            fill={dark ? '#1c1c1c' : '#ffffff'}
+            stroke={dark ? 'rgba(255,255,255,0.18)' : 'rgba(28,28,28,0.18)'}
+            strokeWidth="1"
+            vectorEffect="non-scaling-stroke"
+          />
+        </svg>
+      )}
       <div className="tq-chamfer-inner">{children}</div>
     </div>
   );
 }
 
+/* Crisp continuous 1px-stroked architectural side-notch frame */
 function SideNotchFrame({
   children,
   dark = true,
@@ -149,8 +221,56 @@ function SideNotchFrame({
   dark?: boolean;
   className?: string;
 }) {
+  const { ref, size } = useElementSize<HTMLDivElement>();
+  const w = Math.max(size.width, 200);
+  const h = Math.max(size.height, 200);
+  const notchDepth = w < 640 ? 0 : 24;
+  const r = 4;
+
+  const d = useMemo(() => {
+    if (notchDepth === 0) {
+      return `M ${r} 0.5 H ${w - r} A ${r} ${r} 0 0 1 ${w - 0.5} ${r} V ${h - r} A ${r} ${r} 0 0 1 ${w - r} ${h - 0.5} H ${r} A ${r} ${r} 0 0 1 0.5 ${h - r} V ${r} A ${r} ${r} 0 0 1 ${r} 0.5 Z`;
+    }
+    const y1 = Math.round(h * 0.25);
+    const y2 = y1 + 28;
+    const y3 = Math.round(h * 0.72);
+    const y4 = y3 + 28;
+    return [
+      `M ${r} 0.5`,
+      `H ${w - r}`,
+      `A ${r} ${r} 0 0 1 ${w - 0.5} ${r}`,
+      `V ${h - r}`,
+      `A ${r} ${r} 0 0 1 ${w - r} ${h - 0.5}`,
+      `H ${r}`,
+      `A ${r} ${r} 0 0 1 0.5 ${h - r}`,
+      `V ${y4}`,
+      `L ${notchDepth} ${y3}`,
+      `V ${y2}`,
+      `L 0.5 ${y1}`,
+      `V ${r}`,
+      `A ${r} ${r} 0 0 1 ${r} 0.5 Z`,
+    ].join(' ');
+  }, [w, h, notchDepth]);
+
   return (
-    <div className={`tq-notch-frame${dark ? ' is-dark' : ''} ${className}`}>
+    <div ref={ref} className={`tq-notch-frame${dark ? ' is-dark' : ''} ${className}`}>
+      {size.width > 0 && (
+        <svg
+          className="tq-notch-svg"
+          viewBox={`0 0 ${w} ${h}`}
+          preserveAspectRatio="none"
+          fill="none"
+          aria-hidden="true"
+        >
+          <path
+            d={d}
+            fill={dark ? '#1c1c1c' : '#ffffff'}
+            stroke={dark ? 'rgba(255,255,255,0.18)' : 'rgba(28,28,28,0.18)'}
+            strokeWidth="1"
+            vectorEffect="non-scaling-stroke"
+          />
+        </svg>
+      )}
       <div className="tq-notch-inner">{children}</div>
     </div>
   );
@@ -164,14 +284,14 @@ type SampleDeal = {
   contact: string;
   stage: 'Discovery' | 'In conversation' | 'Proposal' | 'Won';
   pct: number;
-  value: string;
+  value: number;
 };
 
-const sampleDeals: SampleDeal[] = [
-  { id: '1', company: 'Form Studio', mark: 'FS', color: '#1c1c1c', contact: 'Jamie Chen', stage: 'Discovery', pct: 20, value: '$6,000' },
-  { id: '2', company: 'Northline', mark: 'NL', color: '#FF5A1F', contact: 'Sam Rivera', stage: 'In conversation', pct: 55, value: '$9,000' },
-  { id: '3', company: 'Sonder', mark: 'SN', color: '#4a38f5', contact: 'Dana Ruiz', stage: 'Proposal', pct: 80, value: '$15,000' },
-  { id: '4', company: 'Meridian', mark: 'MR', color: '#2a2a2a', contact: 'Alex Morgan', stage: 'Won', pct: 100, value: '$32,000' },
+const initialSampleDeals: SampleDeal[] = [
+  { id: '1', company: 'Form Studio', mark: 'FS', color: '#1c1c1c', contact: 'Jamie Chen', stage: 'Discovery', pct: 20, value: 6000 },
+  { id: '2', company: 'Northline', mark: 'NL', color: '#FF5A1F', contact: 'Sam Rivera', stage: 'In conversation', pct: 55, value: 9000 },
+  { id: '3', company: 'Sonder', mark: 'SN', color: '#4a38f5', contact: 'Dana Ruiz', stage: 'Proposal', pct: 80, value: 15000 },
+  { id: '4', company: 'Meridian', mark: 'MR', color: '#2a2a2a', contact: 'Alex Morgan', stage: 'Won', pct: 100, value: 32000 },
 ];
 
 const sampleMcpTools = [
@@ -192,7 +312,7 @@ function HeroProductShowcase({ reduce }: { reduce: boolean }) {
   useEffect(() => {
     const timer = window.setInterval(() => {
       setToolIdx((prev) => (prev + 1) % sampleMcpTools.length);
-    }, 3400);
+    }, 3200);
     return () => window.clearInterval(timer);
   }, []);
 
@@ -210,14 +330,16 @@ function HeroProductShowcase({ reduce }: { reduce: boolean }) {
     if (paths.length > 0) {
       animate(svg.createDrawable(paths), {
         draw: ['0 0', '0 1'],
-        duration: 550,
-        delay: stagger(160, { start: 120 }),
+        duration: 560,
+        delay: stagger(150, { start: 100 }),
         ease: 'outQuad',
       });
     }
   }, [activeNav, pulseSeed, reduce]);
 
-  const visibleRows = openOnly ? sampleDeals.filter((r) => r.stage !== 'Won') : sampleDeals;
+  const visibleRows = openOnly
+    ? initialSampleDeals.filter((r) => r.stage !== 'Won')
+    : initialSampleDeals;
 
   return (
     <div className="tq-hero-frame" data-hero-item>
@@ -392,7 +514,9 @@ function HeroProductShowcase({ reduce }: { reduce: boolean }) {
                           <span className="tq-stage-pill">{row.stage}</span>
                         </td>
                         <td className="tq-mono-muted">
-                          {activeNav === 'Pipeline' ? `${row.pct}%` : row.value}
+                          {activeNav === 'Pipeline'
+                            ? `${row.pct}%`
+                            : `$${row.value.toLocaleString('en-US')}`}
                         </td>
                         <td>
                           <span className={`tq-icp-pill${row.pct >= 80 ? ' is-true' : ''}`}>
@@ -467,6 +591,454 @@ POST /api/v1/workflows/execute`}</code>
           </pre>
         )}
       </div>
+
+      {/* Subtle Autonomous Purple Agent Cursor touring workspace UI */}
+      {!reduce && (
+        <div className="tq-demo-cursor" aria-hidden="true">
+          <span className="tq-demo-cursor-ring" />
+          <svg width="17" height="20" viewBox="0 0 17 20" fill="none">
+            <path
+              d="M1.2 1.2L6.6 17.6L9.1 10.6L15.8 8.3L1.2 1.2Z"
+              fill="#4a38f5"
+              stroke="#ffffff"
+              strokeWidth="1.5"
+              strokeLinejoin="round"
+            />
+          </svg>
+          <span className="tq-demo-cursor-pill">MCP Agent</span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+const monthlySampleRevenue = [
+  { month: 'Jan', val: 42 },
+  { month: 'Feb', val: 55 },
+  { month: 'Mar', val: 48 },
+  { month: 'Apr', val: 67 },
+  { month: 'May', val: 74 },
+  { month: 'Jun', val: 92 },
+];
+
+function DarkEngineSlab({ reduce }: { reduce: boolean }) {
+  const slabRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!slabRef.current || reduce) return;
+    const bars = slabRef.current.querySelectorAll<HTMLElement>('.tq-slab-bar-fill');
+    const obs = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          animate(bars, {
+            scaleY: [0, 1],
+            duration: 680,
+            delay: stagger(75),
+            ease: 'outExpo',
+          });
+          obs.disconnect();
+        }
+      },
+      { threshold: 0.25 }
+    );
+    obs.observe(slabRef.current);
+    return () => obs.disconnect();
+  }, [reduce]);
+
+  return (
+    <div ref={slabRef} data-reveal>
+      <SideNotchFrame dark className="tq-featured-dark-slab">
+        <div className="tq-slab-grid">
+          <div className="tq-slab-left">
+            <span className="tq-mono-tag">SIX PARTS OF ONE WORKSPACE</span>
+            <h2>Nothing here is a silo. Every view reads the same records.</h2>
+            <p>
+              The dashboard reads the deals the pipeline wrote, the tasks the workflows created, and the records the
+              REST API and MCP endpoint return.
+            </p>
+            <div className="tq-slab-chart-box" aria-label="Sample monthly won revenue chart">
+              <div className="tq-slab-chart-head">
+                <span>REPORTING · WON REVENUE (SAMPLE)</span>
+                <code>Jan – Jun</code>
+              </div>
+              <div className="tq-slab-bars">
+                {monthlySampleRevenue.map((item, idx) => (
+                  <div className="tq-slab-bar-col" key={item.month}>
+                    <div className="tq-slab-bar-track">
+                      <span
+                        className={`tq-slab-bar-fill${idx === monthlySampleRevenue.length - 1 ? ' is-orange' : ''}`}
+                        style={{ height: `${Math.round((item.val / 92) * 100)}%` }}
+                      />
+                    </div>
+                    <small>{item.month}</small>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          <div className="tq-slab-metrics">
+            <div>
+              <code className="is-orange">Go + SQLite</code>
+              <span>Single binary + WAL &amp; FTS5 search (Postgres supported)</span>
+            </div>
+            <div>
+              <code className="is-purple">92 Tools</code>
+              <span>MCP Streamable HTTP + JSON REST under /api/v1</span>
+            </div>
+            <div>
+              <code className="is-white">Argon2id</code>
+              <span>Session cookies, CSRF, AES-256-GCM &amp; SSRF guards</span>
+            </div>
+          </div>
+        </div>
+      </SideNotchFrame>
+    </div>
+  );
+}
+
+function ShoulderCardRecordsPreview({ reduce }: { reduce: boolean }) {
+  const [mode, setMode] = useState<'fts' | 'convert' | 'stages'>('fts');
+  const [paused, setPaused] = useState(false);
+  const panelRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (reduce || paused) return;
+    const order: Array<'fts' | 'convert' | 'stages'> = ['fts', 'convert', 'stages'];
+    const id = window.setInterval(() => {
+      setMode((curr) => order[(order.indexOf(curr) + 1) % order.length]!);
+    }, 4400);
+    return () => window.clearInterval(id);
+  }, [paused, reduce]);
+
+  useEffect(() => {
+    if (!panelRef.current || reduce) return;
+    const items = panelRef.current.querySelectorAll('.tq-cw-anim');
+    if (items.length > 0) {
+      animate(items, {
+        translateY: [10, 0],
+        opacity: [0, 1],
+        duration: 420,
+        delay: stagger(65),
+        ease: 'outExpo',
+      });
+    }
+    const fills = panelRef.current.querySelectorAll('.tq-cw-bar-fill');
+    if (fills.length > 0) {
+      animate(fills, {
+        scaleX: [0, 1],
+        duration: 620,
+        delay: stagger(80),
+        ease: 'outExpo',
+      });
+    }
+  }, [mode, reduce]);
+
+  return (
+    <div
+      className="tq-cw-widget"
+      onMouseEnter={() => setPaused(true)}
+      onMouseLeave={() => setPaused(false)}
+    >
+      <div className="tq-cw-tab-bar" role="tablist" aria-label="Records and pipeline preview">
+        {[
+          { id: 'fts' as const, label: 'FTS5 Search' },
+          { id: 'convert' as const, label: 'Lead Convert' },
+          { id: 'stages' as const, label: 'Stage Weights' },
+        ].map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            role="tab"
+            aria-selected={mode === t.id}
+            onClick={() => {
+              setPaused(true);
+              setMode(t.id);
+            }}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      <div ref={panelRef} className="tq-cw-stage" key={mode}>
+        {mode === 'fts' && (
+          <>
+            <div className="tq-cw-search-bar tq-cw-anim">
+              <span className="tq-cw-dot-purple" aria-hidden="true" />
+              <code>SELECT * FROM fts5_index MATCH ...</code>
+            </div>
+            <div className="tq-cw-rows">
+              <div className="tq-cw-row tq-cw-anim">
+                <Database size={13} className="is-orange" />
+                <span>Companies · Domain, industry &amp; size band</span>
+                <code>/companies</code>
+              </div>
+              <div className="tq-cw-row tq-cw-anim">
+                <Users size={13} className="is-purple" />
+                <span>Contacts · Roles &amp; shared timeline notes</span>
+                <code>/contacts</code>
+              </div>
+              <div className="tq-cw-row tq-cw-anim">
+                <CheckSquare size={13} className="is-orange" />
+                <span>Tasks &amp; Projects · Linked full-text search</span>
+                <code>/tasks</code>
+              </div>
+            </div>
+          </>
+        )}
+
+        {mode === 'convert' && (
+          <div className="tq-cw-convert-flow">
+            <div className="tq-cw-convert-source tq-cw-anim">
+              <span className="tq-wf-tag is-orange">SINGLE-STEP CONVERT</span>
+              <strong>Qualified Lead Record</strong>
+            </div>
+            <div className="tq-cw-convert-targets">
+              <div className="tq-cw-target-pill tq-cw-anim">
+                <span className="tq-cw-dot-purple" aria-hidden="true" />
+                <span>Contact</span>
+              </div>
+              <div className="tq-cw-target-pill tq-cw-anim">
+                <span className="tq-cw-dot-orange" aria-hidden="true" />
+                <span>Company</span>
+              </div>
+              <div className="tq-cw-target-pill tq-cw-anim">
+                <span className="tq-cw-dot-purple" aria-hidden="true" />
+                <span>Deal + Stage</span>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {mode === 'stages' && (
+          <div className="tq-cw-rows">
+            {[
+              { name: 'Discovery', pct: 20, tone: 'purple' },
+              { name: 'Qualified', pct: 45, tone: 'purple' },
+              { name: 'Proposal', pct: 75, tone: 'orange' },
+              { name: 'Closed Won', pct: 100, tone: 'orange' },
+            ].map((st) => (
+              <div className="tq-cw-stage-row tq-cw-anim" key={st.name}>
+                <span>{st.name}</span>
+                <div className="tq-tool-bar-track">
+                  <span
+                    className={`tq-cw-bar-fill tq-tool-bar-fill is-${st.tone}`}
+                    style={{ width: `${st.pct}%` }}
+                  />
+                </div>
+                <code>{st.pct}%</code>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function ShoulderCardWorkflowPreview({ reduce }: { reduce: boolean }) {
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const [activeStep, setActiveStep] = useState(0);
+
+  useEffect(() => {
+    if (reduce) return;
+    const id = window.setInterval(() => {
+      setActiveStep((s) => (s + 1) % 3);
+    }, 1800);
+    return () => window.clearInterval(id);
+  }, [reduce]);
+
+  useEffect(() => {
+    if (!wrapRef.current || reduce) return;
+    const paths = wrapRef.current.querySelectorAll('.tq-card-wf-path');
+    const dots = wrapRef.current.querySelectorAll('.tq-card-wf-pulse');
+    const obs = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          if (paths.length > 0) {
+            animate(svg.createDrawable(paths), {
+              draw: ['0 0', '0 1'],
+              duration: 720,
+              delay: stagger(160),
+              ease: 'outExpo',
+            });
+          }
+          dots.forEach((dot, idx) => {
+            const targetPath = paths[idx];
+            if (targetPath) {
+              animate(dot, {
+                ...svg.createMotionPath(targetPath),
+                duration: 2000,
+                delay: idx * 380,
+                loop: true,
+                ease: 'linear',
+              });
+            }
+          });
+          obs.disconnect();
+        }
+      },
+      { threshold: 0.25 }
+    );
+    obs.observe(wrapRef.current);
+    return () => obs.disconnect();
+  }, [reduce]);
+
+  const nodes = [
+    { tag: 'TRIGGER', tone: 'is-orange', title: 'Deal → Won / Webhook' },
+    { tag: 'CONDITION', tone: 'is-purple', title: 'Step guard & delay' },
+    { tag: 'MCP + HMAC', tone: 'is-purple', title: 'Tool + Signed payload' },
+  ];
+
+  return (
+    <div ref={wrapRef} className="tq-cw-widget is-dark">
+      <div className="tq-cw-dark-head">
+        <span>WORKFLOW RUN ENGINE</span>
+        <code>OAuth + Audit logged</code>
+      </div>
+
+      <div className="tq-cw-wf-chain">
+        {nodes.map((node, idx) => (
+          <div className="tq-cw-wf-unit" key={node.tag}>
+            <button
+              type="button"
+              className={`tq-card-wf-node${activeStep === idx ? ' is-live' : ''}`}
+              onClick={() => setActiveStep(idx)}
+            >
+              <span className={`tq-wf-tag ${node.tone}`}>{node.tag}</span>
+              <strong>{node.title}</strong>
+            </button>
+            {idx < nodes.length - 1 && (
+              <svg className="tq-card-wf-svg" viewBox="0 0 64 20" aria-hidden="true">
+                <path
+                  className="tq-card-wf-path"
+                  d="M 2 10 H 58 M 53 5 L 59 10 L 53 15"
+                  fill="none"
+                  stroke={idx === 0 ? '#695be8' : '#FF5A1F'}
+                  strokeWidth="1.5"
+                />
+                <circle
+                  className="tq-card-wf-pulse"
+                  r="3"
+                  fill={idx === 0 ? '#FF5A1F' : '#a399ff'}
+                />
+              </svg>
+            )}
+          </div>
+        ))}
+      </div>
+
+      <div className="tq-cw-links-row">
+        <Link to="/mcp-connections" className="tq-cw-mini-link">
+          <Terminal size={12} />
+          <span>/mcp-connections</span>
+        </Link>
+        <Link to="/webhooks" className="tq-cw-mini-link">
+          <Webhook size={12} />
+          <span>/webhooks (HMAC)</span>
+        </Link>
+      </div>
+    </div>
+  );
+}
+
+function ShoulderCardOpsPreview({ reduce }: { reduce: boolean }) {
+  const [view, setView] = useState<'reporting' | 'ops'>('reporting');
+  const stageRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!stageRef.current || reduce) return;
+    const curve = stageRef.current.querySelector('.tq-ops-sparkline-path');
+    if (curve) {
+      animate(svg.createDrawable(curve), {
+        draw: ['0 0', '0 1'],
+        duration: 850,
+        ease: 'outExpo',
+      });
+    }
+    const items = stageRef.current.querySelectorAll('.tq-ops-anim');
+    if (items.length > 0) {
+      animate(items, {
+        translateY: [8, 0],
+        opacity: [0, 1],
+        duration: 420,
+        delay: stagger(70),
+        ease: 'outExpo',
+      });
+    }
+  }, [view, reduce]);
+
+  return (
+    <div className="tq-cw-widget">
+      <div className="tq-cw-tab-bar" role="tablist" aria-label="Reporting and operations views">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={view === 'reporting'}
+          onClick={() => setView('reporting')}
+        >
+          Server Reporting
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={view === 'ops'}
+          onClick={() => setView('ops')}
+        >
+          Audit &amp; Health
+        </button>
+      </div>
+
+      <div ref={stageRef} className="tq-cw-stage" key={view}>
+        {view === 'reporting' ? (
+          <>
+            <div className="tq-ops-spark-wrap tq-ops-anim">
+              <div className="tq-ops-spark-head">
+                <span>MONTHLY WON REVENUE CURVE</span>
+                <code>No spreadsheets</code>
+              </div>
+              <svg className="tq-ops-sparkline" viewBox="0 0 280 56" aria-hidden="true">
+                <path
+                  className="tq-ops-sparkline-path"
+                  d="M 6 46 C 48 42, 62 34, 96 36 C 130 38, 154 20, 188 22 C 222 24, 242 10, 274 6"
+                  fill="none"
+                  stroke="#4a38f5"
+                  strokeWidth="2.2"
+                  strokeLinecap="round"
+                />
+                <circle cx="274" cy="6" r="4" fill="#FF5A1F" />
+              </svg>
+            </div>
+            <div className="tq-cw-rows">
+              <div className="tq-cw-row tq-ops-anim">
+                <Activity size={13} className="is-purple" />
+                <span>Pipeline split by stage &amp; win probability</span>
+                <code>/dashboard</code>
+              </div>
+              <div className="tq-cw-row tq-ops-anim">
+                <Layers size={13} className="is-orange" />
+                <span>Win rate tracked directly on SQLite / Postgres</span>
+                <code>/deals</code>
+              </div>
+            </div>
+          </>
+        ) : (
+          <div className="tq-cw-rows">
+            {[
+              { label: 'Request Audit Log · Every mutation recorded', route: '/audit', tone: 'orange' },
+              { label: 'Health, Queue & Memory · Live probe', route: '/system', tone: 'purple' },
+              { label: 'Schema Inspection & Backup · Export / restore', route: '/admin', tone: 'purple' },
+            ].map((row) => (
+              <div className="tq-cw-row tq-ops-anim" key={row.route}>
+                <span className={`tq-cw-dot-${row.tone}`} aria-hidden="true" />
+                <span>{row.label}</span>
+                <code>{row.route}</code>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
     </div>
   );
 }
@@ -507,6 +1079,7 @@ const architectureSteps = [
 function ArchitectureShowcase({ reduce }: { reduce: boolean }) {
   const [step, setStep] = useState(0);
   const colsRef = useRef<HTMLDivElement>(null);
+  const signalRef = useRef<SVGSVGElement>(null);
   const current = architectureSteps[step];
 
   useEffect(() => {
@@ -519,6 +1092,26 @@ function ArchitectureShowcase({ reduce }: { reduce: boolean }) {
       delay: stagger(75),
       ease: 'outExpo',
     });
+
+    if (signalRef.current) {
+      const busPath = signalRef.current.querySelector('.tq-arch-bus-path');
+      const pulseDot = signalRef.current.querySelector('.tq-arch-bus-dot');
+      if (busPath) {
+        animate(svg.createDrawable(busPath), {
+          draw: ['0 0', '0 1'],
+          duration: 600,
+          ease: 'outExpo',
+        });
+      }
+      if (busPath && pulseDot) {
+        animate(pulseDot, {
+          ...svg.createMotionPath(busPath),
+          duration: 2800,
+          loop: true,
+          ease: 'linear',
+        });
+      }
+    }
   }, [step, reduce]);
 
   return (
@@ -547,6 +1140,18 @@ function ArchitectureShowcase({ reduce }: { reduce: boolean }) {
             </div>
           ))}
         </div>
+
+        <svg ref={signalRef} className="tq-arch-bus-svg" viewBox="0 0 600 22" aria-hidden="true">
+          <path
+            className="tq-arch-bus-path"
+            d="M 24 11 H 576"
+            fill="none"
+            stroke="rgba(255,255,255,0.22)"
+            strokeWidth="1.5"
+            strokeDasharray="4 4"
+          />
+          <circle className="tq-arch-bus-dot" r="4" fill="#FF5A1F" />
+        </svg>
       </SideNotchFrame>
 
       <div className="tq-arch-steps" role="tablist" aria-label="Workspace architecture chapters">
@@ -569,26 +1174,13 @@ function ArchitectureShowcase({ reduce }: { reduce: boolean }) {
   );
 }
 
-const pipelineLanes = [
-  {
-    stage: 'Discovery',
-    count: 1,
-    dot: '#4a38f5',
-    cards: [{ company: 'Form Studio', mark: 'FS', amount: '$6,000', owner: 'Jamie Chen', code: '20%' }],
-  },
-  {
-    stage: 'In conversation',
-    count: 1,
-    dot: '#FF5A1F',
-    cards: [{ company: 'Northline', mark: 'NL', amount: '$9,000', owner: 'Sam Rivera', code: '55%' }],
-  },
-  {
-    stage: 'Proposal',
-    count: 1,
-    dot: '#1c1c1c',
-    cards: [{ company: 'Sonder', mark: 'SN', amount: '$15,000', owner: 'Dana Ruiz', code: '80%' }],
-  },
-];
+const stageOrder: SampleDeal['stage'][] = ['Discovery', 'In conversation', 'Proposal', 'Won'];
+const stageMeta: Record<SampleDeal['stage'], { dot: string; pct: number }> = {
+  Discovery: { dot: '#4a38f5', pct: 20 },
+  'In conversation': { dot: '#FF5A1F', pct: 55 },
+  Proposal: { dot: '#695be8', pct: 80 },
+  Won: { dot: '#1c1c1c', pct: 100 },
+};
 
 const sampleTasks = [
   { id: 't1', label: 'Send the Studio North proposal', tag: 'Today · High' },
@@ -597,7 +1189,27 @@ const sampleTasks = [
 ];
 
 function GtmExperienceSection({ reduce }: { reduce: boolean }) {
+  const [deals, setDeals] = useState<SampleDeal[]>(initialSampleDeals);
   const [checkedTasks, setCheckedTasks] = useState<string[]>(['t2']);
+  const [activeAuditIdx, setActiveAuditIdx] = useState(0);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setActiveAuditIdx((prev) => (prev + 1) % 3);
+    }, 2600);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const advanceDeal = (id: string) => {
+    setDeals((prev) =>
+      prev.map((d) => {
+        if (d.id !== id) return d;
+        const nextIdx = (stageOrder.indexOf(d.stage) + 1) % stageOrder.length;
+        const nextStage = stageOrder[nextIdx] ?? 'Discovery';
+        return { ...d, stage: nextStage, pct: stageMeta[nextStage].pct };
+      })
+    );
+  };
 
   const toggleTask = (id: string, buttonEl: HTMLButtonElement) => {
     const willCheck = !checkedTasks.includes(id);
@@ -605,63 +1217,88 @@ function GtmExperienceSection({ reduce }: { reduce: boolean }) {
     if (willCheck && !reduce) {
       const particles = buttonEl.querySelectorAll('.tq-confetti-dot');
       animate(particles, {
-        translateX: (_el, i) => [0, Math.cos(((i ?? 0) / particles.length) * Math.PI * 2) * 26],
-        translateY: (_el, i) => [0, Math.sin(((i ?? 0) / particles.length) * Math.PI * 2) * 20],
-        scale: [0.5, 1.15, 0],
+        translateX: (_el, i) => [0, Math.cos(((i ?? 0) / particles.length) * Math.PI * 2) * 28],
+        translateY: (_el, i) => [0, Math.sin(((i ?? 0) / particles.length) * Math.PI * 2) * 22],
+        scale: [0.5, 1.2, 0],
         opacity: [1, 1, 0],
-        duration: 580,
+        duration: 600,
         ease: 'outExpo',
       });
     }
   };
 
+  const weightedTotal = deals
+    .filter((d) => d.stage !== 'Won')
+    .reduce((sum, d) => sum + Math.round(d.value * (d.pct / 100)), 0);
+
   return (
     <div className="tq-gtm-stack">
-      {/* Card 1: Pipeline */}
+      {/* Card 1: Interactive Pipeline Kanban */}
       <article className="tq-gtm-card" data-reveal>
         <div className="tq-gtm-visual tq-grad-purple">
           <div className="tq-gtm-mockup">
             <div className="tq-mockup-head">
               <span>
                 <LayoutDashboard size={13} />
-                Default pipeline · Weighted by stage probability (Sample)
+                Default pipeline · Weighted open: <strong>${weightedTotal.toLocaleString('en-US')}</strong>
               </span>
-              <Link to="/deals" className="tq-mockup-link">
-                Open the pipeline <ArrowUpRight size={13} />
-              </Link>
+              <div className="tq-mockup-head-actions">
+                <button
+                  type="button"
+                  className="tq-reset-btn"
+                  onClick={() => setDeals(initialSampleDeals)}
+                  title="Reset sample board"
+                >
+                  <RotateCcw size={12} />
+                  <span>Reset</span>
+                </button>
+                <Link to="/deals" className="tq-mockup-link">
+                  Open the pipeline <ArrowUpRight size={13} />
+                </Link>
+              </div>
             </div>
-            <div className="tq-kanban-grid">
-              {pipelineLanes.map((lane) => (
-                <div className="tq-kanban-lane" key={lane.stage}>
-                  <div className="tq-lane-head">
-                    <span className="tq-lane-dot" style={{ backgroundColor: lane.dot }} />
-                    <span>{lane.stage}</span>
-                    <small>{lane.count}</small>
-                  </div>
-                  {lane.cards.map((card) => (
-                    <div className="tq-kanban-card" key={card.company}>
-                      <div className="tq-kc-top">
-                        <span className="tq-kc-mark">{card.mark}</span>
-                        <span>{card.company}</span>
-                        <MoreHorizontal size={12} />
-                      </div>
-                      <strong>{card.amount}</strong>
-                      <div className="tq-kc-foot">
-                        <span>{card.owner}</span>
-                        <code>{card.code}</code>
-                      </div>
+            <div className="tq-kanban-grid tq-kanban-four">
+              {stageOrder.map((stageName) => {
+                const cards = deals.filter((d) => d.stage === stageName);
+                const meta = stageMeta[stageName];
+                return (
+                  <div className="tq-kanban-lane" key={stageName}>
+                    <div className="tq-lane-head">
+                      <span className="tq-lane-dot" style={{ backgroundColor: meta.dot }} />
+                      <span>{stageName}</span>
+                      <small>{cards.length}</small>
                     </div>
-                  ))}
-                </div>
-              ))}
+                    {cards.map((card) => (
+                      <div className="tq-kanban-card" key={card.id}>
+                        <div className="tq-kc-top">
+                          <span className="tq-kc-mark">{card.mark}</span>
+                          <span>{card.company}</span>
+                          <MoreHorizontal size={12} />
+                        </div>
+                        <strong>${card.value.toLocaleString('en-US')}</strong>
+                        <div className="tq-kc-foot">
+                          <span>{card.contact}</span>
+                          <button
+                            type="button"
+                            className="tq-move-stage-btn"
+                            onClick={() => advanceDeal(card.id)}
+                          >
+                            Move <ArrowRight size={10} />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                );
+              })}
             </div>
           </div>
         </div>
         <div className="tq-gtm-copy">
           <h3>See every opportunity, by stage and by value</h3>
           <p>
-            Multiple pipelines with custom stages. Each stage carries a position, category, and probability—viewable as
-            a drag-and-drop board or table over the same records.
+            Click <strong>Move</strong> on any sample deal above to watch weighted pipeline value recalculate live.
+            Multiple pipelines with custom stages—viewable as a board or table over the same records.
           </p>
         </div>
       </article>
@@ -687,8 +1324,11 @@ function GtmExperienceSection({ reduce }: { reduce: boolean }) {
                 { action: 'contacts — Contact updated', actor: 'Session actor', status: 'Recorded' },
                 { action: 'deals — deals.create', actor: 'API key actor', status: 'MCP Tool' },
                 { action: 'webhooks — Delivery succeeded', actor: 'deal.updated (HMAC)', status: '200 OK' },
-              ].map((ev) => (
-                <div className="tq-enrich-row" key={ev.action}>
+              ].map((ev, idx) => (
+                <div
+                  className={`tq-enrich-row${activeAuditIdx === idx ? ' is-highlighted' : ''}`}
+                  key={ev.action}
+                >
                   <div>
                     <strong>{ev.action}</strong>
                     <small>{ev.actor}</small>
@@ -743,6 +1383,8 @@ function GtmExperienceSection({ reduce }: { reduce: boolean }) {
                       <span className="tq-confetti-dot is-purple" />
                       <span className="tq-confetti-dot is-dark" />
                       <span className="tq-confetti-dot is-orange" />
+                      <span className="tq-confetti-dot is-purple" />
+                      <span className="tq-confetti-dot is-orange" />
                     </span>
                   </button>
                 );
@@ -758,6 +1400,102 @@ function GtmExperienceSection({ reduce }: { reduce: boolean }) {
           </p>
         </div>
       </article>
+    </div>
+  );
+}
+
+const launchSteps = [
+  {
+    eyebrow: '01 · Deploy the image',
+    statement:
+      'Dockerfile and Compose files ship with the repository. Run the Go server and compiled web client alongside SQLite or Postgres on hardware you own.',
+    title: 'TORQ Core Container',
+    detail: 'Single Go binary + React client',
+  },
+  {
+    eyebrow: '02 · Create the owner account',
+    statement:
+      'Set the owner email and Argon2id-protected password before the first run, then invite your team and issue scoped per-agent API keys.',
+    title: 'Owner & RBAC Setup',
+    detail: 'Session cookies + scoped MCP keys',
+  },
+  {
+    eyebrow: '03 · Open your workspace',
+    statement:
+      'Configure your pipeline stages with custom probabilities, connect IMAP/SMTP and CalDAV, and automate follow-ups with workflows and HMAC webhooks.',
+    title: 'Live CRM Workspace',
+    detail: 'Contacts, deals, tasks & audit log',
+  },
+];
+
+function SelfHostCrosshairShowcase({ reduce }: { reduce: boolean }) {
+  const [step, setStep] = useState(0);
+  const statementRef = useRef<HTMLParagraphElement>(null);
+  const current = launchSteps[step] ?? launchSteps[0]!;
+
+  useEffect(() => {
+    if (reduce || !statementRef.current) return;
+    animate(statementRef.current, {
+      translateY: [10, 0],
+      opacity: [0, 1],
+      duration: 420,
+      ease: 'outExpo',
+    });
+  }, [step, reduce]);
+
+  return (
+    <div className="tq-crosshair-grid" data-reveal>
+      <div className="tq-crosshair-left">
+        <AsciiServerStackCanvas reduce={reduce} activeTier={step} />
+        <div className="tq-crosshair-counter">
+          {step + 1}
+          <span>/</span>
+          {launchSteps.length}
+        </div>
+      </div>
+
+      <div className="tq-crosshair-divider" aria-hidden="true">
+        <span className="tq-crosshair-plus is-top">+</span>
+        <span className="tq-crosshair-line" />
+        <span className="tq-crosshair-plus is-bottom">+</span>
+      </div>
+
+      <div className="tq-crosshair-right">
+        <div className="tq-eyebrow-row">
+          <span className="tq-accent-square is-purple" aria-hidden="true" />
+          <span>{current.eyebrow}</span>
+        </div>
+
+        <p ref={statementRef} className="tq-crosshair-statement">
+          {current.statement}
+        </p>
+
+        <div className="tq-crosshair-bottom">
+          <div className="tq-pager-btns">
+            <button
+              type="button"
+              aria-label="Previous step"
+              onClick={() =>
+                setStep((prev) => (prev - 1 + launchSteps.length) % launchSteps.length)
+              }
+            >
+              <ArrowLeft size={15} />
+            </button>
+            <button
+              type="button"
+              aria-label="Next step"
+              onClick={() => setStep((prev) => (prev + 1) % launchSteps.length)}
+            >
+              <ArrowRight size={15} />
+            </button>
+          </div>
+
+          <div className="tq-crosshair-meta">
+            <strong>{current.title}</strong>
+            <small>{current.detail}</small>
+          </div>
+        </div>
+      </div>
     </div>
   );
 }
@@ -788,11 +1526,33 @@ const faqs = [
 export function HomePage() {
   const [headerScheme, setHeaderScheme] = useState<Scheme>('muted');
   const [elevated, setElevated] = useState(false);
+  const [scrollProgress, setScrollProgress] = useState(0);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [openFaq, setOpenFaq] = useState<number | null>(0);
   const reduce = useMotionPreference();
   const menuRef = useRef<HTMLButtonElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
+  const heroSectionRef = useRef<HTMLElement>(null);
+  const pointerRafRef = useRef<number>(0);
+
+  const handleHeroPointerMove = (e: React.PointerEvent<HTMLElement>) => {
+    if (reduce || e.pointerType !== 'mouse' || !heroSectionRef.current) return;
+    const target = heroSectionRef.current;
+    const rect = target.getBoundingClientRect();
+    const x = Math.round(e.clientX - rect.left);
+    const y = Math.round(e.clientY - rect.top);
+    if (pointerRafRef.current) window.cancelAnimationFrame(pointerRafRef.current);
+    pointerRafRef.current = window.requestAnimationFrame(() => {
+      target.style.setProperty('--hero-mx', `${x}px`);
+      target.style.setProperty('--hero-my', `${y}px`);
+      target.setAttribute('data-pointer-active', 'true');
+    });
+  };
+
+  const handleHeroPointerLeave = () => {
+    if (pointerRafRef.current) window.cancelAnimationFrame(pointerRafRef.current);
+    heroSectionRef.current?.setAttribute('data-pointer-active', 'false');
+  };
 
   useEffect(() => {
     const previousTitle = document.title;
@@ -802,7 +1562,6 @@ export function HomePage() {
     };
   }, []);
 
-  // Hero entrance choreography + scroll reveals using Anime.js v5
   useEffect(() => {
     if (!rootRef.current) return;
     if (reduce) {
@@ -854,7 +1613,7 @@ export function HomePage() {
           visible.forEach((el) => observer.unobserve(el));
         }
       },
-      { threshold: 0.12, rootMargin: '0px 0px -40px 0px' }
+      { threshold: 0.1, rootMargin: '0px 0px -40px 0px' }
     );
     revealEls.forEach((el) => observer.observe(el));
 
@@ -864,10 +1623,12 @@ export function HomePage() {
     };
   }, [reduce]);
 
-  // Adaptive header scheme tracking scroll
   useEffect(() => {
     const onScroll = () => {
       setElevated(window.scrollY > 12);
+      const maxScroll = document.documentElement.scrollHeight - window.innerHeight;
+      setScrollProgress(maxScroll > 0 ? Math.min(1, Math.max(0, window.scrollY / maxScroll)) : 0);
+
       const sections = document.querySelectorAll<HTMLElement>('.torq-home [data-menu-surface]');
       const headerHeight = 72;
       let active: Scheme = 'muted';
@@ -903,6 +1664,11 @@ export function HomePage() {
       <a href="#tq-main" className="tq-skip-link">
         Skip to content
       </a>
+
+      {/* Scroll Progress Indicator */}
+      <div className="tq-scroll-progress" aria-hidden="true">
+        <span style={{ transform: `scaleX(${reduce ? 0 : scrollProgress})` }} />
+      </div>
 
       {/* Adaptive Sticky Header */}
       <header
@@ -979,7 +1745,16 @@ export function HomePage() {
 
       <main id="tq-main" tabIndex={-1}>
         {/* Section 1: Hero */}
-        <section className="tq-section" data-menu-surface="" data-rhythm="hero" data-scheme="muted">
+        <section
+          ref={heroSectionRef}
+          className="tq-section tq-hero-stage"
+          data-menu-surface=""
+          data-rhythm="hero"
+          data-scheme="muted"
+          onPointerMove={handleHeroPointerMove}
+          onPointerLeave={handleHeroPointerLeave}
+        >
+          <div className="tq-hero-cursor-field" aria-hidden="true" />
           <div className="tq-container">
             <div className="tq-hero-header">
               <div className="tq-hero-kicker" data-hero-item>
@@ -987,7 +1762,8 @@ export function HomePage() {
                 <span>SELF-HOSTED CRM · DOCKER COMPOSE · REST &amp; MCP</span>
               </div>
               <h1 data-hero-item>
-                Your pipeline, <span>on your own servers.</span>
+                Your pipeline, on your own servers.
+                {!reduce && <span className="tq-hero-caret" aria-hidden="true" />}
               </h1>
               <p data-hero-item>
                 TORQ runs on infrastructure you control. Contacts, companies, deals, tasks, calendar and email in one
@@ -1028,38 +1804,11 @@ export function HomePage() {
               </div>
             </div>
 
-            <div data-reveal>
-              <SideNotchFrame dark className="tq-featured-dark-slab">
-                <div className="tq-slab-grid">
-                  <div className="tq-slab-left">
-                    <span className="tq-mono-tag">SIX PARTS OF ONE WORKSPACE</span>
-                    <h2>Nothing here is a silo. Every view reads the same records.</h2>
-                    <p>
-                      The dashboard reads the deals the pipeline wrote, the tasks the workflows created, and the
-                      records the REST API and MCP endpoint return.
-                    </p>
-                  </div>
-                  <div className="tq-slab-metrics">
-                    <div>
-                      <code className="is-orange">Go + SQLite</code>
-                      <span>Single binary + WAL &amp; FTS5 search (Postgres supported)</span>
-                    </div>
-                    <div>
-                      <code className="is-purple">92 Tools</code>
-                      <span>MCP Streamable HTTP + JSON REST under /api/v1</span>
-                    </div>
-                    <div>
-                      <code className="is-white">Argon2id</code>
-                      <span>Session cookies, CSRF, AES-256-GCM &amp; SSRF guards</span>
-                    </div>
-                  </div>
-                </div>
-              </SideNotchFrame>
-            </div>
+            <DarkEngineSlab reduce={reduce} />
           </div>
         </section>
 
-        {/* Section 3: Architecture Comparison (Self-hosted vs Silos) */}
+        {/* Section 3: Architecture Comparison */}
         <section className="tq-section" data-menu-surface="" data-rhythm="section" data-scheme="light">
           <div className="tq-container tq-problem-wrap" data-reveal>
             <div className="tq-eyebrow-row">
@@ -1089,7 +1838,7 @@ export function HomePage() {
           </div>
         </section>
 
-        {/* Section 4: Core Capabilities (3 Chamfered Shoulder Cards) */}
+        {/* Section 4: Core Capabilities (3 Crisp 1px-Stroked Chamfer Cards) */}
         <section
           id="tq-capabilities"
           className="tq-section"
@@ -1110,101 +1859,82 @@ export function HomePage() {
 
             <div className="tq-shoulder-stack">
               <div data-reveal>
-                <ChamferShoulderCard>
-                  <div className="tq-shoulder-top">
-                    <span className="tq-card-pill is-orange">01 · RECORDS &amp; 02 · PIPELINE</span>
-                    <h3>Companies, contacts, leads, and weighted stages</h3>
-                    <p>
-                      Store company domains, industry, and size bands; link contacts with roles and notes; convert
-                      leads into a contact, company, and deal in one step; and track multiple configurable pipelines.
-                    </p>
-                  </div>
-                  <div className="tq-shoulder-preview">
-                    <div className="tq-mini-record-row">
-                      <Database size={14} className="is-orange" />
-                      <span>Full-text search (FTS5) across records, tasks, and projects</span>
-                      <code>/contacts</code>
+                <ChamferShoulderCard accent="orange">
+                  <div className="tq-chamfer-split">
+                    <div className="tq-chamfer-col-copy">
+                      <div className="tq-shoulder-top">
+                        <span className="tq-card-pill is-orange">01 · RECORDS &amp; 02 · PIPELINE</span>
+                        <h3>Companies, contacts, leads, and weighted stages</h3>
+                        <p>
+                          Store company domains, industry, and size bands; link contacts with roles and notes; convert
+                          leads into a contact, company, and deal in one step; and track multiple configurable
+                          pipelines.
+                        </p>
+                      </div>
+                      <footer className="tq-card-footer">
+                        <span>RECORDS</span>
+                        <span>/</span>
+                        <span>PIPELINE</span>
+                        <Link to="/deals" className="tq-card-arrow" aria-label="Open pipeline">
+                          <ArrowUpRight size={14} />
+                        </Link>
+                      </footer>
                     </div>
-                    <div className="tq-mini-record-row">
-                      <Layers size={14} className="is-purple" />
-                      <span>Each stage carries position, category, and win probability</span>
-                      <code>/deals</code>
-                    </div>
+                    <ShoulderCardRecordsPreview reduce={reduce} />
                   </div>
-                  <footer className="tq-card-footer">
-                    <span>RECORDS</span>
-                    <span>/</span>
-                    <span>PIPELINE</span>
-                    <Link to="/deals" className="tq-card-arrow" aria-label="Open pipeline">
-                      <ArrowUpRight size={14} />
-                    </Link>
-                  </footer>
                 </ChamferShoulderCard>
               </div>
 
               <div data-reveal>
-                <ChamferShoulderCard>
-                  <div className="tq-shoulder-top">
-                    <span className="tq-card-pill is-purple">05 · AUTOMATION &amp; 06 · PLATFORM</span>
-                    <h3>Workflows, JSON REST API, MCP, and webhooks</h3>
-                    <p>
-                      Chain manual, scheduled, event, or webhook triggers with action, condition, delay, webhook, and
-                      MCP steps. Every run is logged, and failed steps show exactly where they stopped.
-                    </p>
-                  </div>
-                  <div className="tq-shoulder-preview">
-                    <div className="tq-mini-record-row">
-                      <Terminal size={14} className="is-purple" />
-                      <span>REST API under /api/v1 &amp; MCP endpoint with OAuth + scoped keys</span>
-                      <code>/mcp-connections</code>
+                <ChamferShoulderCard accent="purple">
+                  <div className="tq-chamfer-split">
+                    <div className="tq-chamfer-col-copy">
+                      <div className="tq-shoulder-top">
+                        <span className="tq-card-pill is-purple">05 · AUTOMATION &amp; 06 · PLATFORM</span>
+                        <h3>Workflows, JSON REST API, MCP, and webhooks</h3>
+                        <p>
+                          Chain manual, scheduled, event, or webhook triggers with action, condition, delay, webhook,
+                          and MCP steps. Every run is logged, and failed steps show exactly where they stopped.
+                        </p>
+                      </div>
+                      <footer className="tq-card-footer">
+                        <span>AUTOMATION</span>
+                        <span>/</span>
+                        <span>PLATFORM</span>
+                        <Link to="/workflows" className="tq-card-arrow" aria-label="Open workflows">
+                          <ArrowUpRight size={14} />
+                        </Link>
+                      </footer>
                     </div>
-                    <div className="tq-mini-record-row">
-                      <Webhook size={14} className="is-orange" />
-                      <span>HMAC-signed workspace webhooks with retry &amp; delivery history</span>
-                      <code>/webhooks</code>
-                    </div>
+                    <ShoulderCardWorkflowPreview reduce={reduce} />
                   </div>
-                  <footer className="tq-card-footer">
-                    <span>AUTOMATION</span>
-                    <span>/</span>
-                    <span>PLATFORM</span>
-                    <Link to="/workflows" className="tq-card-arrow" aria-label="Open workflows">
-                      <ArrowUpRight size={14} />
-                    </Link>
-                  </footer>
                 </ChamferShoulderCard>
               </div>
 
               <div data-reveal>
-                <ChamferShoulderCard>
-                  <div className="tq-shoulder-top">
-                    <span className="tq-card-pill is-orange">04 · REPORTING &amp; 07 · OPERATIONS</span>
-                    <h3>Live server reporting and full operational visibility</h3>
-                    <p>
-                      Track won revenue by month, pipeline split by stage, and win rate without spreadsheets—plus
-                      request audit logs, health/queue/memory metrics, schema inspection, and backup download/restore.
-                    </p>
-                  </div>
-                  <div className="tq-shoulder-preview">
-                    <div className="tq-mini-record-row">
-                      <ShieldCheck size={14} className="is-orange" />
-                      <span>Audit log of requests with actor, action, and resource</span>
-                      <code>/audit</code>
+                <ChamferShoulderCard accent="orange">
+                  <div className="tq-chamfer-split">
+                    <div className="tq-chamfer-col-copy">
+                      <div className="tq-shoulder-top">
+                        <span className="tq-card-pill is-orange">04 · REPORTING &amp; 07 · OPERATIONS</span>
+                        <h3>Live server reporting and full operational visibility</h3>
+                        <p>
+                          Track won revenue by month, pipeline split by stage, and win rate without spreadsheets—plus
+                          request audit logs, health/queue/memory metrics, schema inspection, and backup
+                          download/restore.
+                        </p>
+                      </div>
+                      <footer className="tq-card-footer">
+                        <span>REPORTING</span>
+                        <span>/</span>
+                        <span>OPERATIONS</span>
+                        <Link to="/audit" className="tq-card-arrow" aria-label="Open audit log">
+                          <ArrowUpRight size={14} />
+                        </Link>
+                      </footer>
                     </div>
-                    <div className="tq-mini-record-row">
-                      <Server size={14} className="is-purple" />
-                      <span>Prometheus metrics, health checks, and portable backup files</span>
-                      <code>/system</code>
-                    </div>
+                    <ShoulderCardOpsPreview reduce={reduce} />
                   </div>
-                  <footer className="tq-card-footer">
-                    <span>REPORTING</span>
-                    <span>/</span>
-                    <span>OPERATIONS</span>
-                    <Link to="/audit" className="tq-card-arrow" aria-label="Open audit log">
-                      <ArrowUpRight size={14} />
-                    </Link>
-                  </footer>
                 </ChamferShoulderCard>
               </div>
             </div>
@@ -1308,59 +2038,33 @@ export function HomePage() {
           </div>
         </section>
 
-        {/* Section 8: 3-Step Self-Host Launch Flow */}
-        <section className="tq-section" data-menu-surface="" data-rhythm="spacious" data-scheme="muted">
-          <div className="tq-container" data-reveal>
-            <div className="tq-eyebrow-row">
-              <span className="tq-accent-square is-orange" aria-hidden="true" />
-              <span>Getting started</span>
-            </div>
-            <h2 className="tq-display-md">Move your pipeline onto your own infrastructure.</h2>
-            <p className="tq-steps-lede">Three steps, all of them yours to run.</p>
-
-            <div className="tq-deploy-steps-grid">
-              {[
-                {
-                  num: '1',
-                  title: 'Deploy the image',
-                  detail: 'Dockerfile and compose file ship with the project',
-                },
-                {
-                  num: '2',
-                  title: 'Create the owner account',
-                  detail: 'Set the owner email and password before the first run',
-                },
-                {
-                  num: '3',
-                  title: 'Open your workspace',
-                  detail: 'Sign in and start with your first pipeline',
-                },
-              ].map((step) => (
-                <div className="tq-deploy-step-card" key={step.num}>
-                  <span className="tq-deploy-step-num">{step.num}</span>
-                  <h3>{step.title}</h3>
-                  <p>{step.detail}</p>
-                </div>
-              ))}
-            </div>
+        {/* Section 8: ASCII Halftone Hourglass + Crosshair Split Self-Host Showcase */}
+        <section className="tq-section tq-crosshair-section" data-menu-surface="" data-rhythm="spacious" data-scheme="light">
+          <div className="tq-container">
+            <SelfHostCrosshairShowcase reduce={reduce} />
           </div>
         </section>
 
-        {/* Section 9: Final Dark Band — CTA + FAQ */}
+        {/* Section 9: Final Dark Band — Halftone Torus Backdrop + CTA + FAQ */}
         <section
           id="tq-faq"
-          className="tq-section"
+          className="tq-section tq-dark-band"
           data-menu-surface=""
           data-rhythm="spacious"
           data-scheme="dark"
         >
-          <div className="tq-container">
+          <AsciiTorusBgCanvas reduce={reduce} />
+          <div className="tq-container tq-dark-band-inner">
             <div className="tq-dark-cta" data-reveal>
               <div className="tq-eyebrow-row">
-                <span className="tq-accent-square is-orange" aria-hidden="true" />
-                <span>Questions</span>
+                <span className="tq-accent-square is-purple" aria-hidden="true" />
+                <span>Any Questions?</span>
               </div>
-              <h2 className="tq-display-lg">The things people ask first.</h2>
+              <h2 className="tq-display-lg">
+                <span className="tq-serif">Stop fighting lock-in.</span>
+                <br />
+                Start building, with TORQ
+              </h2>
               <div className="tq-hero-ctas">
                 <SweepButton to="/dashboard" variant="filled" tone="orange">
                   Open workspace
@@ -1383,8 +2087,13 @@ export function HomePage() {
                         aria-controls={`tq-faq-ans-${idx}`}
                         onClick={() => setOpenFaq(open ? null : idx)}
                       >
-                        <span>{item.q}</span>
-                        <Plus size={18} aria-hidden="true" />
+                        <span className="tq-faq-q-left">
+                          <span className="tq-faq-bullet" aria-hidden="true" />
+                          <span>{item.q}</span>
+                        </span>
+                        <span className="tq-faq-plus-box" aria-hidden="true">
+                          <Plus size={15} />
+                        </span>
                       </button>
                     </h3>
                     <div
