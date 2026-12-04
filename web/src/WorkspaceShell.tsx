@@ -6,6 +6,7 @@ import {
   ArrowUpRight,
   ChevronDown,
   CircleAlert,
+  Eye,
   Loader2,
   LogOut,
   Menu,
@@ -26,6 +27,15 @@ export function WorkspaceShell({ children, navigation, adminNavigation }: { chil
   const location = useLocation();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [eyeProtection, setEyeProtection] = useState<boolean>(() => {
+    try { return window.localStorage.getItem('torq-eye-protection') === 'true'; } catch { return false; }
+  });
+  const [eyeIntensity, setEyeIntensity] = useState<number>(() => {
+    try {
+      const saved = Number(window.localStorage.getItem('torq-eye-intensity'));
+      return Number.isFinite(saved) && saved >= 10 && saved <= 70 ? saved : 30;
+    } catch { return 30; }
+  });
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<SearchResult[]>([]);
@@ -136,6 +146,16 @@ export function WorkspaceShell({ children, navigation, adminNavigation }: { chil
     try { window.localStorage.setItem('torq-sidebar-collapsed', String(next)); } catch { /* Keep the in-memory preference. */ }
     return next;
   });
+  const toggleEyeProtection = () => setEyeProtection(enabled => {
+    const next = !enabled;
+    try { window.localStorage.setItem('torq-eye-protection', String(next)); } catch { /* Keep the in-memory preference. */ }
+    return next;
+  });
+  const updateEyeIntensity = (value: number) => {
+    const clamped = Math.min(70, Math.max(10, value));
+    setEyeIntensity(clamped);
+    try { window.localStorage.setItem('torq-eye-intensity', String(clamped)); } catch { /* Keep the in-memory preference. */ }
+  };
   const openSearch = () => {
     if (dialog.current?.open) return;
     setQuery(''); setResults([]); setSearching(false); setSearchError('');
@@ -149,7 +169,8 @@ export function WorkspaceShell({ children, navigation, adminNavigation }: { chil
   };
   const navLink = (item: NavigationItem) => <NavLink key={item.href} to={item.href} title={item.name} onClick={navigateAway} className={({ isActive }) => `ws-nav-link${isActive ? ' is-active' : ''}`}>{item.icon}<span>{item.name}</span></NavLink>;
 
-  return <div className={`workspace${sidebarCollapsed ? ' is-collapsed' : ''}`}>
+  return <div className={`workspace${sidebarCollapsed ? ' is-collapsed' : ''}${eyeProtection ? ' is-eye-protection' : ''}`}>
+    {eyeProtection && <div className="ws-eye-overlay" style={{ opacity: eyeIntensity / 100 }} aria-hidden="true" />}
     <a className="ws-skip" href="#workspace-content">Skip to content</a>
     {sidebarOpen && <button className="ws-backdrop" aria-label="Close navigation" onClick={() => setSidebarOpen(false)} />}
     <aside ref={sidebar} id="workspace-navigation" className={`ws-sidebar${sidebarOpen ? ' is-open' : ''}`} aria-label="Workspace navigation">
@@ -227,6 +248,35 @@ export function WorkspaceShell({ children, navigation, adminNavigation }: { chil
           </button>
         </div>
         <div className="ws-header-actions">
+          <div className={`ws-eye-control${eyeProtection ? ' is-active' : ''}`}>
+            <button
+              type="button"
+              className={`ws-header-nav-btn ws-header-eye${eyeProtection ? ' is-active' : ''}`}
+              aria-pressed={eyeProtection}
+              aria-label="Toggle eye protection"
+              title={eyeProtection ? `Eye protection on (${eyeIntensity}% warm orange)` : 'Enable eye protection'}
+              onClick={toggleEyeProtection}
+            >
+              <Eye size={15} />
+              <span className="ws-header-nav-label">Eye care</span>
+            </button>
+            {eyeProtection && (
+              <div className="ws-eye-slider-wrap">
+                <input
+                  type="range"
+                  className="ws-eye-slider"
+                  min={10}
+                  max={70}
+                  step={5}
+                  value={eyeIntensity}
+                  aria-label="Eye protection intensity"
+                  title={`Warm tint: ${eyeIntensity}%`}
+                  onChange={event => updateEyeIntensity(Number(event.target.value))}
+                />
+                <span className="ws-eye-value">{eyeIntensity}%</span>
+              </div>
+            )}
+          </div>
           <NavLink className={({ isActive }) => `ws-header-nav-btn${isActive ? ' is-active' : ''}`} to="/audit" aria-label="Audit log" title="Audit log">
             <ScrollText size={15} />
             <span className="ws-header-nav-label">Audit</span>
