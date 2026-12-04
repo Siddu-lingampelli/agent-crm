@@ -1,4 +1,4 @@
-﻿import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, ArrowUpRight, Bot, Braces, Check, ChevronRight, CircleAlert, Clock3, Code2, Copy, FileJson2, History, Layers, Loader2, Play, Plug, RefreshCw, Search, ShieldCheck, SlidersHorizontal, Terminal, Trash2, Unplug, X } from 'lucide-react';
 import { ConsoleTool, ConsoleRequest, RpcRequest, MCP_ENDPOINT, MCP_PROTOCOL, McpRequestError, exampleArguments, isObject, isReadTool, parseArguments, parseRawRequest, resultOutput, sendMcp } from './mcp-console';
@@ -80,6 +80,7 @@ export function AgentConsolePage() {
   const [signInRequired, setSignInRequired] = useState(false);
   const requestId = useRef(1);
   const logId = useRef(1);
+  const connectRunId = useRef(0);
   const protocolRef = useRef(MCP_PROTOCOL);
   const mounted = useRef(true);
   const requests = useRef(new Set<AbortController>());
@@ -108,6 +109,10 @@ export function AgentConsolePage() {
       if (mounted.current) setHistory(previous => previous.map(entry => entry.id === id ? { ...entry, response, status: 'success', latencyMs: Math.round(performance.now() - started) } : entry));
       return response;
     } catch (caught) {
+      if (controller.signal.aborted) {
+        setHistory(previous => previous.filter(entry => entry.id !== id));
+        throw new DOMException('Request aborted', 'AbortError');
+      }
       const message = caught instanceof Error ? caught.message : 'The request failed.';
       if (mounted.current) {
         setHistory(previous => previous.map(entry => entry.id === id ? { ...entry, response: caught instanceof McpRequestError ? caught.response : null, status: 'error', error: message, latencyMs: Math.round(performance.now() - started) } : entry));
@@ -138,9 +143,13 @@ export function AgentConsolePage() {
     }
     return unique.length;
   };
-  const connect = async () => {
-    if (busy) return;
-    setOperation('connect'); setError(''); setArgumentError('');
+  const connect = useCallback(async () => {
+    const runId = ++connectRunId.current;
+    setOperation(current => {
+      if (current !== null) return current;
+      return 'connect';
+    });
+    setError(''); setArgumentError('');
     protocolRef.current = MCP_PROTOCOL;
     try {
       const response = await request({ jsonrpc: '2.0', id: requestId.current++, method: 'initialize', params: { protocolVersion: MCP_PROTOCOL, capabilities: {}, clientInfo: { name: 'torq-console', version: '1.0.0' } } });
@@ -148,14 +157,21 @@ export function AgentConsolePage() {
       protocolRef.current = response.result.protocolVersion;
       await request({ jsonrpc: '2.0', method: 'notifications/initialized' });
       const count = await catalog();
-      if (mounted.current) {
+      if (mounted.current && connectRunId.current === runId) {
         const info = isObject(response.result.serverInfo) ? response.result.serverInfo : {};
         setServer({ name: typeof info.name === 'string' ? info.name : 'MCP server', version: typeof info.version === 'string' ? info.version : '' });
         setProtocol(protocolRef.current); setConnected(true); setSignInRequired(false); setSelectedRequest(null); setNotice(`Connected. ${count} tools available.`);
       }
-    } catch (caught) { if (mounted.current) { setConnected(false); setError(caught instanceof Error ? caught.message : 'Could not connect.'); } }
-    finally { if (mounted.current) setOperation(null); }
-  };
+    } catch (caught) {
+      if (caught instanceof DOMException && caught.name === 'AbortError') return;
+      if (mounted.current && connectRunId.current === runId) { setConnected(false); setError(caught instanceof Error ? caught.message : 'Could not connect.'); }
+    }
+    finally { if (mounted.current && connectRunId.current === runId) setOperation(null); }
+  }, [request]);
+
+  useEffect(() => {
+    void connect();
+  }, [connect]);
   const refreshCatalog = async () => {
     if (busy || !connected) return;
     setOperation('catalog'); setError('');

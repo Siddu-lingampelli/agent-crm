@@ -26,9 +26,9 @@
 .automation-area:not(.hs-crm-page) .au-section-nav,
 .automation-area:not(.hs-crm-page) .au-tabs,
 .admin-area .ad-local-tabs {
-  gap: 6px;
-  border-bottom: 1px solid var(--saas-line);
-  margin-bottom: 18px;
+  gap: 4px;
+  border-bottom: 1px solid #e7e5e4;
+  margin-bottom: 20px;
 }
 
 .admin-area .ad-navigation > a,
@@ -39,15 +39,15 @@
   align-items: center;
   gap: 7px;
   height: 38px;
-  padding: 0 14px;
-  border-radius: 8px 8px 0 0;
+  padding: 0 12px;
+  border-radius: 0;
   border-bottom: 2px solid transparent;
   background: transparent;
-  color: var(--saas-muted) !important;
+  color: #71717a !important;
   font-size: 13px;
   font-weight: 500;
   text-decoration: none;
-  transition: color 0.14s ease, background-color 0.14s ease;
+  transition: color 0.14s ease, border-color 0.14s ease;
 }
 
 .admin-area .ad-navigation > a > span,
@@ -59,18 +59,18 @@
 .automation-area:not(.hs-crm-page) .au-section-nav a:hover,
 .automation-area:not(.hs-crm-page) .au-tabs button:hover,
 .admin-area .ad-local-tabs button:hover {
-  background: var(--saas-beige);
-  color: var(--saas-black) !important;
+  background: transparent;
+  color: #1c1c1c !important;
 }
 
 .admin-area .ad-navigation > a.is-active,
 .automation-area:not(.hs-crm-page) .au-section-nav a[aria-current='page'],
 .automation-area:not(.hs-crm-page) .au-tabs button.is-active,
 .admin-area .ad-local-tabs button.is-active {
-  background: var(--saas-beige);
+  background: transparent;
   border-bottom-color: var(--saas-orange) !important;
-  color: var(--saas-black) !important;
-  font-weight: 700;
+  color: #1c1c1c !important;
+  font-weight: 650;
 }
 
 .admin-area .ad-navigation > a.is-active svg,
