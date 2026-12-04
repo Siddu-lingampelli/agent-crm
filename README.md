@@ -1,5 +1,13 @@
 # TORQ CRM (`agent-crm`)
 
+![Go](https://img.shields.io/badge/Go-1.27%2B-00ADD8?logo=go&logoColor=white)
+![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)
+![TypeScript](https://img.shields.io/badge/TypeScript-7.0-3178C6?logo=typescript&logoColor=white)
+![SQLite](https://img.shields.io/badge/SQLite-WAL%20%2B%20FTS5-003B57?logo=sqlite&logoColor=white)
+![Docker](https://img.shields.io/badge/Docker-Ready-2496ED?logo=docker&logoColor=white)
+![MCP](https://img.shields.io/badge/MCP-Streamable%20HTTP-6E56CF)
+![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)
+
 A self-hosted, single-binary, modular-monolith CRM built with **Go**, **React + TypeScript**, and **SQLite (FTS5)** — designed for both human teams and AI agents via an embedded **Model Context Protocol (MCP)** server with **OAuth 2.1 + PKCE**.
 
 > **Core principle:** Single binary, single database, zero external runtime dependencies.
@@ -23,6 +31,7 @@ A self-hosted, single-binary, modular-monolith CRM built with **Go**, **React + 
 - [Testing & Verification](#testing--verification)
 - [Project Structure](#project-structure)
 - [Documentation](#documentation)
+- [License](#license)
 
 ---
 
@@ -198,6 +207,25 @@ Supported authentication methods:
 2. **Bearer Token / API Key**
 3. **Browser Session Cookie**
 
+### Copy-Paste MCP Client Config
+
+For MCP clients that connect via Streamable HTTP with an API key (generated from **Administration → MCP connections** or **Agents & API**):
+
+```json
+{
+  "mcpServers": {
+    "torq-crm": {
+      "url": "http://127.0.0.1:8080/mcp",
+      "headers": {
+        "Authorization": "Bearer YOUR_CRM_API_KEY"
+      }
+    }
+  }
+}
+```
+
+> For OAuth 2.1 clients, point your client to `http://127.0.0.1:8080/mcp` (or `https://your-domain/mcp`) and it will automatically discover the OAuth endpoints via `/.well-known/oauth-protected-resource` and `/.well-known/oauth-authorization-server`.
+
 Exposed MCP tool groups include:
 - `companies.*`, `contacts.*`, `leads.*` (`list`, `get`, `create`, `update`, `archive`, `convert`)
 - `deals.*`, `pipelines.*` (`list`, `create`, `stages`)
@@ -272,3 +300,9 @@ make migrate     # Apply migrations to a scratch DB and run PRAGMA integrity_che
 - [API Docs](docs/api-docs.md)
 - [Security Review](docs/security-review-2026-11-10.md)
 - [Changelog](CHANGELOG.md)
+
+---
+
+## License
+
+This project is licensed under the [Apache License 2.0](LICENSE).
