@@ -56,3 +56,121 @@
 .audit-area .al-empty { align-items:center; min-height:170px; text-align:center; }
 .audit-area .al-empty > span { border-color:#f0d9cf; border-radius:10px; background:#fff8f4; color:#b94b27; }
 @media(max-width:700px) { .audit-area .au-header { align-items:flex-start; flex-wrap:wrap; gap:10px; }.audit-area .al-toolbar .au-search { max-width:none; }.audit-area .al-context { padding:9px 0; } }
+
+
+/* ---------- TORQ 4-Color SaaS Polish (Audit Log) ---------- */
+.audit-area .au-header h1 {
+  font-size: 22px;
+  font-weight: 700;
+  color: #1c1c1c;
+}
+
+.audit-area .au-header p {
+  font-size: 13px;
+  color: #6b6560;
+}
+
+.audit-area .al-context {
+  padding: 12px 16px;
+  border: 1px solid #e5e1d8;
+  border-radius: 10px;
+  background: #ffffff;
+  color: #6b6560;
+  font-size: 12.5px;
+  margin-bottom: 14px;
+}
+
+.audit-area .al-context strong {
+  color: #1c1c1c;
+  font-family: inherit;
+  font-size: 13.5px;
+}
+
+.audit-area .al-view-switch {
+  background: #f7f5f2;
+  border: 1px solid #e5e1d8;
+  border-radius: 999px;
+  padding: 2px;
+}
+
+.audit-area .al-view-switch button {
+  border-radius: 999px;
+  color: #6b6560;
+}
+
+.audit-area .al-view-switch button.is-active {
+  background: #ffffff;
+  color: #1c1c1c;
+  box-shadow: 0 1px 2px rgb(28 28 28 / 0.1);
+}
+
+.audit-area .al-filters {
+  background: #ffffff;
+  border: 1px solid #e5e1d8;
+  border-radius: 12px;
+}
+
+.audit-area .al-applied-filters button {
+  border-radius: 999px;
+  background: #f1efff;
+  border-color: #d6d1fe;
+  color: #3728c9;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.audit-area .al-timeline {
+  padding: 16px 20px;
+}
+
+.audit-area .al-event-card {
+  border: 1px solid #e5e1d8;
+  border-radius: 10px;
+  background: #ffffff;
+  overflow: hidden;
+}
+
+.audit-area .al-event-main {
+  background: #ffffff;
+  color: #1c1c1c;
+}
+
+.audit-area .al-event-main:hover {
+  background: #faf8f5;
+}
+
+.audit-area .al-method {
+  border-radius: 999px;
+  padding: 2px 8px;
+  font-size: 10.5px;
+  font-weight: 700;
+  background: #f7f5f2;
+  border-color: #e5e1d8;
+  color: #1c1c1c;
+}
+
+.audit-area .al-method-post {
+  background: #f1efff;
+  border-color: #d6d1fe;
+  color: #3728c9;
+}
+
+.audit-area .al-method-patch,
+.audit-area .al-method-put {
+  background: #fff3ee;
+  border-color: #ffd5c2;
+  color: #b93819;
+}
+
+.audit-area .al-method-delete {
+  background: #1c1c1c;
+  border-color: #1c1c1c;
+  color: #ffffff;
+}
+
+.audit-area .al-open-record {
+  background: #ff5a1f;
+  border-color: #ff5a1f;
+  color: #000000;
+  border-radius: 999px;
+}

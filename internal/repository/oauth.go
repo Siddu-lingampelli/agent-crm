@@ -169,7 +169,7 @@ func (r *OAuthRepository) ListAccessTokens(ctx context.Context, workspaceID stri
 		limit = 100
 	}
 	rows, err := r.db.QueryContext(ctx, `
-		SELECT token_hash, client_id, workspace_id, user_id, scopes, expires_at, revoked_at, created_at
+		SELECT token_hash, token_type, client_id, workspace_id, user_id, scopes, expires_at, revoked_at, created_at
 		FROM oauth_access_tokens WHERE workspace_id = ? ORDER BY created_at DESC LIMIT ?`,
 		workspaceID, limit)
 	if err != nil {
@@ -181,7 +181,7 @@ func (r *OAuthRepository) ListAccessTokens(ctx context.Context, workspaceID stri
 		var t model.OAuthAccessToken
 		var scopes, expiresAt, createdAt string
 		var revoked sql.NullString
-		if err := rows.Scan(&t.TokenHash, &t.ClientID, &t.WorkspaceID, &t.UserID, &scopes, &expiresAt, &revoked, &createdAt); err != nil {
+		if err := rows.Scan(&t.TokenHash, &t.TokenType, &t.ClientID, &t.WorkspaceID, &t.UserID, &scopes, &expiresAt, &revoked, &createdAt); err != nil {
 			return nil, err
 		}
 		t.Scopes = parseList(scopes)
@@ -201,10 +201,14 @@ func (r *OAuthRepository) ListAccessTokens(ctx context.Context, workspaceID stri
 // --- Access tokens ---
 
 func (r *OAuthRepository) CreateAccessToken(ctx context.Context, t *model.OAuthAccessToken) error {
+	tokenType := t.TokenType
+	if tokenType == "" {
+		tokenType = "access"
+	}
 	_, err := r.db.ExecContext(ctx, `
-		INSERT INTO oauth_access_tokens (token_hash, client_id, workspace_id, user_id, scopes, expires_at, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		t.TokenHash, t.ClientID, t.WorkspaceID, t.UserID, jsonList(t.Scopes),
+		INSERT INTO oauth_access_tokens (token_hash, token_type, client_id, workspace_id, user_id, scopes, expires_at, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		t.TokenHash, tokenType, t.ClientID, t.WorkspaceID, t.UserID, jsonList(t.Scopes),
 		t.ExpiresAt.UTC().Format(time.RFC3339Nano), t.CreatedAt.UTC().Format(time.RFC3339Nano))
 	if err != nil {
 		return fmt.Errorf("insert access token: %w", err)
@@ -218,9 +222,9 @@ func (r *OAuthRepository) GetAccessToken(ctx context.Context, tokenHash string) 
 	var scopes, expiresAt, createdAt string
 	var revoked sql.NullString
 	err := r.db.QueryRowContext(ctx, `
-		SELECT token_hash, client_id, workspace_id, user_id, scopes, expires_at, revoked_at, created_at
+		SELECT token_hash, token_type, client_id, workspace_id, user_id, scopes, expires_at, revoked_at, created_at
 		FROM oauth_access_tokens WHERE token_hash = ?`, tokenHash).
-		Scan(&t.TokenHash, &t.ClientID, &t.WorkspaceID, &t.UserID, &scopes, &expiresAt, &revoked, &createdAt)
+		Scan(&t.TokenHash, &t.TokenType, &t.ClientID, &t.WorkspaceID, &t.UserID, &scopes, &expiresAt, &revoked, &createdAt)
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}

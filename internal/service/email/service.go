@@ -4,7 +4,9 @@ package email
 import (
 	"context"
 	"crm.local/internal/jobs"
+	"crypto/rand"
 	"crypto/tls"
+	"encoding/hex"
 	"fmt"
 	"log/slog"
 	"mime"
@@ -781,12 +783,15 @@ func buildMessage(from string, to, cc []string, subject, body, bodyHTML string) 
 	msg.WriteString("\r\nMIME-Version: 1.0\r\n")
 
 	if bodyHTML != "" {
-		msg.WriteString("Content-Type: multipart/alternative; boundary=\"boundary123\"\r\n\r\n")
-		msg.WriteString("--boundary123\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\n")
+		var boundaryBuf [16]byte
+		_, _ = rand.Read(boundaryBuf[:])
+		boundary := "torq-" + hex.EncodeToString(boundaryBuf[:])
+		msg.WriteString(fmt.Sprintf("Content-Type: multipart/alternative; boundary=%q\r\n\r\n", boundary))
+		msg.WriteString("--" + boundary + "\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\n")
 		msg.WriteString(body)
-		msg.WriteString("\r\n\r\n--boundary123\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n")
+		msg.WriteString("\r\n\r\n--" + boundary + "\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n")
 		msg.WriteString(bodyHTML)
-		msg.WriteString("\r\n\r\n--boundary123--\r\n")
+		msg.WriteString("\r\n\r\n--" + boundary + "--\r\n")
 	} else {
 		msg.WriteString("Content-Type: text/plain; charset=UTF-8\r\n\r\n")
 		msg.WriteString(body)

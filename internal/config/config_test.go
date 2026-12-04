@@ -53,11 +53,25 @@ func TestProductionAcceptsExplicitOAuthSecret(t *testing.T) {
 	t.Setenv("CRM_SECURITY_CSRF_ENABLED", "true")
 	t.Setenv("CRM_SECURITY_HTTP_CLIENT_SKIP_VERIFY", "false")
 	t.Setenv("CRM_OAUTH_SECRET", "0123456789abcdef0123456789abcdef")
+	t.Setenv("CRM_SECURITY_ADMIN_EMAILS", "owner@example.com")
 	// The CORS default is the Vite dev origin set and it pairs with credentialed
 	// requests, so production must name the real frontend origin.
 	t.Setenv("CRM_SECURITY_CORS_ORIGINS", "https://crm.example.com")
 	if _, err := Load(); err != nil {
 		t.Fatalf("production refused a complete config: %v", err)
+	}
+}
+
+func TestProductionRejectsMissingAdminEmails(t *testing.T) {
+	t.Setenv("CRM_ENV", "production")
+	t.Setenv("CRM_SECURITY_SESSION_COOKIE_SECURE", "1")
+	t.Setenv("CRM_SECURITY_CSRF_ENABLED", "true")
+	t.Setenv("CRM_SECURITY_HTTP_CLIENT_SKIP_VERIFY", "false")
+	t.Setenv("CRM_OAUTH_SECRET", "0123456789abcdef0123456789abcdef")
+	t.Setenv("CRM_SECURITY_CORS_ORIGINS", "https://crm.example.com")
+	t.Setenv("CRM_SECURITY_ADMIN_EMAILS", "")
+	if _, err := Load(); err == nil {
+		t.Fatal("production started without CRM_SECURITY_ADMIN_EMAILS")
 	}
 }
 

@@ -100,14 +100,21 @@ func (r *Registry) Middleware(next http.Handler) http.Handler {
 		}
 		route := req.Pattern
 		if route == "" {
-			route = req.URL.Path
+			route = "unmatched"
 		}
-		key := fmt.Sprintf("%s|%s|%d", req.Method, route, status)
+		method := normalizeHTTPMethod(req.Method)
+		key := fmt.Sprintf("%s|%s|%d", method, route, status)
 		r.mu.Lock()
 		count, ok := r.requestCount[key]
 		if !ok {
-			count = &atomic.Uint64{}
-			r.requestCount[key] = count
+			if len(r.requestCount) >= 512 {
+				key = fmt.Sprintf("%s|overflow|%d", method, status)
+				count, ok = r.requestCount[key]
+			}
+			if !ok {
+				count = &atomic.Uint64{}
+				r.requestCount[key] = count
+			}
 		}
 		sum, ok := r.requestSum[key]
 		if !ok {
@@ -196,4 +203,13 @@ func writeGauge(b *strings.Builder, name, help string, v float64) {
 
 func writeCounter(b *strings.Builder, name, help string, v uint64) {
 	fmt.Fprintf(b, "# HELP %s %s\n# TYPE %s counter\n%s %d\n", name, help, name, name, v)
+}
+
+func normalizeHTTPMethod(m string) string {
+	switch m {
+	case http.MethodGet, http.MethodHead, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete, http.MethodOptions:
+		return m
+	default:
+		return "OTHER"
+	}
 }

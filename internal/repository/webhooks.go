@@ -128,7 +128,7 @@ func (r *WebhookRepository) Archive(ctx context.Context, id string, now string) 
 
 // RecordTrigger records a webhook trigger attempt.
 func (r *WebhookRepository) RecordTrigger(ctx context.Context, id string, success bool, errorMsg string) error {
-	now := fmt.Sprintf("'%s'", time.Now().UTC().Format(time.RFC3339))
+	now := time.Now().UTC().Format(time.RFC3339)
 	if success {
 		_, err := r.db.ExecContext(ctx, `
             UPDATE webhooks SET

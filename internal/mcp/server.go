@@ -51,10 +51,10 @@ type CRMTools struct {
 	pipelineRepo   *repository.PipelineRepository
 	log            *slog.Logger
 
-	// pollMu guards polling so concurrent mail.sync calls cannot pile up
-	// unbounded poll goroutines.
+	// pollMu guards polling so concurrent mail.sync calls in one workspace cannot
+	// pile up unbounded poll goroutines or block other workspaces.
 	pollMu  sync.Mutex
-	polling bool
+	polling map[string]bool
 }
 
 // NewCRMTools creates the CRM tools bundle.
@@ -102,23 +102,26 @@ type Server struct {
 	tools   *CRMTools
 }
 
-// startPoll claims the single in-flight mail-poll slot, reporting false when a
-// poll is already running.
-func (t *CRMTools) startPoll() bool {
+// startPoll claims the single in-flight mail-poll slot for a workspace,
+// reporting false when a poll for that workspace is already running.
+func (t *CRMTools) startPoll(workspaceID string) bool {
 	t.pollMu.Lock()
 	defer t.pollMu.Unlock()
-	if t.polling {
+	if t.polling == nil {
+		t.polling = make(map[string]bool)
+	}
+	if t.polling[workspaceID] {
 		return false
 	}
-	t.polling = true
+	t.polling[workspaceID] = true
 	return true
 }
 
-// finishPoll releases the poll slot.
-func (t *CRMTools) finishPoll() {
+// finishPoll releases the poll slot for a workspace.
+func (t *CRMTools) finishPoll(workspaceID string) {
 	t.pollMu.Lock()
 	defer t.pollMu.Unlock()
-	t.polling = false
+	delete(t.polling, workspaceID)
 }
 
 // Instrumentation bundles the optional observability hooks for MCP tool calls.

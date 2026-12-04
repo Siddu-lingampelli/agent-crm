@@ -101,13 +101,25 @@ export function resultOutput(response: RpcResponse | null): string {
   return JSON.stringify(result, null, 2);
 }
 
+function readCookie(name: string): string | undefined {
+  const match = document.cookie.match(new RegExp('(?:^|; )' + name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '=([^;]*)'));
+  return match ? decodeURIComponent(match[1]) : undefined;
+}
+
 /** The local server uses stateless Streamable HTTP with JSON responses. */
 export async function sendMcp(request: RpcRequest, options: { protocol?: string; signal?: AbortSignal } = {}): Promise<RpcResponse | null> {
   let response: Response;
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    Accept: 'application/json, text/event-stream',
+    'MCP-Protocol-Version': options.protocol || MCP_PROTOCOL,
+  };
+  const csrf = readCookie('csrf_token');
+  if (csrf) headers['X-CSRF-Token'] = csrf;
   try {
     response = await fetch(MCP_ENDPOINT, {
       method: 'POST', credentials: 'include',
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', 'MCP-Protocol-Version': options.protocol || MCP_PROTOCOL },
+      headers,
       body: JSON.stringify(request), signal: options.signal ?? AbortSignal.timeout(30000),
     });
   } catch (error) {

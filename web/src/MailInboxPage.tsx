@@ -1,34 +1,68 @@
-import { useEffect, useState } from 'react';
+import './Crm.css';
+import './MailGmail.css';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { ArrowLeft, Eye, EyeOff, Inbox, Link2, MailPlus, Plug, RefreshCw, Send, Server, Trash2, MousePointerClick } from 'lucide-react';
-import { api, type InboundMessage, type MailConnection, type MailConnectionCreateInput } from './api';
+import {
+  Archive,
+  ArrowLeft,
+  ExternalLink,
+  Eye,
+  EyeOff,
+  Film,
+  Forward,
+  Inbox,
+  Link2,
+  MailPlus,
+  MousePointerClick,
+  Pencil,
+  Play,
+  Plug,
+  RefreshCw,
+  Reply,
+  Search,
+  Send,
+  Server,
+  Trash2,
+  Video,
+  X,
+} from 'lucide-react';
+import { api, safeHttpUrl, type InboundMessage, type MailConnection, type MailConnectionCreateInput } from './api';
 import { useAdminData } from './admin-data';
-import { FormField, Input } from './components';
-import { AutomationButton as Button, AutomationDialog as Dialog, AutomationMessage as Message, AutomationLoading as Loading, AutomationSearch as Search, AutomationPagination as Pagination, RefreshButton } from './AutomationUI';
-import { errorMessage, useDebouncedSearch, automationDate } from './automation-data';
-import { CommunicationsHeader, CommunicationsEmpty } from './CommunicationsUI';
-import { sandboxEmailHTML } from './communications-data';
+import { FormField, Input, Textarea } from './components';
+import { CrmDialog } from './CrmUI';
+import { AutomationButton as Button, AutomationDialog as Dialog, AutomationLoading as Loading, AutomationMessage as Message, AutomationPagination as Pagination } from './AutomationUI';
+import { automationDate, errorMessage, useDebouncedSearch } from './automation-data';
+import { extractMailMedia, sandboxEmailHTML } from './communications-data';
+import { useToastActions } from './ToastContext';
 
 type EditorState = { connection?: MailConnection } | null;
 type OAuthProvider = { id: string; name: string; configured: boolean };
+type Folder = 'all' | 'unread' | 'video' | 'archived';
 
-// One-click connect (HubSpot/Salesforce style): clicking a provider immediately POSTs
-// /mail/oauth/connect and redirects the whole tab to the provider's consent URL.
-// The provider redirects back to /api/v1/mail/oauth/callback, which lands on /inbox?mail_connected=...
 function useOAuthConnect() {
   const [providers, setProviders] = useState<OAuthProvider[] | null>(null);
   const [busyProvider, setBusyProvider] = useState('');
   const [error, setError] = useState('');
   useEffect(() => {
-    api.mail.oauthProviders().then(d => setProviders(d.providers)).catch(err => setError(errorMessage(err)));
+    api.mail.oauthProviders().then((d) => setProviders(d.providers)).catch((err) => setError(errorMessage(err)));
   }, []);
   async function connect(provider: string) {
     if (busyProvider) return;
-    setBusyProvider(provider); setError('');
+    setBusyProvider(provider);
+    setError('');
     try {
       const res = await api.mail.oauthConnect(provider);
-      window.location.href = res.authorization_url;
-    } catch (err) { setError(errorMessage(err)); setBusyProvider(''); }
+      const safeUrl = safeHttpUrl(res.authorization_url);
+      if (!safeUrl) {
+        setError('Invalid OAuth authorization URL returned by server.');
+        setBusyProvider('');
+        return;
+      }
+      window.location.assign(safeUrl);
+    } catch (err) {
+      setError(errorMessage(err));
+      setBusyProvider('');
+    }
   }
   return { providers, busyProvider, error, connect, clearError: () => setError('') };
 }
@@ -48,7 +82,12 @@ function ConnectionEditor({ editor, onClose, onSaved }: { editor: NonNullable<Ed
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
-  const update = (key: keyof typeof fields, value: string | boolean) => { setFields(p => ({ ...p, [key]: value })); setErrors(p => ({ ...p, [key]: '' })); };
+
+  const update = (key: keyof typeof fields, value: string | boolean) => {
+    setFields((p) => ({ ...p, [key]: value }));
+    setErrors((p) => ({ ...p, [key]: '' }));
+  };
+
   async function save(e: React.FormEvent) {
     e.preventDefault();
     if (saving) return;
@@ -63,9 +102,19 @@ function ConnectionEditor({ editor, onClose, onSaved }: { editor: NonNullable<Ed
     if (!Number.isInteger(interval) || interval < 15) validation.poll_interval_seconds = 'Minimum 15 seconds.';
     setErrors(validation);
     if (Object.keys(validation).length) return;
-    setSaving(true); setError('');
+    setSaving(true);
+    setError('');
     try {
-      const base = { name: fields.name.trim(), email_address: fields.email_address.trim(), imap_host: fields.imap_host.trim(), imap_port: port, use_tls: fields.use_tls, username: fields.username.trim(), mailbox: fields.mailbox.trim() || 'INBOX', poll_interval_seconds: interval };
+      const base = {
+        name: fields.name.trim(),
+        email_address: fields.email_address.trim(),
+        imap_host: fields.imap_host.trim(),
+        imap_port: port,
+        use_tls: fields.use_tls,
+        username: fields.username.trim(),
+        mailbox: fields.mailbox.trim() || 'INBOX',
+        poll_interval_seconds: interval,
+      };
       if (editor.connection) {
         const data: Parameters<typeof api.mail.updateConnection>[1] = { ...base };
         if (fields.password) data.password = fields.password;
@@ -75,59 +124,431 @@ function ConnectionEditor({ editor, onClose, onSaved }: { editor: NonNullable<Ed
         await api.mail.createConnection(data);
       }
       onSaved();
-    } catch (err) { setError(errorMessage(err)); } finally { setSaving(false); }
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setSaving(false);
+    }
   }
-  return <Dialog title={editor.connection ? 'Edit inbox connection' : 'Connect an inbox'} description="IMAP credentials are encrypted at rest (AES-256-GCM) and only decrypted while polling." onClose={onClose} busy={saving} wide>
-    <form onSubmit={save}><div className="au-dialog-body">{error && <Message message={error} error />}
-      <div className="au-form-grid">
-        <FormField label="Name" error={errors.name} required><Input value={fields.name} onChange={e => update('name', e.target.value)} placeholder="Work inbox" disabled={saving} /></FormField>
-        <FormField label="Email address" error={errors.email_address} required><Input value={fields.email_address} onChange={e => update('email_address', e.target.value)} placeholder="me@company.com" disabled={saving} /></FormField>
-        <FormField label="IMAP host" error={errors.imap_host} required><Input value={fields.imap_host} onChange={e => update('imap_host', e.target.value)} placeholder="imap.gmail.com" disabled={saving} /></FormField>
-        <FormField label="Port" error={errors.imap_port} required><Input value={fields.imap_port} onChange={e => update('imap_port', e.target.value)} inputMode="numeric" disabled={saving} /></FormField>
-        <FormField label="Username"><Input value={fields.username} onChange={e => update('username', e.target.value)} placeholder="Defaults to email address" disabled={saving} /></FormField>
-        <FormField label="Mailbox"><Input value={fields.mailbox} onChange={e => update('mailbox', e.target.value)} placeholder="INBOX" disabled={saving} /></FormField>
-        <FormField label="Poll every (seconds)" error={errors.poll_interval_seconds} required><Input value={fields.poll_interval_seconds} onChange={e => update('poll_interval_seconds', e.target.value)} inputMode="numeric" disabled={saving} /></FormField>
-        <FormField label="Password" error={errors.password} required={!editor.connection} helpText={editor.connection ? 'Leave blank to keep the stored password.' : 'Encrypted before storage.'}><Input type="password" value={fields.password} onChange={e => update('password', e.target.value)} autoComplete="new-password" disabled={saving} /></FormField>
-      </div>
-      <label className="au-checkbox"><input type="checkbox" checked={fields.use_tls} onChange={e => update('use_tls', e.target.checked)} disabled={saving} /><span>Use TLS (recommended; forced for port 993)</span></label>
-    </div><div className="au-dialog-footer"><Button disabled={saving} onClick={onClose}>Cancel</Button><Button primary type="submit" disabled={saving}>{saving ? 'Saving...' : editor.connection ? 'Save connection' : 'Connect inbox'}</Button></div></form></Dialog>;
+
+  return (
+    <CrmDialog isOpen onClose={onClose} title={editor.connection ? 'Edit Mailbox' : 'Connect Mailbox (IMAP)'} variant="drawer" busy={saving}>
+      <form className="hs-drawer-form" onSubmit={save}>
+        <div className="hs-drawer-body">
+          {error && <Message message={error} error />}
+          <FormField label="Account label" error={errors.name} required>
+            <Input value={fields.name} onChange={(e) => update('name', e.target.value)} placeholder="Work inbox" disabled={saving} />
+          </FormField>
+          <FormField label="Email address" error={errors.email_address} required>
+            <Input value={fields.email_address} onChange={(e) => update('email_address', e.target.value)} placeholder="me@company.com" disabled={saving} />
+          </FormField>
+          <FormField label="IMAP host" error={errors.imap_host} required>
+            <Input value={fields.imap_host} onChange={(e) => update('imap_host', e.target.value)} placeholder="imap.gmail.com" disabled={saving} />
+          </FormField>
+          <div className="hs-drawer-inline-pair">
+            <FormField label="Port" error={errors.imap_port} required>
+              <Input value={fields.imap_port} onChange={(e) => update('imap_port', e.target.value)} inputMode="numeric" disabled={saving} />
+            </FormField>
+            <FormField label="Poll (sec)" error={errors.poll_interval_seconds} required>
+              <Input value={fields.poll_interval_seconds} onChange={(e) => update('poll_interval_seconds', e.target.value)} inputMode="numeric" disabled={saving} />
+            </FormField>
+          </div>
+          <FormField label="Password / App Password" error={errors.password} required={!editor.connection} helpText={editor.connection ? 'Leave blank to keep stored password.' : 'Encrypted at rest with AES-256-GCM.'}>
+            <Input type="password" value={fields.password} onChange={(e) => update('password', e.target.value)} autoComplete="new-password" disabled={saving} />
+          </FormField>
+
+          <details className="hs-drawer-more">
+            <summary>Advanced IMAP settings</summary>
+            <div className="hs-drawer-more-fields">
+              <FormField label="Username">
+                <Input value={fields.username} onChange={(e) => update('username', e.target.value)} placeholder="Defaults to email address" disabled={saving} />
+              </FormField>
+              <FormField label="Mailbox folder">
+                <Input value={fields.mailbox} onChange={(e) => update('mailbox', e.target.value)} placeholder="INBOX" disabled={saving} />
+              </FormField>
+              <label className="flex items-center gap-2 cursor-pointer text-sm">
+                <input type="checkbox" checked={fields.use_tls} onChange={(e) => update('use_tls', e.target.checked)} disabled={saving} className="accent-[#ff5a1f]" />
+                <span>Use TLS (recommended for port 993)</span>
+              </label>
+            </div>
+          </details>
+        </div>
+        <div className="hs-drawer-footer">
+          <button type="submit" className="hs-btn-create" disabled={saving}>
+            {saving ? 'Saving...' : editor.connection ? 'Save' : 'Connect'}
+          </button>
+          <button type="button" className="hs-btn-secondary" onClick={onClose} disabled={saving}>
+            Cancel
+          </button>
+        </div>
+      </form>
+    </CrmDialog>
+  );
 }
 
-function InboundReader({ message, onBack, onChanged }: { message: InboundMessage; onBack: () => void; onChanged: () => void }) {
+function QuickComposeDrawer({
+  initialTo = '',
+  initialSubject = '',
+  onClose,
+  onCreated,
+}: {
+  initialTo?: string;
+  initialSubject?: string;
+  onClose: () => void;
+  onCreated: () => void;
+}) {
+  const { success, error: toastError } = useToastActions();
+  const [to, setTo] = useState(initialTo);
+  const [subject, setSubject] = useState(initialSubject);
+  const [body, setBody] = useState('');
+  const [videoUrl, setVideoUrl] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  async function submit(sendNow: boolean) {
+    if (!to.trim() || !subject.trim() || (!body.trim() && !videoUrl.trim())) {
+      toastError('Enter recipient, subject, and a message or video link.');
+      return;
+    }
+    setSaving(true);
+    try {
+      const fullBody = videoUrl.trim()
+        ? `${body.trim()}\n\nVideo message: ${videoUrl.trim()}`.trim()
+        : body.trim();
+      const created = await api.emails.create({
+        to: to.trim(),
+        subject: subject.trim(),
+        body: fullBody,
+      });
+      if (sendNow) {
+        await api.emails.approve(created.id);
+        await api.emails.send(created.id);
+        success('Email queued for delivery.');
+      } else {
+        success('Saved to Outbox drafts.');
+      }
+      onCreated();
+      onClose();
+    } catch (err) {
+      toastError(errorMessage(err));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <CrmDialog isOpen onClose={onClose} title="New Message" variant="drawer" busy={saving}>
+      <div className="hs-drawer-form">
+        <div className="hs-drawer-body">
+          <FormField label="To" required>
+            <Input value={to} onChange={(e) => setTo(e.target.value)} placeholder="recipient@company.com" disabled={saving} />
+          </FormField>
+          <FormField label="Subject" required>
+            <Input value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="Subject" disabled={saving} />
+          </FormField>
+          <FormField label="Message" required>
+            <Textarea value={body} onChange={(e) => setBody(e.target.value)} placeholder="Write your message..." rows={7} disabled={saving} />
+          </FormField>
+          <FormField label="Video mail link (optional)" helpText="Paste a Loom, YouTube, Vimeo, or MP4 link.">
+            <Input value={videoUrl} onChange={(e) => setVideoUrl(e.target.value)} placeholder="https://www.loom.com/share/..." disabled={saving} />
+          </FormField>
+        </div>
+        <div className="hs-drawer-footer">
+          <button type="button" className="hs-btn-create" onClick={() => void submit(true)} disabled={saving}>
+            {saving ? 'Sending...' : 'Send'}
+          </button>
+          <button type="button" className="hs-btn-secondary" onClick={() => void submit(false)} disabled={saving}>
+            Save draft
+          </button>
+          <button type="button" className="hs-btn-secondary" onClick={onClose} disabled={saving}>
+            Cancel
+          </button>
+        </div>
+      </div>
+    </CrmDialog>
+  );
+}
+
+function InboundReader({
+  message,
+  onBack,
+  onChanged,
+  onReplySent,
+}: {
+  message: InboundMessage;
+  onBack: () => void;
+  onChanged: () => void;
+  onReplySent: () => void;
+}) {
+  const { success, error: toastError } = useToastActions();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [replyMode, setReplyMode] = useState<'none' | 'reply' | 'forward'>('none');
+  const [replyTo, setReplyTo] = useState(message.from_addr);
+  const [replyText, setReplyText] = useState('');
+  const [activeMediaUrl, setActiveMediaUrl] = useState<string | null>(null);
+
+  const mediaItems = useMemo(
+    () => extractMailMedia(message.body_text || '', message.body_html || ''),
+    [message.body_text, message.body_html],
+  );
+
   async function patch(data: Parameters<typeof api.inbox.update>[1]) {
     if (busy) return;
-    setBusy(true); setError('');
-    try { await api.inbox.update(message.id, data); onChanged(); } catch (err) { setError(errorMessage(err)); } finally { setBusy(false); }
+    setBusy(true);
+    setError('');
+    try {
+      await api.inbox.update(message.id, data);
+      onChanged();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
   }
-  return <section className="cm-mail-reader" aria-label="Message reading pane">
-    <div className="cm-reader-actions"><button className="cm-reader-back" onClick={onBack}><ArrowLeft size={16} />Inbox</button>
-      <div>
-        <Button onClick={() => patch({ is_read: !message.is_read })} disabled={busy}>{message.is_read ? <EyeOff size={14} /> : <Eye size={14} />}{message.is_read ? 'Mark unread' : 'Mark read'}</Button>
-        <Button onClick={() => patch({ is_archived: !message.is_archived })} disabled={busy}>{message.is_archived ? 'Unarchive' : 'Archive'}</Button>
+
+  async function sendReply(sendNow: boolean) {
+    if (!replyTo.trim() || !replyText.trim()) {
+      toastError('Enter a recipient and reply message.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const prefix = replyMode === 'forward' ? 'Fwd: ' : 'Re: ';
+      const subject = message.subject?.startsWith(prefix) ? message.subject : `${prefix}${message.subject || '(no subject)'}`;
+      const created = await api.emails.create({
+        to: replyTo.trim(),
+        subject,
+        body: replyText.trim(),
+        related_type: message.related_type || undefined,
+        related_id: message.related_id || undefined,
+      });
+      if (sendNow) {
+        await api.emails.approve(created.id);
+        await api.emails.send(created.id);
+        success('Reply queued for delivery.');
+      } else {
+        success('Reply saved as draft in Outbox.');
+      }
+      setReplyMode('none');
+      setReplyText('');
+      onReplySent();
+    } catch (err) {
+      toastError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="gm-reader" aria-label="Message reading pane">
+      <div className="gm-reader-toolbar">
+        <button type="button" className="gm-pill-action" onClick={onBack}>
+          <ArrowLeft size={14} />
+          Back to inbox
+        </button>
+        <div className="gm-reader-tools">
+          <button
+            type="button"
+            className="gm-pill-action"
+            onClick={() => void patch({ is_read: !message.is_read })}
+            disabled={busy}
+          >
+            {message.is_read ? <EyeOff size={14} /> : <Eye size={14} />}
+            {message.is_read ? 'Mark unread' : 'Mark read'}
+          </button>
+          <button
+            type="button"
+            className="gm-pill-action"
+            onClick={() => void patch({ is_archived: !message.is_archived })}
+            disabled={busy}
+          >
+            <Archive size={14} />
+            {message.is_archived ? 'Unarchive' : 'Archive'}
+          </button>
+          <button
+            type="button"
+            className="gm-pill-action is-primary"
+            onClick={() => {
+              setReplyMode('reply');
+              setReplyTo(message.from_addr);
+            }}
+          >
+            <Reply size={14} />
+            Reply
+          </button>
+        </div>
       </div>
-    </div>
-    {error && <Message message={error} error />}
-    <div className="cm-message-heading"><h2>{message.subject || '(no subject)'}</h2>
-      <div className="cm-message-address"><span className="cm-recipient-avatar" aria-hidden="true">{(message.from_name || message.from_addr).slice(0, 1).toUpperCase()}</span>
-        <div><span><strong>From</strong> {message.from_name ? `${message.from_name} <${message.from_addr}>` : message.from_addr}</span><small>Received {automationDate(message.received_at)} · To {message.to_addr}</small></div>
+
+      {error && <div className="p-4"><Message message={error} error /></div>}
+
+      <div className="gm-reader-header">
+        <div className="gm-reader-subject-row">
+          <h2 className="gm-reader-subject">{message.subject || '(no subject)'}</h2>
+          {mediaItems.length > 0 && (
+            <span className="gm-video-badge">
+              <Video size={11} />
+              {mediaItems.length} {mediaItems.length === 1 ? 'video / media' : 'videos / media'}
+            </span>
+          )}
+          {message.related_id && (
+            <span className="gm-crm-badge">
+              <MousePointerClick size={11} />
+              {message.related_type}
+            </span>
+          )}
+        </div>
+
+        <div className="gm-reader-sender-row">
+          <span className="gm-reader-avatar" aria-hidden="true">
+            {(message.from_name || message.from_addr).slice(0, 1).toUpperCase()}
+          </span>
+          <div className="gm-reader-sender-meta">
+            <strong>{message.from_name || message.from_addr}</strong>
+            <span>
+              {message.from_name ? `<${message.from_addr}> · ` : ''}To {message.to_addr}
+            </span>
+          </div>
+          <time className="gm-reader-date" dateTime={message.received_at}>
+            {automationDate(message.received_at)}
+          </time>
+        </div>
       </div>
-      {message.related_id && <dl className="cm-recipient-details"><div><dt>Linked</dt><dd>{message.related_type} / {message.related_id}</dd></div></dl>}
-    </div>
-    <div className="cm-message-body">{message.body_html ? <iframe title="Message HTML preview" sandbox="" referrerPolicy="no-referrer" srcDoc={sandboxEmailHTML(message.body_html)} /> : <p>{message.body_text || 'This message has no readable body.'}</p>}</div>
-    <div className="cm-message-footer"><Inbox size={13} /><span>Inbound message via {message.connection_id.slice(0, 8)}…</span></div>
-  </section>;
+
+      {mediaItems.length > 0 && (
+        <div className="gm-media-strip">
+          {mediaItems.map((media) => {
+            const isPlaying = activeMediaUrl === media.url;
+            const safeLink = safeHttpUrl(media.url);
+            return (
+              <div className="gm-media-card" key={media.url}>
+                <div className="gm-media-card-head">
+                  <div className="gm-media-card-title">
+                    <Film size={15} />
+                    <span>{media.label}</span>
+                  </div>
+                  <div className="gm-media-actions">
+                    {(media.embedUrl || media.kind === 'video') && (
+                      <button
+                        type="button"
+                        className="gm-media-btn"
+                        onClick={() => setActiveMediaUrl(isPlaying ? null : media.url)}
+                      >
+                        <Play size={12} />
+                        {isPlaying ? 'Hide player' : 'Play video'}
+                      </button>
+                    )}
+                    {safeLink && (
+                      <a
+                        href={safeLink}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="gm-media-btn is-ghost"
+                      >
+                        <ExternalLink size={12} />
+                        Open link
+                      </a>
+                    )}
+                  </div>
+                </div>
+                {isPlaying && media.embedUrl && (
+                  <iframe
+                    className="gm-media-frame"
+                    title={media.label}
+                    src={media.embedUrl}
+                    allow="autoplay; fullscreen; picture-in-picture"
+                    allowFullScreen
+                    referrerPolicy="no-referrer"
+                  />
+                )}
+                {isPlaying && media.kind === 'video' && safeLink && (
+                  <video className="gm-media-frame" controls src={safeLink} />
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      <div className="gm-reader-body">
+        {message.body_html ? (
+          <iframe title="Message HTML preview" sandbox="" referrerPolicy="no-referrer" srcDoc={sandboxEmailHTML(message.body_html)} />
+        ) : (
+          <pre>{message.body_text || 'This message has no readable body.'}</pre>
+        )}
+      </div>
+
+      {replyMode === 'none' ? (
+        <div className="gm-reply-bar">
+          <button
+            type="button"
+            className="hs-btn-secondary"
+            onClick={() => {
+              setReplyMode('reply');
+              setReplyTo(message.from_addr);
+            }}
+          >
+            <Reply size={14} style={{ marginRight: 6 }} />
+            Reply
+          </button>
+          <button
+            type="button"
+            className="hs-btn-secondary"
+            onClick={() => {
+              setReplyMode('forward');
+              setReplyTo('');
+              setReplyText(`\n\n---------- Forwarded message ---------\nFrom: ${message.from_addr}\nSubject: ${message.subject}\n\n${message.body_text || message.snippet || ''}`);
+            }}
+          >
+            <Forward size={14} style={{ marginRight: 6 }} />
+            Forward
+          </button>
+        </div>
+      ) : (
+        <div className="gm-reply-box">
+          <div className="gm-reply-box-head">
+            <span>{replyMode === 'forward' ? 'Forward message' : `Reply to ${message.from_addr}`}</span>
+            <button type="button" className="gm-search-clear" onClick={() => setReplyMode('none')} aria-label="Close reply">
+              <X size={14} />
+            </button>
+          </div>
+          {replyMode === 'forward' && (
+            <div style={{ padding: '8px 14px', borderBottom: '1px solid #f0ede6' }}>
+              <Input value={replyTo} onChange={(e) => setReplyTo(e.target.value)} placeholder="Forward to email..." />
+            </div>
+          )}
+          <textarea
+            rows={5}
+            value={replyText}
+            onChange={(e) => setReplyText(e.target.value)}
+            placeholder="Write your reply..."
+          />
+          <div className="gm-reply-box-foot">
+            <button type="button" className="hs-btn-create" onClick={() => void sendReply(true)} disabled={busy}>
+              <Send size={13} />
+              {busy ? 'Sending...' : 'Send'}
+            </button>
+            <button type="button" className="hs-btn-secondary" onClick={() => void sendReply(false)} disabled={busy}>
+              Save draft
+            </button>
+            <button type="button" className="hs-btn-secondary" onClick={() => setReplyMode('none')} disabled={busy}>
+              Discard
+            </button>
+          </div>
+        </div>
+      )}
+    </section>
+  );
 }
 
 export function MailInboxPage() {
-  const [folder, setFolder] = useState<'all' | 'unread' | 'archived'>('all');
+  const [folder, setFolder] = useState<Folder>('all');
   const [query, setQuery] = useState('');
   const search = useDebouncedSearch(query);
   const [page, setPage] = useState(1);
-  const [size, setSize] = useState(12);
+  const [size, setSize] = useState(25);
   const [selectedId, setSelectedId] = useState('');
   const [editor, setEditor] = useState<EditorState>(null);
+  const [composeOpen, setComposeOpen] = useState(false);
   const oauth = useOAuthConnect();
   const [deleting, setDeleting] = useState<MailConnection | null>(null);
   const [showConnections, setShowConnections] = useState(false);
@@ -135,134 +556,454 @@ export function MailInboxPage() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [searchParams, setSearchParams] = useSearchParams();
+  const searchInputRef = useRef<HTMLInputElement>(null);
 
   const connections = useAdminData(() => api.mail.listConnections(), 'mail-connections');
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== '/' || event.metaKey || event.ctrlKey || event.altKey) return;
+      const target = event.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable)) return;
+      event.preventDefault();
+      searchInputRef.current?.focus();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
   useEffect(() => {
     const connected = searchParams.get('mail_connected');
     const mailError = searchParams.get('mail_error');
-    if (connected) { setNotice(`Connected ${connected}. Syncing inbox…`); connections.refresh(); messages.refresh(); setSearchParams({}, { replace: true }); }
-    if (mailError) { setError(`Mail connect failed: ${mailError}`); setSearchParams({}, { replace: true }); }
+    if (connected) {
+      setNotice(`Connected ${connected}. Syncing inbox…`);
+      connections.refresh();
+      messages.refresh();
+      setSearchParams({}, { replace: true });
+    }
+    if (mailError) {
+      setError(`Mail connect failed: ${mailError}`);
+      setSearchParams({}, { replace: true });
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams]);
-  const isRead = folder === 'unread' ? false : folder === 'all' ? undefined : undefined;
+
+  const isRead = folder === 'unread' ? false : undefined;
   const isArchived = folder === 'archived' ? true : undefined;
   const messages = useAdminData(
     () => api.inbox.list({ q: search || undefined, is_read: isRead, is_archived: isArchived, limit: size, offset: (page - 1) * size }),
-    `inbox:${search}:${folder}:${page}:${size}`
+    `inbox:${search}:${folder}:${page}:${size}`,
   );
-  const items = messages.data?.items ?? [];
+  const rawItems = messages.data?.items ?? [];
+  const items = useMemo(
+    () =>
+      folder === 'video'
+        ? rawItems.filter((m) => extractMailMedia(m.body_text || '', m.body_html || '').length > 0)
+        : rawItems,
+    [rawItems, folder],
+  );
   const conns = connections.data?.items ?? [];
   const oauthProviders = oauth.providers ?? [];
-  const selected = items.find(m => m.id === selectedId);
+  const selected = items.find((m) => m.id === selectedId);
+
+  useEffect(() => {
+    if (selectedId && !messages.loading && !selected) setSelectedId('');
+  }, [selectedId, messages.loading, selected]);
 
   async function syncNow() {
     if (busy) return;
-    setBusy(true); setError('');
-    try { await api.mail.sync(); setNotice('Inbox sync started — new messages appear below.'); messages.refresh(); connections.refresh(); }
-    catch (err) { setError(errorMessage(err)); } finally { setBusy(false); }
+    setBusy(true);
+    setError('');
+    try {
+      await api.mail.sync();
+      setNotice('Inbox sync started — new messages appear below.');
+      messages.refresh();
+      connections.refresh();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
   }
+
+  async function toggleReadRow(m: InboundMessage) {
+    try {
+      await api.inbox.update(m.id, { is_read: !m.is_read });
+      messages.refresh();
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  }
+
+  async function toggleArchiveRow(m: InboundMessage) {
+    try {
+      await api.inbox.update(m.id, { is_archived: !m.is_archived });
+      messages.refresh();
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  }
+
   async function testConn(id: string) {
     if (busy) return;
-    setBusy(true); setError('');
-    try { await api.mail.testConnection(id); setNotice('IMAP login and mailbox select succeeded.'); connections.refresh(); }
-    catch (err) { setError(errorMessage(err)); connections.refresh(); } finally { setBusy(false); }
+    setBusy(true);
+    setError('');
+    try {
+      await api.mail.testConnection(id);
+      setNotice('IMAP login and mailbox select succeeded.');
+      connections.refresh();
+    } catch (err) {
+      setError(errorMessage(err));
+      connections.refresh();
+    } finally {
+      setBusy(false);
+    }
   }
+
   async function toggleConn(c: MailConnection) {
     if (busy) return;
-    setBusy(true); setError('');
-    try { await api.mail.updateConnection(c.id, { enabled: !c.enabled }); connections.refresh(); }
-    catch (err) { setError(errorMessage(err)); } finally { setBusy(false); }
+    setBusy(true);
+    setError('');
+    try {
+      await api.mail.updateConnection(c.id, { enabled: !c.enabled });
+      connections.refresh();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
   }
+
   async function removeConn() {
     if (!deleting || busy) return;
-    setBusy(true); setError('');
-    try { await api.mail.deleteConnection(deleting.id); setDeleting(null); setNotice('Inbox connection removed.'); connections.refresh(); messages.refresh(); }
-    catch (err) { setError(errorMessage(err)); } finally { setBusy(false); }
+    setBusy(true);
+    setError('');
+    try {
+      await api.mail.deleteConnection(deleting.id);
+      setDeleting(null);
+      setNotice('Inbox connection removed.');
+      connections.refresh();
+      messages.refresh();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
   }
 
-  return <div className="automation-area communications-area mail-client mail-client-inbox">
-    <CommunicationsHeader title="Inbox" description="Email conversations from your connected accounts.">
-      <RefreshButton loading={messages.loading || connections.loading} onClick={() => { messages.refresh(); connections.refresh(); }} />
-      <Button onClick={syncNow} disabled={busy}><RefreshCw size={15} className={busy ? 'au-spin' : ''} />Sync now</Button>
-      {conns.length > 0 && <Button onClick={() => setShowConnections(value => !value)}><Server size={15} />{showConnections ? 'Hide mailboxes' : 'Mailboxes'}</Button>}
-      {conns.length > 0 && oauthProviders.map(p => (
-        <Button key={p.id} onClick={() => oauth.connect(p.id)} disabled={!p.configured || !!oauth.busyProvider}
-          title={p.configured ? `Connect ${p.name} — you'll authorize on their site` : 'Not configured on this server (set CRM_MAIL_OAUTH_*_CLIENT_ID/SECRET)'}
-          className={`cm-oauth-connect${oauth.busyProvider === p.id ? ' au-spin-wrap' : ''}`}>
-          <span className={`cm-oauth-mark is-${p.id}`} aria-hidden="true">{p.name.slice(0, 1)}</span>{p.name.replace(' (', ' · ').replace(')', '')}{oauth.busyProvider === p.id ? '…' : ''}
-        </Button>
-      ))}
-      <Button primary onClick={() => setEditor({})}><MailPlus size={16} />IMAP manually</Button>
-    </CommunicationsHeader>
-    {notice && <Message message={notice} onClose={() => setNotice('')} />}
-    {(error || oauth.error) && <Message message={error || oauth.error} error onClose={() => { setError(''); oauth.clearError(); }} />}
-
-    {conns.length > 0 && showConnections && <section className="au-panel cm-connections-panel" aria-label="Connected inboxes">
-      <header className="cm-connections-header"><div><h2>Connected inboxes</h2><p>Accounts that sync inbound mail into your workspace.</p></div><span>{conns.length} {conns.length === 1 ? 'mailbox' : 'mailboxes'}</span></header>
-      <div className="cm-mail-connections">
-        {conns.map(c => <div className="cm-connection-row" key={c.id}>
-          <span className="cm-connection-icon"><Server size={18} /></span>
-          <div className="cm-connection-info"><strong>{c.name}</strong><span>{c.email_address} · {c.imap_host}:{c.imap_port} · {c.mailbox}</span>
-            <small>{c.enabled ? 'Enabled' : 'Disabled'} · poll {c.poll_interval_seconds}s · {c.last_sync_at ? `last sync ${automationDate(c.last_sync_at)}` : 'never synced'}{c.last_error ? ` · error: ${c.last_error}` : ''}</small></div>
-          <div className="cm-connection-actions">
-            <span className="cm-auth-badge">{c.auth_mode === 'oauth' ? `OAuth · ${c.oauth_provider ?? ''}` : 'Password'}</span>
-            <Button onClick={() => testConn(c.id)} disabled={busy}><Plug size={14} />Test</Button>
-            <Button onClick={() => toggleConn(c)} disabled={busy}>{c.enabled ? 'Disable' : 'Enable'}</Button>
-            <Button onClick={() => setEditor({ connection: c })} disabled={busy}>Edit</Button>
-            <button className="au-icon-button" aria-label={`Delete ${c.name}`} onClick={() => setDeleting(c)}><Trash2 size={15} /></button>
+  return (
+    <div className="gm-mail-page">
+      <header className="gm-topbar">
+        <div className="gm-topbar-left">
+          <h1 className="gm-title">Inbox</h1>
+          <div className="gm-search-pill">
+            <Search size={15} />
+            <input
+              ref={searchInputRef}
+              type="search"
+              value={query}
+              onChange={(e) => { setQuery(e.target.value); setPage(1); setSelectedId(''); }}
+              placeholder="Search in mail ( / )"
+              aria-label="Search inbox"
+            />
+            {query && (
+              <button type="button" className="gm-search-clear" aria-label="Clear search" onClick={() => { setQuery(''); setPage(1); }}>
+                <X size={13} />
+              </button>
+            )}
           </div>
-        </div>)}
-      </div>
-    </section>}
-
-    <section className={`au-panel cm-inbox-shell${selectedId ? ' is-reading' : ''}`}>
-      <aside className="cm-mail-folders">
-        <span className="au-eyebrow">INBOUND MAIL</span>
-        <nav aria-label="Inbox folders">
-          {[ { id: 'all', label: 'All', icon: Inbox }, { id: 'unread', label: 'Unread', icon: Eye }, { id: 'archived', label: 'Archived', icon: Link2 } ].map(f => (
-            <button key={f.id} className={folder === f.id ? 'is-active' : ''} aria-pressed={folder === f.id} onClick={() => { setFolder(f.id as typeof folder); setPage(1); setSelectedId(''); }}>
-              <f.icon size={16} /><span>{f.label}</span>{folder === f.id && <small>{messages.data?.total ?? '—'}</small>}
-            </button>
-          ))}
-        </nav>
-        <div className="cm-mail-rail-note"><Send size={17} /><p>Replies from known contacts or leads are linked automatically.</p></div>
-      </aside>
-      <div className="cm-mail-workspace">
-        <div className="au-toolbar cm-inbox-toolbar">
-          <Search value={query} onChange={v => { setQuery(v); setPage(1); setSelectedId(''); }} placeholder="Search inbox" />
-          {query && <button className="au-text-button" onClick={() => { setQuery(''); setPage(1); }}>Clear</button>}
         </div>
-        {messages.error && <Message message={messages.error} error onRetry={messages.refresh} />}
-        {messages.loading && !messages.data ? <Loading /> : messages.error && !messages.data ? null : selected ? <InboundReader key={selected.id} message={selected} onBack={() => setSelectedId('')} onChanged={() => { messages.refresh(); }} /> : !items.length ? (
-          <CommunicationsEmpty icon={<Inbox size={29} />} title={query ? 'No matching messages' : conns.length ? 'No messages yet' : 'Connect your inbox to receive mail'} description={query ? 'Try another search or clear your filters.' : conns.length ? 'Run "Sync now" to fetch recent messages from your connected mailboxes.' : oauthProviders.some(provider => provider.configured) ? 'Choose an email provider below, or connect a mailbox manually.' : 'OAuth sign-in is not configured on this server. Connect an inbox manually with IMAP, or ask an administrator to configure Google OAuth.'}>
-            {!conns.length && oauthProviders.length > 0 && <div className="cm-oauth-providers">
-              {oauthProviders.map(p => (
-                <button key={p.id} className="cm-oauth-provider" disabled={!p.configured || !!oauth.busyProvider} onClick={() => oauth.connect(p.id)}>
-                  <strong><span className={`cm-oauth-mark is-${p.id}`} aria-hidden="true">{p.name.slice(0, 1)}</span>{p.name}</strong>
-                  <span>{p.configured ? 'Click to connect — you will authorize on the provider site' : 'Not configured on this server'}</span>
-                </button>
-              ))}
-            </div>}
-          </CommunicationsEmpty>
-        ) : <div className="cm-message-list" role="region" aria-label="Inbound messages">
-            <div className="cm-message-list-heading"><span>{folder === 'all' ? 'All messages' : folder === 'unread' ? 'Unread' : 'Archived'}</span><small>{messages.data?.total} messages</small></div>
-            {items.map(m => <button className={`cm-message-item${m.is_read ? '' : ' is-unread'}`} aria-pressed={false} key={m.id} onClick={() => setSelectedId(m.id)}>
-              <span className="cm-list-avatar" aria-hidden="true">{(m.from_name || m.from_addr).slice(0, 1).toUpperCase()}</span>
-              <span className="cm-message-item-to">{m.from_name || m.from_addr}</span>
-              <span className="cm-message-summary"><strong>{m.subject || '(no subject)'}</strong><span className="cm-message-snippet">{m.snippet || 'No preview'}</span></span>
-              <span className="cm-message-item-meta">{!m.is_read && <StatusDot />}{m.related_id && <span className="cm-linked"><MousePointerClick size={11} />{m.related_type}</span>}<time>{automationDate(m.received_at)}</time></span>
-            </button>)}
-          </div>}
-        {!selected && !!messages.data?.total && <Pagination page={page} size={size} total={messages.data.total} onPage={v => { setPage(v); setSelectedId(''); }} onSize={v => { setSize(v); setPage(1); setSelectedId(''); }} />}
-      </div>
-    </section>
 
-    {editor && <ConnectionEditor editor={editor} onClose={() => setEditor(null)} onSaved={() => { setEditor(null); setNotice('Inbox connection saved.'); connections.refresh(); messages.refresh(); }} />}
-    {deleting && <Dialog title="Delete inbox connection?" description={deleting.name} onClose={() => setDeleting(null)} busy={busy}>
-      <div className="au-dialog-body"><p className="au-dialog-copy">This removes the connection and all ingested messages from this workspace. Stored credentials are deleted.</p></div>
-      <div className="au-dialog-footer"><Button disabled={busy} onClick={() => setDeleting(null)}>Cancel</Button><Button primary disabled={busy} onClick={removeConn}>{busy ? 'Deleting...' : 'Delete connection'}</Button></div>
-    </Dialog>}
-  </div>;
+        <div className="gm-topbar-actions">
+          <button type="button" className="gm-icon-btn" title="Refresh" aria-label="Refresh inbox" onClick={() => { messages.refresh(); connections.refresh(); }}>
+            <RefreshCw size={15} className={messages.loading ? 'au-spin' : ''} />
+          </button>
+          <button type="button" className="gm-pill-action" onClick={syncNow} disabled={busy}>
+            <RefreshCw size={14} className={busy ? 'au-spin' : ''} />
+            Sync now
+          </button>
+          {conns.length > 0 && (
+            <button type="button" className="gm-pill-action" onClick={() => setShowConnections((v) => !v)}>
+              <Server size={14} />
+              {showConnections ? 'Hide mailboxes' : `Mailboxes (${conns.length})`}
+            </button>
+          )}
+          <button type="button" className="gm-pill-action" onClick={() => setEditor({})}>
+            <MailPlus size={14} />
+            Connect IMAP
+          </button>
+        </div>
+      </header>
+
+      {notice && <Message message={notice} onClose={() => setNotice('')} />}
+      {(error || oauth.error) && <Message message={error || oauth.error} error onClose={() => { setError(''); oauth.clearError(); }} />}
+
+      {conns.length > 0 && showConnections && (
+        <section className="au-panel cm-connections-panel" aria-label="Connected inboxes">
+          <header className="cm-connections-header">
+            <div><h2>Connected mailboxes</h2><p>Accounts that sync inbound mail and video messages into your workspace.</p></div>
+            <span>{conns.length} {conns.length === 1 ? 'mailbox' : 'mailboxes'}</span>
+          </header>
+          <div className="cm-mail-connections">
+            {conns.map((c) => (
+              <div className="cm-connection-row" key={c.id}>
+                <span className="cm-connection-icon"><Server size={16} /></span>
+                <div className="cm-connection-info">
+                  <strong>{c.name}</strong>
+                  <span>{c.email_address} · {c.imap_host}:{c.imap_port} · {c.mailbox}</span>
+                  <small>
+                    {c.enabled ? 'Enabled' : 'Disabled'} · poll {c.poll_interval_seconds}s · {c.last_sync_at ? `last sync ${automationDate(c.last_sync_at)}` : 'never synced'}
+                    {c.last_error ? ` · error: ${c.last_error}` : ''}
+                  </small>
+                </div>
+                <div className="cm-connection-actions">
+                  <span className="cm-auth-badge">{c.auth_mode === 'oauth' ? `OAuth · ${c.oauth_provider ?? ''}` : 'Password'}</span>
+                  <Button onClick={() => void testConn(c.id)} disabled={busy}><Plug size={14} />Test</Button>
+                  <Button onClick={() => void toggleConn(c)} disabled={busy}>{c.enabled ? 'Disable' : 'Enable'}</Button>
+                  <Button onClick={() => setEditor({ connection: c })} disabled={busy}>Edit</Button>
+                  <button className="au-icon-button" aria-label={`Delete ${c.name}`} onClick={() => setDeleting(c)}><Trash2 size={15} /></button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      <section className="gm-shell">
+        <aside className="gm-rail">
+          <button type="button" className="gm-compose-btn" onClick={() => setComposeOpen(true)}>
+            <Pencil size={16} />
+            Compose
+          </button>
+
+          <nav className="gm-nav" aria-label="Inbox folders">
+            {[
+              { id: 'all', label: 'Inbox', icon: Inbox },
+              { id: 'unread', label: 'Unread', icon: Eye },
+              { id: 'video', label: 'Video & media', icon: Video },
+              { id: 'archived', label: 'Archived', icon: Link2 },
+            ].map((f) => (
+              <button
+                key={f.id}
+                type="button"
+                className={folder === f.id ? 'is-active' : undefined}
+                aria-pressed={folder === f.id}
+                onClick={() => { setFolder(f.id as Folder); setPage(1); setSelectedId(''); }}
+              >
+                <f.icon size={16} />
+                <span>{f.label}</span>
+                {folder === f.id && <small>{messages.data?.total ?? '—'}</small>}
+              </button>
+            ))}
+          </nav>
+
+          <div className="gm-rail-footer">
+            <span className="gm-rail-label">Mailboxes</span>
+            {conns.length ? (
+              conns.slice(0, 3).map((c) => (
+                <div key={c.id} className="gm-mailbox-chip" title={c.email_address}>
+                  <span className={`gm-mailbox-dot${c.enabled ? '' : ' is-off'}`} />
+                  <span className="truncate">{c.email_address}</span>
+                </div>
+              ))
+            ) : (
+              <button type="button" className="gm-pill-action" onClick={() => setEditor({})}>
+                <MailPlus size={13} />
+                Connect inbox
+              </button>
+            )}
+          </div>
+        </aside>
+
+        <div className="gm-main">
+          {!selected && (
+            <div className="gm-list-toolbar">
+              <div className="gm-list-tabs">
+                {[
+                  { id: 'all', label: 'All mail' },
+                  { id: 'unread', label: 'Unread' },
+                  { id: 'video', label: 'Video mail' },
+                ].map((chip) => (
+                  <button
+                    key={chip.id}
+                    type="button"
+                    className={`gm-chip-filter${folder === chip.id ? ' is-active' : ''}`}
+                    onClick={() => { setFolder(chip.id as Folder); setPage(1); }}
+                  >
+                    {chip.label}
+                  </button>
+                ))}
+              </div>
+              <div className="gm-list-meta">
+                <span>{items.length} of {messages.data?.total ?? 0}</span>
+              </div>
+            </div>
+          )}
+
+          {messages.error && <div className="p-4"><Message message={messages.error} error onRetry={messages.refresh} /></div>}
+
+          {messages.loading && !messages.data ? (
+            <div className="p-6"><Loading /></div>
+          ) : messages.error && !messages.data ? null : selected ? (
+            <InboundReader
+              key={selected.id}
+              message={selected}
+              onBack={() => setSelectedId('')}
+              onChanged={() => messages.refresh()}
+              onReplySent={() => messages.refresh()}
+            />
+          ) : !items.length ? (
+            <div className="gm-empty">
+              <span className="gm-empty-icon"><Inbox size={22} /></span>
+              <h3>
+                {query
+                  ? 'No matching messages'
+                  : folder === 'video'
+                    ? 'No video mails found on this page'
+                    : conns.length
+                      ? 'Your inbox is clean'
+                      : 'Connect your inbox to receive mail & video messages'}
+              </h3>
+              <p>
+                {query
+                  ? 'Try another search term or clear your filter.'
+                  : conns.length
+                    ? 'Run "Sync now" to fetch recent emails, Looms, and meeting threads.'
+                    : oauthProviders.some((p) => p.configured)
+                      ? 'Connect Gmail/Outlook with one click or link an IMAP mailbox.'
+                      : 'Connect your Gmail or custom IMAP mailbox to start receiving mail and video replies.'}
+              </p>
+              {!conns.length && (
+                <div className="gm-oauth-grid">
+                  {oauthProviders.map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      className="gm-oauth-card"
+                      disabled={!p.configured || !!oauth.busyProvider}
+                      onClick={() => void oauth.connect(p.id)}
+                    >
+                      <strong className="flex items-center gap-2 text-sm">
+                        <span className={`cm-oauth-mark is-${p.id}`} aria-hidden="true">{p.name.slice(0, 1)}</span>
+                        {p.name}
+                      </strong>
+                      <span className="text-xs text-muted">
+                        {p.configured ? 'One-click OAuth connection' : 'Not configured on this server'}
+                      </span>
+                    </button>
+                  ))}
+                  <button type="button" className="gm-oauth-card" onClick={() => setEditor({})}>
+                    <strong className="flex items-center gap-2 text-sm">
+                      <span className="cm-oauth-mark is-imap" aria-hidden="true">@</span>
+                      Manual IMAP
+                    </strong>
+                    <span className="text-xs text-muted">Connect Gmail App Password or custom IMAP server</span>
+                  </button>
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="gm-rows" role="region" aria-label="Inbound messages">
+              {items.map((m) => {
+                const mediaCount = extractMailMedia(m.body_text || '', m.body_html || '').length;
+                return (
+                  <div
+                    key={m.id}
+                    role="button"
+                    tabIndex={0}
+                    className={`gm-row${m.is_read ? '' : ' is-unread'}`}
+                    onClick={() => setSelectedId(m.id)}
+                    onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSelectedId(m.id); } }}
+                  >
+                    <span className="gm-row-avatar" aria-hidden="true">
+                      {(m.from_name || m.from_addr).slice(0, 1).toUpperCase()}
+                    </span>
+                    <span className="gm-row-sender">{m.from_name || m.from_addr}</span>
+                    <span className="gm-row-content">
+                      <span className="gm-row-subject">{m.subject || '(no subject)'}</span>
+                      <span className="gm-row-snippet">— {m.snippet || 'No preview'}</span>
+                      {mediaCount > 0 && (
+                        <span className="gm-video-badge">
+                          <Video size={10} />
+                          Video
+                        </span>
+                      )}
+                      {m.related_id && (
+                        <span className="gm-crm-badge">
+                          {m.related_type}
+                        </span>
+                      )}
+                    </span>
+                    <span className="gm-row-right">
+                      <span className="gm-row-time">{automationDate(m.received_at)}</span>
+                      <span className="gm-row-hover-actions" onClick={(e) => e.stopPropagation()}>
+                        <button
+                          type="button"
+                          title={m.is_read ? 'Mark unread' : 'Mark read'}
+                          aria-label={m.is_read ? 'Mark unread' : 'Mark read'}
+                          onClick={() => void toggleReadRow(m)}
+                        >
+                          {m.is_read ? <EyeOff size={13} /> : <Eye size={13} />}
+                        </button>
+                        <button
+                          type="button"
+                          title={m.is_archived ? 'Unarchive' : 'Archive'}
+                          aria-label={m.is_archived ? 'Unarchive' : 'Archive'}
+                          onClick={() => void toggleArchiveRow(m)}
+                        >
+                          <Archive size={13} />
+                        </button>
+                      </span>
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {!selected && !!messages.data?.total && (
+            <Pagination
+              page={page}
+              size={size}
+              total={messages.data.total}
+              onPage={(v) => { setPage(v); setSelectedId(''); }}
+              onSize={(v) => { setSize(v); setPage(1); setSelectedId(''); }}
+            />
+          )}
+        </div>
+      </section>
+
+      {editor && (
+        <ConnectionEditor
+          editor={editor}
+          onClose={() => setEditor(null)}
+          onSaved={() => {
+            setEditor(null);
+            setNotice('Inbox connection saved.');
+            connections.refresh();
+            messages.refresh();
+          }}
+        />
+      )}
+
+      {composeOpen && (
+        <QuickComposeDrawer
+          onClose={() => setComposeOpen(false)}
+          onCreated={() => messages.refresh()}
+        />
+      )}
+
+      {deleting && (
+        <Dialog title="Delete inbox connection?" description={deleting.name} onClose={() => setDeleting(null)} busy={busy}>
+          <div className="au-dialog-body">
+            <p className="au-dialog-copy">This removes the connection and all ingested messages from this workspace. Stored credentials are deleted.</p>
+          </div>
+          <div className="au-dialog-footer">
+            <Button disabled={busy} onClick={() => setDeleting(null)}>Cancel</Button>
+            <Button primary disabled={busy} onClick={removeConn}>{busy ? 'Deleting...' : 'Delete connection'}</Button>
+          </div>
+        </Dialog>
+      )}
+    </div>
+  );
 }
-
-function StatusDot() { return <span className="cm-unread-dot" role="img" aria-label="Unread" title="Unread" />; }

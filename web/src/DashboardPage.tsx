@@ -1,65 +1,738 @@
 import { useRef, useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { ArrowUpRight, CalendarDays, Check, CheckCheck, Circle, CircleAlert, Clock3, ExternalLink, Loader2, Plus, RefreshCw, ScrollText, Users, X } from 'lucide-react';
-import { api, type CalendarEvent,  type PipelineChoice, type Task } from './api';
+import {
+  ArrowUpRight,
+  CalendarDays,
+  CheckCheck,
+  Circle,
+  CircleAlert,
+  Clock3,
+  Copy,
+  ExternalLink,
+  Info,
+  Loader2,
+  MapPin,
+  Plus,
+  RefreshCw,
+  ScrollText,
+  Settings,
+  Share2,
+  Video,
+  X,
+} from 'lucide-react';
+import { api, type CalendarEvent, type PipelineChoice, type Task } from './api';
 import { useAdminData, type AdminPage, type AuditRecord } from './admin-data';
 import { AutomationDialog } from './AutomationUI';
 import { actorLabel, auditDate, resourceLabel, shortID } from './audit-data';
 import { addDays, dayStart, eventTime, parseDay, safeHttpURL } from './communications-data';
 import { money, shortDate } from './dashboard-data';
 import { useWorkToday } from './work-data';
-import { dashboardDay, dashboardDealParams, dashboardTaskParams, relativeAuditTime, revenueMonths, stagesInCurrency, type DashboardDealView, type DashboardTaskView } from './dashboard-overview';
+import {
+  dashboardDealParams,
+  dashboardTaskParams,
+  relativeAuditTime,
+  revenueMonths,
+  stagesInCurrency,
+  type DashboardDealView,
+  type DashboardTaskView,
+} from './dashboard-overview';
 import styles from './Dashboard.module.css';
 
 type Resource<T> = ReturnType<typeof useAdminData<T>>;
-function ViewLink({to,children='View all'}:{to:string;children?:ReactNode}){return <Link className={styles.textLink} to={to}>{children}<ArrowUpRight size={13}/></Link>;}
-function Header({title,note,action}:{title:string;note?:string;action?:ReactNode}){return <div className={styles.panelHeader}><div><h2>{title}</h2>{note&&<p>{note}</p>}</div>{action}</div>;}
-function Empty({title,note,action}:{title:string;note:string;action?:ReactNode}){return <div className={styles.empty}><strong>{title}</strong><span>{note}</span>{action}</div>;}
-function Loading(){return <div className={styles.loading} role="status"><Loader2 size={17} className={styles.spinning}/>Loading workspace data</div>;}
-function ErrorMessage({message,retry,stale=false}:{message:string;retry:()=>void;stale?:boolean}){return <div className={styles.panelError} role="alert"><CircleAlert size={15}/><div>{message}{stale&&<small>Showing the last successfully loaded data.</small>}</div><button onClick={retry}>Retry</button></div>;}
-function ResourceContent<T>({resource,children}:{resource:Resource<T>;children:(data:T)=>ReactNode}){return <>{resource.error&&<ErrorMessage message={resource.error} retry={resource.refresh} stale={!!resource.data}/>}<div aria-busy={resource.loading}>{resource.data?children(resource.data):resource.loading?<Loading/>:null}</div></>;}
 
-export function DashboardPage(){
- const today=useWorkToday();const [params,setParams]=useSearchParams();const taskParam=params.get('tasks');const taskView:DashboardTaskView=taskParam==='overdue'||taskParam==='upcoming'||taskParam==='unscheduled'?taskParam:'today';const dealParam=params.get('deals');const dealView:DashboardDealView=dealParam==='past_due'||dealParam==='inactive'||dealParam==='recent'?dealParam:'closing';const [now,setNow]=useState(()=>new Date());
- const metrics=useAdminData(()=>api.dashboard.getMetrics(today),`dashboard-metrics:${today}`);
- const tasks=useAdminData(()=>api.tasks.list(dashboardTaskParams(taskView,today)),`dashboard-tasks:${today}:${taskView}`);
- const deals=useAdminData(()=>api.deals.list(dashboardDealParams(dealView,today,now)),`dashboard-deals:${today}:${dealView}:${now.toISOString().slice(0,10)}`);
- const pipelines=useAdminData(()=>api.get<{items:PipelineChoice[]}>('/pipelines'),'dashboard-pipelines');
- const leads=useAdminData(()=>api.leads.list({status:'new',sort:'created_at',order:'desc',limit:4}),'dashboard-leads');
- const agenda=useAdminData(()=>api.calendar.list({status:'confirmed',range_start:dayStart(parseDay(today)).toISOString(),range_end:addDays(parseDay(today),1).toISOString(),sort:'start_time',order:'asc',limit:4}),`dashboard-agenda:${today}`);
- const history=useAdminData(()=>api.get<AdminPage<AuditRecord>>('/admin/audit',{params:{limit:5,sort:'created_at',order:'desc'}}),'dashboard-history');
- const [pending,setPending]=useState<Set<string>>(new Set());const pendingRef=useRef(new Set<string>());const [taskError,setTaskError]=useState('');const [notice,setNotice]=useState('');const [event,setEvent]=useState<CalendarEvent|null>(null);
- const m=metrics.data;const insights=m?.insights;const currencies=insights?.currencies.map(item=>item.currency)??[];const requestedCurrency=params.get('currency')??'';const currency=currencies.includes(requestedCurrency)?requestedCurrency:currencies.includes('USD')?'USD':currencies[0]??'USD';const financial=insights?.currencies.find(item=>item.currency===currency);const stages=stagesInCurrency(insights?.stages??[],currency);const months=revenueMonths(insights,currency,today);const maxRevenue=Math.max(...months.map(item=>item.value),1);const maxCount=Math.max(...stages.map(stage=>stage.count),1);const hasWon=months.some(month=>month.value>0);const stageOpen=stages.filter(stage=>stage.category==='open').reduce((sum,stage)=>sum+stage.count,0);const stageWon=stages.filter(stage=>stage.category==='won').reduce((sum,stage)=>sum+stage.count,0);const stageLost=stages.filter(stage=>stage.category==='lost').reduce((sum,stage)=>sum+stage.count,0);const closed=(financial?.won_deals??0)+(financial?.lost_deals??0);const winRate=closed?(financial!.won_deals/closed*100):null;const resources=[metrics,tasks,deals,pipelines,leads,agenda,history];const refreshing=resources.some(resource=>resource.loading);const failed=resources.some(resource=>!!resource.error);
- function update(key:string,value:string){setParams(previous=>{const next=new URLSearchParams(previous);if(value)next.set(key,value);else next.delete(key);return next;},{replace:true});}
- function focusTask(view:DashboardTaskView){update('tasks',view==='today'?'':view);document.getElementById('dashboard-tasks')?.scrollIntoView({behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth',block:'start'});}
- function focusDeal(view:DashboardDealView){update('deals',view==='closing'?'':view);document.getElementById('dashboard-deals')?.scrollIntoView({behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth',block:'start'});}
- function refresh(){setNow(new Date());for(const resource of resources)resource.refresh();}
- async function complete(task:Task){if(pendingRef.current.has(task.id))return;pendingRef.current.add(task.id);setPending(new Set(pendingRef.current));setTaskError('');try{await api.tasks.complete(task.id);setNotice(`Completed: ${task.title}`);tasks.refresh();metrics.refresh();history.refresh();}catch(error){setTaskError(error instanceof Error?error.message:'Could not complete this task. Try again.');}finally{pendingRef.current.delete(task.id);setPending(new Set(pendingRef.current));}}
- const upcoming=insights&&m?Math.max(0,insights.active_tasks-insights.unscheduled_tasks-m.tasks_due_count-m.tasks_overdue_count):null;
- const taskTabs:[DashboardTaskView,string,number|null][]=[['today','Today',m?.tasks_due_count??null],['overdue','Overdue',m?.tasks_overdue_count??null],['upcoming','Upcoming',upcoming],['unscheduled','No date',insights?.unscheduled_tasks??null]];
- const dateDescription=taskView==='today'?'Due today':taskView==='overdue'?'Past due, oldest first':taskView==='upcoming'?'Future due dates, earliest first':'Active tasks without a due date';
- const dealDescription={closing:'Expected to close in the next 31 days',past_due:'Open deals past their expected close date',inactive:'Open deals with no update in at least 14 days',recent:'Most recently updated open deals'}[dealView];
- const taskTo=taskView==='today'||taskView==='overdue'?`/tasks?scope=${taskView}`:'/tasks';
- return <div className={styles.page}>
-  <header className={styles.pageHeader}><h1>Dashboard</h1><div className={styles.headerActions}><button className={styles.secondaryButton} onClick={refresh} disabled={refreshing} aria-label="Refresh dashboard"><RefreshCw size={14} className={refreshing?styles.spinning:''}/><span>Refresh</span></button><Link className={styles.secondaryButton} to="/tasks?create=1"><Plus size={14}/>New task</Link><Link className={styles.primaryButton} to="/deals?create=1"><Plus size={14}/>New deal</Link></div></header>
-  <div className={styles.contextBar}><div><CalendarDays size={14}/><span>{dashboardDay(today)}</span><span className={styles.separator}/><span>All owners</span></div><div><span className={styles.syncStatus} role="status">{refreshing?<><Loader2 size={12} className={styles.spinning}/>Updating</>:failed?<><CircleAlert size={12}/>Some sections unavailable</>:metrics.updatedAt?`Updated ${metrics.updatedAt.toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'})}`:'Awaiting data'}</span><label className={styles.currencySelect}><span>Currency</span><select aria-label="Dashboard currency" value={currency} onChange={e=>update('currency',e.target.value)} disabled={!currencies.length}>{(currencies.length?currencies:['USD']).map(value=><option key={value}>{value}</option>)}</select></label></div></div>
-  {notice&&<div className={styles.notice} role="status"><CheckCheck size={15}/><span>{notice}</span><button onClick={()=>setNotice('')} aria-label="Dismiss dashboard notice"><X size={15}/></button></div>}
-  {metrics.error&&<ErrorMessage message={metrics.error} retry={metrics.refresh} stale={!!m}/>}
-  <section className={styles.attentionBar} aria-label="Needs attention"><span className={styles.attentionTitle}><CircleAlert size={14}/>Needs attention</span><button onClick={()=>focusTask('overdue')}><strong>{m?.tasks_overdue_count??'—'}</strong><span>Overdue tasks</span></button><button onClick={()=>focusDeal('past_due')}><strong>{insights?.past_close_deals??'—'}</strong><span>Past close date</span></button><button onClick={()=>focusDeal('inactive')}><strong>{insights?.inactive_deals??'—'}</strong><span>Inactive deals</span></button><Link to="/leads"><strong>{m?.new_leads_count??'—'}</strong><span>New leads</span></Link></section>
-  <div className={styles.mainGrid}>
-   <section className={styles.panel} aria-label="Sales pipeline"><Header title="Sales pipeline" note={insights?.pipeline_name?`${insights.pipeline_name} · ${currency} deals`:'Your default sales pipeline'} action={<ViewLink to="/deals">Manage deals</ViewLink>}/>{!m?metrics.loading?<Loading/>:<Empty title="Pipeline unavailable" note="Refresh metrics to load the pipeline."/>:<div className={styles.pipelineBody}>{!stages.length?<Empty title="No pipeline configured" note="Configure a sales pipeline before adding opportunities." action={<ViewLink to="/deals">Open deals</ViewLink>}/>:<><div className={styles.pipelineSummary}><div><strong>{stageOpen}</strong><span>Open</span></div><div><strong>{stageWon}</strong><span>Won</span></div><div><strong>{stageLost}</strong><span>Lost</span></div><span className={styles.scopeTag}>Default pipeline</span></div><div className={styles.pipelineLabels}><span>Stage</span><span>Deals</span><span>Value ({currency})</span></div><div className={styles.pipelineStages}>{stages.map(stage=><Link key={stage.id} to={`/deals?stage_id=${encodeURIComponent(stage.id)}`} className={styles.pipelineRow}><span className={styles.stageName}><i className={stage.category==='won'?styles.dotWon:stage.category==='lost'?styles.dotLost:styles.dotOpen}/>{stage.name}</span><span className={styles.stageCount}><span className={styles.stageTrack}><i className={stage.category==='won'?styles.barWon:stage.category==='lost'?styles.barLost:styles.barOpen} style={{width:`${stage.count/maxCount*100}%`}}/></span><strong>{stage.count}</strong></span><span className={styles.stageValue}>{money(stage.value,currency)}<ArrowUpRight size={12}/></span></Link>)}</div></>}</div>}<div className={styles.panelFooter}><span>Stage values use the selected currency.</span><span>No currency conversion</span></div></section>
-   <section className={styles.panel} id="dashboard-tasks" aria-label="Tasks and follow-ups"><Header title="Tasks & follow-ups" note="Active workspace tasks · all owners" action={<Link className={styles.iconButton} to="/tasks?create=1" aria-label="Create dashboard task"><Plus size={16}/></Link>}/><div className={styles.taskTabs} role="group" aria-label="Dashboard task view">{taskTabs.map(([value,label,count])=><button key={value} aria-pressed={taskView===value} className={taskView===value?styles.activeTab:''} onClick={()=>update('tasks',value==='today'?'':value)}>{label}{count!==null&&<span>{count}</span>}</button>)}</div>{taskError&&<div className={styles.panelError} role="alert"><CircleAlert size={15}/><div>{taskError}</div><button onClick={()=>setTaskError('')}>Dismiss</button></div>}
-    <ResourceContent resource={tasks}>{data=>data.items.length?<div className={styles.taskList}>{data.items.map(task=><div className={styles.taskRow} key={task.id}><button className={styles.completeTask} onClick={()=>void complete(task)} disabled={pending.has(task.id)} aria-label={`Complete ${task.title}`}>{pending.has(task.id)?<Loader2 size={17} className={styles.spinning}/>:<><Circle size={18}/><Check size={11}/></>}</button><div><Link to={`/tasks?record=${encodeURIComponent(task.id)}`}>{task.title}</Link><span className={styles.taskMeta}>{task.due_date?<><CalendarDays size={11}/>{task.due_date.slice(0,10)===today?'Today':shortDate(task.due_date)}</>:'No due date'}{['urgent','high'].includes(task.priority)&&<span className={styles.priority}>{task.priority}</span>}{task.status==='on_hold'&&<span>On hold</span>}</span></div><Link className={styles.rowAction} to={`/tasks?record=${encodeURIComponent(task.id)}`} aria-label={`Open task ${task.title}`}><ArrowUpRight size={14}/></Link></div>)}</div>:<Empty title={taskView==='overdue'?'No overdue tasks':taskView==='today'?'No tasks due today':taskView==='upcoming'?'No upcoming tasks':'No undated tasks'} note={taskView==='today'?'Review overdue work or add your next follow-up.':'Active tasks matching this view will appear here.'} action={<ViewLink to="/tasks?create=1">Create task</ViewLink>}/>}</ResourceContent><div className={styles.panelFooter}><span>{tasks.data?`${Math.min(tasks.data.items.length,5)} of ${tasks.data.total} · ${dateDescription}`:dateDescription}</span><ViewLink to={taskTo}>Open tasks</ViewLink></div></section>
-   <section className={styles.panel} id="dashboard-deals" aria-label="Deals to review"><Header title="Deals to review" note={dealDescription} action={<ViewLink to="/deals">All deals</ViewLink>}/><div className={styles.dealTabs} role="group" aria-label="Dashboard deal view">{([['closing','Closing soon'],['past_due','Past due'],['inactive','Inactive'],['recent','Recently updated']] as const).map(([value,label])=><button key={value} className={dealView===value?styles.activeTab:''} aria-pressed={dealView===value} onClick={()=>update('deals',value==='closing'?'':value)}>{label}</button>)}</div><ResourceContent resource={deals}>{data=>data.items.length?<div className={styles.tableScroll}><table className={styles.dealsTable}><caption className={styles.srOnly}>{dealDescription}</caption><thead><tr><th>Opportunity</th><th>Value</th><th>Expected close</th><th><span className={styles.srOnly}>Open</span></th></tr></thead><tbody>{data.items.map(deal=>{const stage=pipelines.data?.items.flatMap(pipeline=>pipeline.stages).find(item=>item.id===deal.stage_id);return <tr key={deal.id}><td><Link className={styles.dealName} to={`/deals?record=${encodeURIComponent(deal.id)}`}>{deal.name}</Link><span className={styles.dealMeta}>{stage?.name??'Stage unavailable'}<i/>{deal.probability}% probability</span></td><td className={styles.dealAmount}>{deal.amount===null?'Not set':money(deal.amount,deal.currency)}<small>{deal.currency||'USD'}</small></td><td><span className={deal.expected_close&&deal.expected_close.slice(0,10)<today?styles.overdueDate:styles.closeDate}>{shortDate(deal.expected_close)}</span></td><td><Link className={styles.rowAction} to={`/deals?record=${encodeURIComponent(deal.id)}`} aria-label={`Open deal ${deal.name}`}><ArrowUpRight size={14}/></Link></td></tr>;})}</tbody></table></div>:<Empty title="No deals in this view" note={dealView==='closing'?'Open opportunities expected to close in the next 31 days will appear here.':'Try another view to review your open opportunities.'} action={<ViewLink to="/deals?create=1">Create deal</ViewLink>}/>}</ResourceContent><div className={styles.panelFooter}><span>{deals.data?`Showing ${deals.data.items.length} of ${deals.data.total} matching deals`:'Open opportunities across all currencies'}</span>{pipelines.error?<button className={styles.inlineButton} onClick={pipelines.refresh}>Retry stage names</button>:<span>Original deal currencies</span>}</div></section>
-   <section className={styles.panel} id="dashboard-revenue" aria-label="Revenue performance"><Header title="Won revenue" note={`Last 6 calendar months · ${currency} · UTC`}/>{!m?metrics.loading?<Loading/>:<Empty title="Revenue unavailable" note="Refresh metrics to load performance."/>:<div className={styles.revenueBody}><div className={styles.revenueHeading}><div><span>This month</span><strong>{money(financial?.won_this_month??0,currency)}</strong></div><div><span>Previous month</span><strong>{money(financial?.won_last_month??0,currency)}</strong></div></div><div className={styles.revenueChart} role="img" aria-label={months.map(month=>`${month.full}: ${money(month.value,currency)}, ${month.count} won deals`).join('; ')}>{!hasWon&&<div className={styles.chartEmpty}><strong>No won revenue yet</strong><span>Deals reaching the Won stage with a recorded won date appear here.</span></div>}{months.map((month,index)=><div className={styles.chartColumn} key={month.key}><span className={styles.chartValue}>{money(month.value,currency)}</span><div className={styles.chartTrack}><i className={index===5?styles.currentBar:''} style={{height:month.value>0?`${Math.max(2,month.value/maxRevenue*100)}%`:'0%'}}/></div><span>{month.label}</span></div>)}</div><div className={styles.performanceGrid}><div><span>Win rate · all time</span><strong>{winRate!==null?`${winRate.toFixed(1)}%`:'—'}</strong><small>{financial?.won_deals??0} won / {closed} closed</small></div><div><span>Average won deal</span><strong>{financial?.won_deals?money(financial.average_won,currency):'—'}</strong><small>{currency} · all time</small></div></div><details className={styles.revenueDetails}><summary>View monthly figures</summary><table><caption className={styles.srOnly}>Monthly recorded won revenue in {currency}</caption><thead><tr><th>Month</th><th>Won deals</th><th>Value</th></tr></thead><tbody>{months.map(month=><tr key={month.key}><td>{month.full}</td><td>{month.count}</td><td>{money(month.value,currency)}</td></tr>)}</tbody></table></details></div>}<div className={styles.panelFooter}><span>Won-stage deals with a recorded won date.</span></div></section>
-  </div>
-  <div className={styles.lowerGrid}>
-   <section className={styles.panel} aria-label="Today's agenda"><Header title="Today's agenda" note={`${agenda.data?.total??'—'} confirmed events · local time`} action={<ViewLink to="/calendar">Calendar</ViewLink>}/><ResourceContent resource={agenda}>{data=>data.items.length?<div className={styles.agendaList}>{data.items.map(item=><button className={styles.agendaItem} key={item.id} onClick={()=>setEvent(item)}><span className={styles.agendaTime}><Clock3 size={12}/>{eventTime(item,parseDay(today))}</span><strong>{item.title}</strong><span>{item.location||'No location set'}</span><ArrowUpRight size={13}/></button>)}</div>:<Empty title="No confirmed events today" note="Review the calendar to schedule a meeting or see tentative events." action={<ViewLink to="/calendar">Open calendar</ViewLink>}/>}</ResourceContent><div className={styles.panelFooter}><span>Showing up to 4 confirmed events</span></div></section>
-   <section className={styles.panel} aria-label="Lead inbox"><Header title="Lead inbox" note={`${m?.new_leads_this_week??'—'} leads added since Monday · UTC`} action={<ViewLink to="/leads">All leads</ViewLink>}/><ResourceContent resource={leads}>{data=>data.items.length?<div className={styles.leadList}>{data.items.map(lead=><Link className={styles.leadItem} key={lead.id} to={`/leads?record=${encodeURIComponent(lead.id)}`}><span className={styles.leadAvatar}>{(lead.display_name||'L').slice(0,2).toUpperCase()}</span><div><strong>{lead.display_name||'Unnamed lead'}</strong><span>{lead.company_name||lead.email||'Company not recorded'}</span></div><span className={styles.newBadge}>New</span></Link>)}</div>:<Empty title="No new leads to review" note="New leads will appear here, most recent first." action={<ViewLink to="/leads?create=1">Create lead</ViewLink>}/>}</ResourceContent><div className={styles.panelFooter}><span>{leads.data?`${leads.data.total} leads with New status`:'Latest new leads'}</span><ViewLink to="/contacts">Contacts</ViewLink></div></section>
-   <section className={styles.panel} aria-label="Recent workspace activity"><Header title="Recent activity" note="Recorded workspace requests" action={<ViewLink to="/audit">Audit log</ViewLink>}/><ResourceContent resource={history}>{data=>data.items.length?<ol className={styles.historyList}>{data.items.map(item=><li key={item.id}><span className={styles.historyIcon}><ScrollText size={13}/></span><div><Link to={`/audit?q=${encodeURIComponent(item.id)}&event=${encodeURIComponent(item.id)}`}><strong>{resourceLabel(item.resource_type)}</strong><span>{item.action.toUpperCase()}</span></Link><p>{actorLabel(item.actor_type)} <code title={item.actor_id}>{shortID(item.actor_id)}</code></p></div><time dateTime={item.created_at} title={auditDate(item.created_at)+' UTC'}>{relativeAuditTime(item.created_at)}</time></li>)}</ol>:<Empty title="No recorded events" note="Recorded workspace operations will appear in the audit log."/>}</ResourceContent><div className={styles.panelFooter}><span>Latest 5 recorded events</span></div></section>
-  </div>
-  <section className={styles.metricsBar} aria-label="Workspace relationships"><div className={styles.metricsTitle}><Users size={15}/><span>Your CRM</span></div><Link to="/companies" className={styles.metric}><span className={styles.metricLabel}>Companies</span><strong className={styles.metricValue}>{insights?.companies.toLocaleString()??'—'}</strong></Link><Link to="/contacts" className={styles.metric}><span className={styles.metricLabel}>Contacts</span><strong className={styles.metricValue}>{insights?.contacts.toLocaleString()??'—'}</strong></Link><Link to="/leads" className={styles.metric}><span className={styles.metricLabel}>Leads</span><strong className={styles.metricValue}>{insights?.total_leads.toLocaleString()??'—'}</strong></Link><div className={styles.metric}><span className={styles.metricLabel}>Lead conversion</span><strong className={styles.metricValue}>{insights?.total_leads?`${((insights.converted_leads/insights.total_leads)*100).toFixed(1)}%`:'—'}</strong><span className={styles.metricNote}>{insights?.converted_leads??0} converted</span></div></section>
-  <footer className={styles.bottomBar}><span>Workspace totals exclude archived records.</span><span>Task dates use your local day. Revenue uses UTC calendar months.</span></footer>
-  {event&&<AutomationDialog title={event.title} description="Confirmed calendar event" onClose={()=>setEvent(null)}><div className="au-dialog-body"><dl className={styles.eventDetails}><div><dt>When</dt><dd>{event.all_day?'All day':`${new Date(event.start_time).toLocaleString()} – ${new Date(event.end_time).toLocaleString()}`}</dd></div><div><dt>Location</dt><dd>{event.location||'No location set'}</dd></div>{event.description&&<div><dt>Description</dt><dd>{event.description}</dd></div>}</dl></div><div className="au-dialog-footer"><button className={styles.secondaryButton} onClick={()=>setEvent(null)}>Close</button><Link className={styles.secondaryButton} to="/calendar">Open calendar<ArrowUpRight size={13}/></Link>{safeHttpURL(event.meeting_url)&&<a className={styles.primaryButton} href={safeHttpURL(event.meeting_url)!} target="_blank" rel="noopener noreferrer">Join meeting<ExternalLink size={13}/></a>}</div></AutomationDialog>}
- </div>;
+function ViewLink({ to, children = 'View all' }: { to: string; children?: ReactNode }) {
+  return (
+    <Link className={styles.textLink} to={to}>
+      {children}
+      <ArrowUpRight size={13} />
+    </Link>
+  );
+}
+
+function Empty({ title, note, action }: { title: string; note: string; action?: ReactNode }) {
+  return (
+    <div className={styles.empty}>
+      <strong>{title}</strong>
+      <span>{note}</span>
+      {action}
+    </div>
+  );
+}
+
+function LoadingSkeleton({ rows = 4 }: { rows?: number }) {
+  return (
+    <div className={styles.skeletonStack} role="status" aria-label="Loading workspace data">
+      {Array.from({ length: rows }, (_, i) => (
+        <div key={i} className={styles.skeletonRow} />
+      ))}
+    </div>
+  );
+}
+
+function ErrorMessage({ message, retry, stale = false }: { message: string; retry: () => void; stale?: boolean }) {
+  return (
+    <div className={styles.panelError} role="alert">
+      <CircleAlert size={15} />
+      <div>
+        {message}
+        {stale && <small className="block">Showing last loaded data.</small>}
+      </div>
+      <button type="button" onClick={retry}>Retry</button>
+    </div>
+  );
+}
+
+function ResourceContent<T>({
+  resource,
+  rows = 4,
+  children,
+}: {
+  resource: Resource<T>;
+  rows?: number;
+  children: (data: T) => ReactNode;
+}) {
+  return (
+    <>
+      {resource.error && <ErrorMessage message={resource.error} retry={resource.refresh} stale={!!resource.data} />}
+      <div aria-busy={resource.loading}>
+        {resource.data ? children(resource.data) : resource.loading ? <LoadingSkeleton rows={rows} /> : null}
+      </div>
+    </>
+  );
+}
+
+export function DashboardPage() {
+  const today = useWorkToday();
+  const [params, setParams] = useSearchParams();
+  const taskParam = params.get('tasks');
+  const taskView: DashboardTaskView =
+    taskParam === 'overdue' || taskParam === 'upcoming' || taskParam === 'unscheduled' ? taskParam : 'today';
+  const dealParam = params.get('deals');
+  const dealView: DashboardDealView =
+    dealParam === 'past_due' || dealParam === 'inactive' || dealParam === 'recent' ? dealParam : 'closing';
+  const [now, setNow] = useState(() => new Date());
+
+  const metrics = useAdminData(() => api.dashboard.getMetrics(today), `dashboard-metrics:${today}`);
+  const tasks = useAdminData(() => api.tasks.list(dashboardTaskParams(taskView, today)), `dashboard-tasks:${today}:${taskView}`);
+  const deals = useAdminData(
+    () => api.deals.list(dashboardDealParams(dealView, today, now)),
+    `dashboard-deals:${today}:${dealView}:${now.toISOString().slice(0, 10)}`,
+  );
+  const pipelines = useAdminData(() => api.get<{ items: PipelineChoice[] }>('/pipelines'), 'dashboard-pipelines');
+  const leads = useAdminData(() => api.leads.list({ status: 'new', sort: 'created_at', order: 'desc', limit: 5 }), 'dashboard-leads');
+  const agenda = useAdminData(
+    () =>
+      api.calendar.list({
+        status: 'confirmed',
+        range_start: dayStart(parseDay(today)).toISOString(),
+        range_end: addDays(parseDay(today), 1).toISOString(),
+        sort: 'start_time',
+        order: 'asc',
+        limit: 5,
+      }),
+    `dashboard-agenda:${today}`,
+  );
+  const history = useAdminData(
+    () => api.get<AdminPage<AuditRecord>>('/admin/audit', { params: { limit: 5, sort: 'created_at', order: 'desc' } }),
+    'dashboard-history',
+  );
+
+  const [pending, setPending] = useState<Set<string>>(() => new Set());
+  const pendingRef = useRef(new Set<string>());
+  const [taskError, setTaskError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [event, setEvent] = useState<CalendarEvent | null>(null);
+
+  const m = metrics.data;
+  const insights = m?.insights;
+  const currencies = Array.from(new Set(['USD', 'INR', 'EUR', 'GBP', ...(insights?.currencies.map((item) => item.currency) ?? [])]));
+  const requestedCurrency = params.get('currency') ?? '';
+  const currency = currencies.includes(requestedCurrency) ? requestedCurrency : 'USD';
+  const financial = insights?.currencies.find((item) => item.currency === currency);
+  const stages = stagesInCurrency(insights?.stages ?? [], currency);
+  const months = revenueMonths(insights, currency, today);
+  const maxRevenue = Math.max(...months.map((item) => item.value), 1);
+  const maxStageCount = Math.max(...stages.map((stage) => stage.count), 1);
+  const openStages = stages.filter((stage) => stage.category === 'open');
+  const stageOpen = openStages.reduce((sum, stage) => sum + stage.count, 0);
+  const openPipelineValue = openStages.reduce((sum, stage) => sum + stage.value, 0);
+  const closed = (financial?.won_deals ?? 0) + (financial?.lost_deals ?? 0);
+  const winRate = closed ? (financial!.won_deals / closed) * 100 : null;
+  const wonThisMonth = financial?.won_this_month ?? 0;
+  const wonLastMonth = financial?.won_last_month ?? 0;
+  const monthDelta = wonLastMonth > 0 ? Math.round(((wonThisMonth - wonLastMonth) / wonLastMonth) * 100) : null;
+
+  const resources = [metrics, tasks, deals, pipelines, leads, agenda, history];
+  const refreshing = resources.some((resource) => resource.loading);
+
+  function update(key: string, value: string) {
+    setParams(
+      (previous) => {
+        const next = new URLSearchParams(previous);
+        if (value) next.set(key, value);
+        else next.delete(key);
+        return next;
+      },
+      { replace: true },
+    );
+  }
+
+  function refresh() {
+    setNow(new Date());
+    for (const resource of resources) resource.refresh();
+  }
+
+  function copyShareLink() {
+    if (navigator.clipboard) {
+      void navigator.clipboard.writeText(window.location.href);
+      setNotice('Dashboard link copied to clipboard.');
+    }
+  }
+
+  async function complete(task: Task) {
+    if (pendingRef.current.has(task.id)) return;
+    pendingRef.current.add(task.id);
+    setPending(new Set(pendingRef.current));
+    setTaskError('');
+    try {
+      await api.tasks.complete(task.id);
+      setNotice(`Completed: ${task.title}`);
+      tasks.refresh();
+      metrics.refresh();
+      history.refresh();
+    } catch (error) {
+      setTaskError(error instanceof Error ? error.message : 'Could not complete this task.');
+    } finally {
+      pendingRef.current.delete(task.id);
+      setPending(new Set(pendingRef.current));
+    }
+  }
+
+  const totalDirectory = (insights?.companies ?? 0) + (insights?.contacts ?? 0) + (insights?.total_leads ?? 0);
+
+  return (
+    <div className={styles.dashboard}>
+      <header className={styles.hubHeader}>
+        <div className={styles.hubTitleGroup}>
+          <h1 className={styles.hubTitle}>CRM Data Overview</h1>
+          <span className={styles.hubRefreshed}>
+            {refreshing ? 'Refreshing...' : `Refreshed ${now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`}
+          </span>
+          <button
+            type="button"
+            className={styles.hubIconBtn}
+            onClick={refresh}
+            disabled={refreshing}
+            title="Refresh dashboard"
+            aria-label="Refresh dashboard"
+          >
+            <RefreshCw size={14} className={refreshing ? styles.spinning : ''} />
+          </button>
+        </div>
+
+        <div className={styles.hubHeaderActions}>
+          <div className={styles.hubSplitBtn}>
+            <button type="button" onClick={copyShareLink}>
+              <Share2 size={13} />
+              Share
+            </button>
+            <button type="button" onClick={copyShareLink} title="Copy dashboard link" aria-label="Copy link">
+              <Copy size={13} />
+            </button>
+          </div>
+          <Link className={styles.secondaryButton} to="/tasks?create=1">
+            <Plus size={14} />
+            Add task
+          </Link>
+          <Link className={styles.primaryButton} to="/deals?create=1">
+            <Plus size={14} />
+            Add deal
+          </Link>
+          <Link className={styles.hubIconBtn} to="/settings" title="Settings" aria-label="Workspace settings">
+            <Settings size={15} />
+          </Link>
+        </div>
+      </header>
+
+      <div className={styles.hubFilterBar}>
+        <div className={styles.hubFilterLeft}>
+          <span className={styles.hubFilterLabel}>Quick filters</span>
+          <label>
+            <span className="sr-only">Currency</span>
+            <select
+              className={styles.hubFilterSelect}
+              aria-label="Currency"
+              value={currency}
+              onChange={(e) => update('currency', e.target.value)}
+            >
+              {(currencies.length ? currencies : ['USD']).map((value) => (
+                <option key={value} value={value}>Currency: {value}</option>
+              ))}
+            </select>
+          </label>
+          <label>
+            <span className="sr-only">Tasks scope</span>
+            <select
+              className={styles.hubFilterSelect}
+              aria-label="Tasks scope"
+              value={taskView}
+              onChange={(e) => update('tasks', e.target.value === 'today' ? '' : e.target.value)}
+            >
+              <option value="today">Tasks: Due today</option>
+              <option value="overdue">Tasks: Overdue</option>
+              <option value="upcoming">Tasks: Upcoming</option>
+              <option value="unscheduled">Tasks: Unscheduled</option>
+            </select>
+          </label>
+          <label>
+            <span className="sr-only">Deals scope</span>
+            <select
+              className={styles.hubFilterSelect}
+              aria-label="Deals scope"
+              value={dealView}
+              onChange={(e) => update('deals', e.target.value === 'closing' ? '' : e.target.value)}
+            >
+              <option value="closing">Deals: Closing soon</option>
+              <option value="past_due">Deals: Past due</option>
+              <option value="inactive">Deals: Inactive</option>
+              <option value="recent">Deals: Recently updated</option>
+            </select>
+          </label>
+        </div>
+
+        <div className={styles.hubAttentionPills}>
+          <button
+            type="button"
+            className={`${styles.hubAttentionPill}${(m?.tasks_overdue_count ?? 0) > 0 ? ` ${styles.isAlert}` : ''}`}
+            onClick={() => update('tasks', 'overdue')}
+          >
+            <strong>{m?.tasks_overdue_count ?? 0}</strong> overdue tasks
+          </button>
+          <button
+            type="button"
+            className={`${styles.hubAttentionPill}${(m?.tasks_due_count ?? 0) > 0 ? ` ${styles.isAlert}` : ''}`}
+            onClick={() => update('tasks', '')}
+          >
+            <strong>{m?.tasks_due_count ?? 0}</strong> tasks due today
+          </button>
+        </div>
+      </div>
+
+      {notice && (
+        <div className={styles.notice} role="status">
+          <CheckCheck size={15} />
+          <span>{notice}</span>
+          <button type="button" onClick={() => setNotice('')} aria-label="Dismiss notice">
+            <X size={15} />
+          </button>
+        </div>
+      )}
+
+      {metrics.error && <ErrorMessage message={metrics.error} retry={metrics.refresh} stale={!!m} />}
+
+      {/* Row 1: Left 2 stacked KPI cards + Right wide Deals by Stage bar chart */}
+      <div className={styles.hubGridTop}>
+        <div className={styles.hubLeftStack}>
+          <section className={styles.reportCard}>
+            <div className={styles.reportHead}>
+              <div>
+                <div className={styles.reportTitleRow}>
+                  <h2>CRM Records &amp; Leads</h2>
+                  <Info size={13} />
+                </div>
+                <div className={styles.reportTags} style={{ marginTop: 6 }}>
+                  <span className={styles.reportTag}>Workspace directory</span>
+                  <span className={styles.reportTag}>
+                    {insights?.total_leads
+                      ? `${((insights.converted_leads / insights.total_leads) * 100).toFixed(0)}% converted`
+                      : 'Active'}
+                  </span>
+                </div>
+              </div>
+              <ViewLink to="/leads">Leads</ViewLink>
+            </div>
+            <span className={styles.bigMetricLabel}>(Count) Total CRM records</span>
+            <div className={styles.bigMetricValue}>
+              <span>{m ? totalDirectory.toLocaleString() : '—'}</span>
+            </div>
+            <div className={styles.miniDirectory}>
+              <Link to="/leads">
+                <strong>{insights?.total_leads.toLocaleString() ?? '—'}</strong>
+                <span>Leads</span>
+              </Link>
+              <Link to="/contacts">
+                <strong>{insights?.contacts.toLocaleString() ?? '—'}</strong>
+                <span>Contacts</span>
+              </Link>
+              <Link to="/companies">
+                <strong>{insights?.companies.toLocaleString() ?? '—'}</strong>
+                <span>Companies</span>
+              </Link>
+            </div>
+          </section>
+
+          <section className={styles.reportCard}>
+            <div className={styles.reportHead}>
+              <div>
+                <div className={styles.reportTitleRow}>
+                  <h2>Won Revenue ({currency})</h2>
+                  <Info size={13} />
+                </div>
+                <div className={styles.reportTags} style={{ marginTop: 6 }}>
+                  <span className={styles.reportTag}>This month</span>
+                  <span className={styles.reportTag}>Compared to | Last month</span>
+                </div>
+              </div>
+              <ViewLink to="/deals">Deals</ViewLink>
+            </div>
+            <span className={styles.bigMetricLabel}>Closed-won revenue</span>
+            <div className={styles.bigMetricValue}>
+              <span>{m ? money(wonThisMonth, currency) : '—'}</span>
+              {monthDelta !== null && (
+                <span className={`${styles.deltaPill} ${monthDelta >= 0 ? styles.isPositive : ''}`}>
+                  {monthDelta >= 0 ? `+${monthDelta}%` : `${monthDelta}%`}
+                </span>
+              )}
+            </div>
+            <span className={styles.rowMeta}>
+              {winRate !== null ? `${winRate.toFixed(1)}% win rate · ` : ''}
+              Open pipeline: {m ? money(openPipelineValue, currency) : '—'} ({stageOpen} deals)
+            </span>
+          </section>
+        </div>
+
+        <section className={styles.reportCard} id="dashboard-pipeline">
+          <div className={styles.reportHead}>
+            <div>
+              <div className={styles.reportTitleRow}>
+                <h2>Deals by Stage</h2>
+                <Info size={13} />
+              </div>
+              <div className={styles.reportTags} style={{ marginTop: 6 }}>
+                <span className={styles.reportTag}>Default pipeline</span>
+                <span className={styles.reportTag}>{stages.reduce((s, x) => s + x.count, 0)} total deals</span>
+              </div>
+            </div>
+            <ViewLink to="/deals">Open deals</ViewLink>
+          </div>
+
+          <div className={styles.barLegend}>
+            <span className={styles.barLegendItem}>
+              <i className={styles.barLegendDot} />
+              Open stages
+            </span>
+            <span className={styles.barLegendItem}>
+              <i className={`${styles.barLegendDot} ${styles.isPurple}`} />
+              Won
+            </span>
+          </div>
+
+          {!stages.length ? (
+            <Empty title="No pipeline stages yet" note="Create deals to see your stage distribution chart." />
+          ) : (
+            <div className={styles.barChartWrap}>
+              <div className={styles.barPlot}>
+                {stages.map((stage) => {
+                  const pct = Math.max(4, Math.round((stage.count / maxStageCount) * 100));
+                  return (
+                    <Link
+                      key={stage.id}
+                      to={`/deals?stage_id=${encodeURIComponent(stage.id)}`}
+                      className={styles.barCol}
+                      title={`${stage.name}: ${stage.count} deals (${money(stage.value, currency)})`}
+                    >
+                      <span className={styles.barCount}>{stage.count}</span>
+                      <div
+                        className={`${styles.barFill}${
+                          stage.category === 'won' ? ` ${styles.isWon}` : stage.category === 'lost' ? ` ${styles.isLost}` : ''
+                        }`}
+                        style={{ height: `${stage.count === 0 ? 4 : pct}%` }}
+                      />
+                    </Link>
+                  );
+                })}
+              </div>
+              <div className={styles.barAxisLabels}>
+                {stages.map((stage) => (
+                  <span key={stage.id} className={styles.barAxisLabel} title={stage.name}>
+                    {stage.name}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+        </section>
+      </div>
+
+      {/* Row 2: Revenue Over Time + Tasks */}
+      <div className={styles.hubGridTwo}>
+        <section className={styles.reportCard} id="dashboard-revenue">
+          <div className={styles.reportHead}>
+            <div>
+              <div className={styles.reportTitleRow}>
+                <h2>Revenue Closed Over Time</h2>
+                <Info size={13} />
+              </div>
+              <div className={styles.reportTags} style={{ marginTop: 6 }}>
+                <span className={styles.reportTag}>Last 6 months | Monthly</span>
+              </div>
+            </div>
+            <ViewLink to="/deals?category=won">Won deals</ViewLink>
+          </div>
+
+          <div className={styles.barChartWrap}>
+            <div className={styles.barPlot}>
+              {months.map((item) => {
+                const pct = Math.max(4, Math.round((item.value / maxRevenue) * 100));
+                return (
+                  <div key={item.key} className={styles.barCol} title={`${item.label}: ${money(item.value, currency)}`}>
+                    <span className={styles.barCount}>{item.value > 0 ? money(item.value, currency) : '0'}</span>
+                    <div
+                      className={`${styles.barFill} ${styles.isWon}`}
+                      style={{ height: `${item.value === 0 ? 4 : pct}%` }}
+                    />
+                  </div>
+                );
+              })}
+            </div>
+            <div className={styles.barAxisLabels}>
+              {months.map((item) => (
+                <span key={item.key} className={styles.barAxisLabel}>{item.label}</span>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        <section className={styles.reportCard} id="dashboard-tasks">
+          <div className={styles.reportHead}>
+            <div>
+              <div className={styles.reportTitleRow}>
+                <h2>Tasks &amp; Follow-ups</h2>
+                <Info size={13} />
+              </div>
+            </div>
+            <ViewLink to="/tasks">All tasks</ViewLink>
+          </div>
+
+          <div className={styles.cardTabs}>
+            {(
+              [
+                ['today', 'Today'],
+                ['overdue', 'Overdue'],
+                ['upcoming', 'Upcoming'],
+                ['unscheduled', 'Unscheduled'],
+              ] as const
+            ).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                className={`${styles.cardTab} ${taskView === key ? styles.isActive : ''}`}
+                onClick={() => update('tasks', key === 'today' ? '' : key)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          {taskError && <ErrorMessage message={taskError} retry={() => setTaskError('')} />}
+
+          <ResourceContent resource={tasks} rows={4}>
+            {(data) =>
+              !data.items.length ? (
+                <Empty
+                  title={`No ${taskView} tasks`}
+                  note="Everything in this view is clear."
+                  action={<Link className={styles.secondaryButton} to="/tasks?create=1">Add task</Link>}
+                />
+              ) : (
+                <div className={styles.rowList}>
+                  {data.items.slice(0, 5).map((task) => (
+                    <div className={styles.rowItem} key={task.id}>
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <button
+                          type="button"
+                          className={styles.taskCheck}
+                          disabled={pending.has(task.id)}
+                          onClick={() => void complete(task)}
+                          aria-label={`Complete ${task.title}`}
+                        >
+                          {pending.has(task.id) ? <Loader2 size={14} className={styles.spinning} /> : <Circle size={15} />}
+                        </button>
+                        <Link className={styles.rowItemLink} to={`/tasks?record=${encodeURIComponent(task.id)}`}>
+                          {task.title}
+                        </Link>
+                      </div>
+                      <span className={styles.rowMeta}>
+                        {task.due_date ? shortDate(task.due_date) : 'No date'}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )
+            }
+          </ResourceContent>
+        </section>
+      </div>
+
+      {/* Row 3: Active Deals + Today's Schedule & Recent Activity */}
+      <div className={styles.hubGridTwo}>
+        <section className={styles.reportCard} id="dashboard-deals">
+          <div className={styles.reportHead}>
+            <div>
+              <div className={styles.reportTitleRow}>
+                <h2>Active Deals</h2>
+                <Info size={13} />
+              </div>
+            </div>
+            <ViewLink to="/deals">All deals</ViewLink>
+          </div>
+
+          <div className={styles.cardTabs}>
+            {(
+              [
+                ['closing', 'Closing soon'],
+                ['past_due', 'Past due'],
+                ['inactive', 'Inactive'],
+                ['recent', 'Recent'],
+              ] as const
+            ).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                className={`${styles.cardTab} ${dealView === key ? styles.isActive : ''}`}
+                onClick={() => update('deals', key === 'closing' ? '' : key)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          <ResourceContent resource={deals} rows={4}>
+            {(data) =>
+              !data.items.length ? (
+                <Empty
+                  title="No matching deals"
+                  note="No deals match this filter right now."
+                  action={<Link className={styles.secondaryButton} to="/deals?create=1">Create deal</Link>}
+                />
+              ) : (
+                <div className={styles.rowList}>
+                  {data.items.slice(0, 5).map((deal) => (
+                    <div className={styles.rowItem} key={deal.id}>
+                      <Link className={styles.rowItemLink} to={`/deals?record=${encodeURIComponent(deal.id)}`}>
+                        {deal.name}
+                      </Link>
+                      <span className={styles.rowMeta}>
+                        {money(deal.amount ?? 0, deal.currency)} · {deal.expected_close ? shortDate(deal.expected_close) : 'No close date'}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )
+            }
+          </ResourceContent>
+        </section>
+
+        <section className={styles.reportCard}>
+          <div className={styles.reportHead}>
+            <div>
+              <div className={styles.reportTitleRow}>
+                <h2>Today&apos;s Schedule &amp; Audit Feed</h2>
+                <Info size={13} />
+              </div>
+            </div>
+            <ViewLink to="/calendar">Calendar</ViewLink>
+          </div>
+
+          <ResourceContent resource={agenda} rows={3}>
+            {(data) =>
+              data.items.length > 0 ? (
+                <div className={styles.rowList}>
+                  {data.items.map((item) => (
+                    <div className={styles.rowItem} key={item.id}>
+                      <button
+                        type="button"
+                        className={styles.rowItemLink}
+                        style={{ border: 0, background: 'transparent', padding: 0, textAlign: 'left', cursor: 'pointer' }}
+                        onClick={() => setEvent(item)}
+                      >
+                        <CalendarDays size={13} style={{ display: 'inline', marginRight: 6, color: '#ff5a1f' }} />
+                        {item.title}
+                      </button>
+                      <span className={styles.rowMeta}>{eventTime(item)}</span>
+                    </div>
+                  ))}
+                </div>
+              ) : null
+            }
+          </ResourceContent>
+
+          <ResourceContent resource={history} rows={3}>
+            {(data) =>
+              !data.items.length && !(agenda.data?.items.length) ? (
+                <Empty title="No schedule or activity yet" note="Events and CRM changes will appear here." />
+              ) : (
+                <div className={styles.rowList}>
+                  {data.items.slice(0, 4).map((record) => (
+                    <div className={styles.rowItem} key={record.id}>
+                      <Link className={styles.rowItemLink} to={`/audit?event=${encodeURIComponent(record.id)}`}>
+                        <ScrollText size={13} style={{ display: 'inline', marginRight: 6, color: '#4a38f5' }} />
+                        {actorLabel(record.actor_type)} · {record.action} {resourceLabel(record.resource_type)} ({shortID(record.resource_id)})
+                      </Link>
+                      <span className={styles.rowMeta}>{relativeAuditTime(record.created_at)}</span>
+                    </div>
+                  ))}
+                </div>
+              )
+            }
+          </ResourceContent>
+        </section>
+      </div>
+
+      {event && (
+        <AutomationDialog
+          title={event.title}
+          description={shortDate(event.start_time)}
+          onClose={() => setEvent(null)}
+        >
+          <div className="au-dialog-body">
+            <dl className="au-detail-values">
+              <div>
+                <dt><Clock3 size={13} style={{ display: 'inline', marginRight: 4 }} />Starts</dt>
+                <dd>{eventTime(event)}</dd>
+              </div>
+              {event.location && (
+                <div>
+                  <dt><MapPin size={13} style={{ display: 'inline', marginRight: 4 }} />Location</dt>
+                  <dd>{event.location}</dd>
+                </div>
+              )}
+              {event.description && (
+                <div>
+                  <dt>Notes</dt>
+                  <dd>{event.description}</dd>
+                </div>
+              )}
+            </dl>
+            {event.meeting_url && safeHttpURL(event.meeting_url) && (
+              <a
+                className={styles.primaryButton}
+                style={{ marginTop: 14 }}
+                href={safeHttpURL(event.meeting_url)!}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                <Video size={14} />
+                Open meeting
+                <ExternalLink size={12} />
+              </a>
+            )}
+          </div>
+          <div className="au-dialog-footer">
+            <button type="button" className={styles.secondaryButton} onClick={() => setEvent(null)}>Close</button>
+          </div>
+        </AutomationDialog>
+      )}
+    </div>
+  );
 }

@@ -30,16 +30,17 @@ type OAuthAuthorizationCode struct {
 	CreatedAt           time.Time  `json:"created_at"`
 }
 
-// OAuthAccessToken is an issued access token (stored hashed).
+// OAuthAccessToken is an issued access or refresh token (stored hashed).
 type OAuthAccessToken struct {
-	TokenHash   string    `json:"-"`
-	ClientID    string    `json:"client_id"`
-	WorkspaceID string    `json:"workspace_id"`
-	UserID      string    `json:"user_id"`
-	Scopes      []string  `json:"scopes"`
-	ExpiresAt   time.Time `json:"expires_at"`
+	TokenHash   string     `json:"-"`
+	TokenType   string     `json:"token_type,omitempty"`
+	ClientID    string     `json:"client_id"`
+	WorkspaceID string     `json:"workspace_id"`
+	UserID      string     `json:"user_id"`
+	Scopes      []string   `json:"scopes"`
+	ExpiresAt   time.Time  `json:"expires_at"`
 	RevokedAt   *time.Time `json:"revoked_at,omitempty"`
-	CreatedAt   time.Time `json:"created_at"`
+	CreatedAt   time.Time  `json:"created_at"`
 }
 
 // MCPToolCall records one MCP tools/call invocation for observability.

@@ -90,11 +90,19 @@ type PasswordHasher interface {
 	Verify(hash, password string) (bool, error)
 }
 
+func normalizeEmail(email string) string {
+	return strings.ToLower(strings.TrimSpace(email))
+}
+
 // OwnerBootstrap creates the first owner user and workspace. It is a no-op
 // if an owner already exists, so it is safe to call on every startup.
 func OwnerBootstrap(ctx context.Context, database *db.DB, email, password string) error {
 	if database == nil {
 		return errors.New("database is nil")
+	}
+	normalized := normalizeEmail(email)
+	if normalized == "" {
+		return errors.New("email is required")
 	}
 	if len(password) < 8 {
 		return errors.New("password must be at least 8 characters")
@@ -129,7 +137,7 @@ func OwnerBootstrap(ctx context.Context, database *db.DB, email, password string
 		_, err = tx.ExecContext(ctx,
 			`INSERT INTO users (id, workspace_id, email, password_hash, created_at, updated_at)
 			 VALUES (?, ?, ?, ?, ?, ?)`,
-			uuid.New(), wsID, email, hash, now, now)
+			uuid.New(), wsID, normalized, hash, now, now)
 		if err != nil {
 			return err
 		}
@@ -158,10 +166,11 @@ func LoginWithOptions(ctx context.Context, database *db.DB, email, password stri
 		return result, nil
 	}
 
+	normalized := normalizeEmail(email)
 	var hash string
 	var userID string
 	err := database.SQL().QueryRowContext(ctx,
-		`SELECT id, password_hash FROM users WHERE email = ?`, email).Scan(&userID, &hash)
+		`SELECT id, password_hash FROM users WHERE LOWER(email) = ?`, normalized).Scan(&userID, &hash)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			result.Reason = "invalid credentials"
@@ -245,7 +254,8 @@ func Register(ctx context.Context, database *db.DB, name, email, password string
 	if database == nil {
 		return result, errors.New("database is nil")
 	}
-	if strings.TrimSpace(email) == "" {
+	normalizedEmail := normalizeEmail(email)
+	if normalizedEmail == "" {
 		result.Reason = "email is required"
 		return result, nil
 	}
@@ -253,7 +263,7 @@ func Register(ctx context.Context, database *db.DB, name, email, password string
 		result.Reason = "password must be at least 8 characters"
 		return result, nil
 	}
-	if !strings.Contains(email, "@") {
+	if !strings.Contains(normalizedEmail, "@") {
 		result.Reason = "email looks invalid"
 		return result, nil
 	}
@@ -309,7 +319,7 @@ func Register(ctx context.Context, database *db.DB, name, email, password string
 	if _, err := tx.ExecContext(ctx,
 		`INSERT INTO users (id, workspace_id, email, display_name, password_hash, created_at, updated_at)
 		 VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		userID, workspaceID, strings.TrimSpace(email), strings.TrimSpace(name), hash, now, now); err != nil {
+		userID, workspaceID, normalizedEmail, strings.TrimSpace(name), hash, now, now); err != nil {
 		if strings.Contains(err.Error(), "UNIQUE") {
 			result.Reason = "an account with this email already exists"
 			return result, nil
@@ -354,12 +364,13 @@ func SessionMiddleware(db *db.DB, log *slog.Logger, configured ...SessionOptions
 	}
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			// Allow token-based auth to pass through: endpoints like /mcp handle
-			// Bearer tokens themselves. Only enforce session cookie when no
-			// Authorization header is present.
-			if authHeader := r.Header.Get("Authorization"); authHeader != "" && strings.HasPrefix(strings.ToLower(authHeader), "bearer ") {
-				next.ServeHTTP(w, r)
-				return
+			// Only MCP endpoints validate Bearer tokens themselves; all REST routes
+			// must establish a verified user session cookie.
+			if (r.URL.Path == "/mcp" || r.URL.Path == "/api/v1/mcp") {
+				if authHeader := r.Header.Get("Authorization"); authHeader != "" && strings.HasPrefix(strings.ToLower(authHeader), "bearer ") {
+					next.ServeHTTP(w, r)
+					return
+				}
 			}
 
 			cookie, err := r.Cookie(options.CookieName)

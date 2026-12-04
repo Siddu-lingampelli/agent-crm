@@ -251,8 +251,8 @@ html:has(.workspace), body:has(.workspace) { height: 100%; min-height: 0; overfl
   .workspace.is-collapsed .ws-sidebar-bottom { align-items: center; padding-inline: 8px; }
   .workspace.is-collapsed .ws-sidebar-bottom > .ws-nav-link { width: 44px; }
   .workspace.is-collapsed .ws-user > div { display: none; }
-  .workspace.is-collapsed .ws-user { justify-content: center; gap: 0; }
-  .workspace.is-collapsed .ws-user > .ws-icon-button { display: none; }
+  .workspace.is-collapsed .ws-user { flex-direction: column; justify-content: center; gap: 6px; }
+  .workspace.is-collapsed .ws-user > .ws-icon-button { display: inline-flex; }
   .workspace.is-collapsed .ws-collapse { width: 40px; height: 40px; display: grid; place-items: center; border-radius: 50%; }
 }
 .ws-sidebar-controls { display: flex; align-items: center; justify-content: space-between; }

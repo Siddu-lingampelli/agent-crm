@@ -1,14 +1,37 @@
 import { crmActivityLabel, crmMoney, exportCrmPage } from './crm-data';
-import { CrmHeader, CrmState, CrmPagination, CrmViewTabs, CrmDialog as Modal } from './CrmUI';
-import { workBatch, workDate, useWorkToday } from './work-data';
+import { CrmState, CrmDialog as Modal } from './CrmUI';
+import { workBatch, workDate } from './work-data';
 import { useRecordRoute } from './useRecordRoute';
-import { useState, useEffect, useCallback, useRef } from 'react';
-import { Calendar, Table as TableIcon, Kanban as KanbanIcon } from 'lucide-react';
-import { api, Lead, LeadCreateInput, LeadConvertInput, type PipelineChoice } from './api';
-import { Table, FormField, Input, Textarea, Select, Badge, ConfirmDialog, getStatusBadge, Button, DataTableToolbar, Avatar, KanbanBoard } from './components';
+import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
+import {
+  ArrowDownToLine,
+  ArrowUpFromLine,
+  ArrowUpDown,
+  Building2,
+  Calendar,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  ChevronsRight,
+  ExternalLink,
+  Filter,
+  Kanban as KanbanIcon,
+  Loader2,
+  Pencil,
+  Plus,
+  RefreshCw,
+  Search,
+  Table as TableIcon,
+  Trash2,
+  X,
+} from 'lucide-react';
+import { api, ApiError, Lead, LeadCreateInput, LeadConvertInput, type PipelineChoice } from './api';
+import { FormField, Input, Textarea, Select, Badge, ConfirmDialog, getStatusBadge, Button, Avatar, KanbanBoard } from './components';
 import { useToastActions } from './ToastContext';
 
 const DEFAULT_PAGE_SIZE = 25;
+
+type SortKey = 'updated_desc' | 'name_asc' | 'value_desc' | 'score_desc' | 'follow_up_asc';
 
 const statusOptions = [
   { value: 'new', label: 'New' },
@@ -35,9 +58,16 @@ const sourceOptions = [
   { value: 'other', label: 'Other' },
 ];
 
+const sortOptions: { value: SortKey; label: string }[] = [
+  { value: 'updated_desc', label: 'Recently updated' },
+  { value: 'name_asc', label: 'Name (A–Z)' },
+  { value: 'value_desc', label: 'Highest value' },
+  { value: 'score_desc', label: 'Highest score' },
+  { value: 'follow_up_asc', label: 'Follow-up date' },
+];
+
 export function LeadsPage() {
-  const today = useWorkToday();
-  const { success, error } = useToastActions();
+  const { success, error: toastError } = useToastActions();
   const [leads, setLeads] = useState<Lead[]>([]);
   const [pipelines, setPipelines] = useState<PipelineChoice[]>([]);
   const [conversionError, setConversionError] = useState('');
@@ -48,9 +78,17 @@ export function LeadsPage() {
   const [statusFilter, setStatusFilter] = useState('');
   const [sourceFilter, setSourceFilter] = useState('');
   const [priorityFilter, setPriorityFilter] = useState('');
+  const [sortBy, setSortBy] = useState<SortKey>('updated_desc');
+  const [filtersOpen, setFiltersOpen] = useState(true);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const requestSequence = useRef(0);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const [importFile, setImportFile] = useState<File | null>(null);
+  const [importing, setImporting] = useState(false);
+
   const [modalOpen, setModalOpen] = useState(false);
   const [editingLead, setEditingLead] = useState<Lead | null>(null);
   const [formData, setFormData] = useState<LeadCreateInput>({
@@ -74,6 +112,18 @@ export function LeadsPage() {
   const [viewMode, setViewMode] = useState<'table' | 'kanban'>('table');
 
   useEffect(() => { setSelectedIds(new Set()); }, [query, statusFilter, sourceFilter, priorityFilter, page, pageSize]);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== '/' || event.metaKey || event.ctrlKey || event.altKey) return;
+      const target = event.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable)) return;
+      event.preventDefault();
+      searchInputRef.current?.focus();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   const fetchLeads = useCallback(async () => {
     const sequence = ++requestSequence.current;
@@ -107,6 +157,22 @@ export function LeadsPage() {
     api.get<{ items: PipelineChoice[] }>('/pipelines').then(result => { if (active) setPipelines(result.items ?? []); }).catch(() => { if (active) setConversionError('Could not load pipelines. Refresh the page to retry.'); });
     return () => { active = false; };
   }, []);
+
+  const sortedLeads = useMemo(() => {
+    const items = [...leads];
+    if (sortBy === 'name_asc') {
+      items.sort((a, b) => a.display_name.localeCompare(b.display_name));
+    } else if (sortBy === 'value_desc') {
+      items.sort((a, b) => (b.estimated_value ?? 0) - (a.estimated_value ?? 0));
+    } else if (sortBy === 'score_desc') {
+      items.sort((a, b) => (b.lead_score ?? 0) - (a.lead_score ?? 0));
+    } else if (sortBy === 'follow_up_asc') {
+      items.sort((a, b) => (a.follow_up_date || '9999').localeCompare(b.follow_up_date || '9999'));
+    } else {
+      items.sort((a, b) => (b.updated_at || '').localeCompare(a.updated_at || ''));
+    }
+    return items;
+  }, [leads, sortBy]);
 
   const handleCreate = () => {
     setEditingLead(null);
@@ -165,7 +231,7 @@ export function LeadsPage() {
       success('Lead archived successfully');
       fetchLeads();
     } catch {
-      error('Failed to archive lead');
+      toastError('Failed to archive lead');
     } finally {
       setSubmitLoading(false);
       setDeleteConfirm(null);
@@ -179,13 +245,30 @@ export function LeadsPage() {
       const result = await workBatch([...selectedIds], api.leads.archive);
       setSelectedIds(new Set(result.failed));
       if (result.failed.length) {
-        error(result.succeeded.length + ' archived; ' + result.failed.length + ' failed. Retry the selected records.');
+        toastError(result.succeeded.length + ' archived; ' + result.failed.length + ' failed. Retry the selected records.');
       } else {
         success(result.succeeded.length + ' archived successfully');
       }
       await fetchLeads();
     } finally { setSubmitLoading(false); }
   };
+
+  const handleImportUpload = async () => {
+    if (!importFile || importing) return;
+    setImporting(true);
+    try {
+      await api.upload('/leads/import', importFile);
+      success('Leads imported successfully');
+      setImportFile(null);
+      if (fileInputRef.current) fileInputRef.current.value = '';
+      await fetchLeads();
+    } catch (error) {
+      toastError(error instanceof Error ? error.message : 'Import failed');
+    } finally {
+      setImporting(false);
+    }
+  };
+
   const validateForm = () => {
     const errors: Partial<LeadCreateInput> = {};
     if (!formData.first_name.trim()) errors.first_name = 'First name is required';
@@ -196,7 +279,19 @@ export function LeadsPage() {
     return Object.keys(errors).length === 0;
   };
 
-  const handleSubmit = async () => {
+  const resetLeadForm = () => {
+    setFormData({
+      display_name: '', first_name: '', last_name: '', email: '', phone: '',
+      company_name: '', company_id: '', job_title: '', status: 'new',
+      source: 'website', owner_id: '', priority: 'medium',
+      estimated_value: 0, currency: 'USD', lead_score: 0,
+      expected_close: '', follow_up_date: '', tags: [],
+      custom_fields: {}, description: '', qualification: '',
+    });
+    setFormErrors({});
+  };
+
+  const handleSubmit = async (addAnother = false) => {
     if (!validateForm()) return;
     setSubmitLoading(true);
     try {
@@ -207,15 +302,17 @@ export function LeadsPage() {
       if (editingLead) {
         await api.leads.update(editingLead.id, leadData);
         success('Lead updated successfully');
+        setModalOpen(false);
       } else {
         await api.leads.create(leadData);
         success('Lead created successfully');
+        if (addAnother) resetLeadForm();
+        else setModalOpen(false);
       }
-      setModalOpen(false);
       fetchLeads();
-    } catch (error: any) {
-      if (error.status === 400) error(error.message);
-      else error('Failed to save lead');
+    } catch (err: unknown) {
+      if (err instanceof ApiError && err.status === 400) toastError(err.message);
+      else toastError('Failed to save lead');
     } finally {
       setSubmitLoading(false);
     }
@@ -234,255 +331,640 @@ export function LeadsPage() {
       success('Lead converted successfully');
       setConvertModalOpen(false);
       fetchLeads();
-    } catch (error: any) {
-      if (error.status === 400) error(error.message);
-      else error('Failed to convert lead');
+    } catch (err: unknown) {
+      if (err instanceof ApiError && err.status === 400) toastError(err.message);
+      else toastError('Failed to convert lead');
     } finally {
       setSubmitLoading(false);
     }
   };
 
-  const columns = [
-    { key: 'display_name', header: 'Name', render: (l: Lead) => (
-      <div className="flex items-center gap-3">
-        <Avatar name={l.display_name} size="sm" />
-        <div>
-          <button className="crm-table-name" onClick={e => { e.stopPropagation(); handleEdit(l); }}>{l.display_name}</button>
-          <p className="text-xs text-tertiary">{l.email || l.job_title || 'Lead'}</p>
-        </div>
-      </div>
-    )},
-    { key: 'company_name', header: 'Company', render: (l: Lead) => l.company_name || <span className="crm-table-muted">—</span> },
-    { key: 'status', header: 'Lead status', render: (l: Lead) => <Badge variant={getStatusBadge(l.status)} size="sm" dot>{l.status}</Badge> },
-    { key: 'estimated_value', header: 'Est. Value', render: (l: Lead) => l.estimated_value != null ? (
-      <span className="font-medium">{crmMoney(l.estimated_value, l.currency)}</span>
-    ) : <span className="text-tertiary">—</span> },
-    { key: 'source', header: 'Source', render: (l: Lead) => <span className="text-secondary capitalize">{(l.source || 'Not specified').replaceAll('_', ' ')}</span> },
-    { key: 'follow_up_date', header: 'Follow Up', render: (l: Lead) => l.follow_up_date ? workDate(l.follow_up_date) : '—' },
-    { key: 'updated_at', header: 'Last activity', render: (l: Lead) => <time dateTime={l.updated_at}>{crmActivityLabel(l.updated_at)}</time> },
-  ];
-
-  const filters = [
-    { label: 'Source', value: 'source', options: sourceOptions },
-    { label: 'Priority', value: 'priority', options: priorityOptions },
-  ];
-
-  const filterValues = { source: sourceFilter, priority: priorityFilter };
   const hasActiveFilters = !!statusFilter || !!sourceFilter || !!priorityFilter;
-
-  const handleFilterChange = (key: string, value: string) => {
-    if (key === 'status') setStatusFilter(value);
-    if (key === 'source') setSourceFilter(value);
-    if (key === 'priority') setPriorityFilter(value);
-    setPage(1);
-  };
+  const activeFilterCount = Number(!!statusFilter) + Number(!!sourceFilter) + Number(!!priorityFilter);
 
   const clearFilters = () => {
     setStatusFilter('');
     setSourceFilter('');
     setPriorityFilter('');
+    setQuery('');
     setPage(1);
   };
 
-  const handleSelectionChange = (ids: Set<string>) => setSelectedIds(ids);
+  const allVisibleSelected = sortedLeads.length > 0 && sortedLeads.every((l) => selectedIds.has(l.id));
+  const toggleSelectAll = () => {
+    if (allVisibleSelected) {
+      setSelectedIds(new Set());
+    } else {
+      setSelectedIds(new Set(sortedLeads.map((l) => l.id)));
+    }
+  };
+
+  const toggleRowSelection = (id: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
 
   const kanbanColumns = [
-    { id: 'new', title: 'New', color: 'var(--color-info)', items: leads.filter(l => l.status === 'new') },
-    { id: 'qualified', title: 'Qualified', color: 'var(--color-orange)', items: leads.filter(l => l.status === 'qualified') },
-    { id: 'proposal', title: 'Proposal', color: 'var(--color-warning)', items: leads.filter(l => l.status === 'proposal') },
-    { id: 'negotiation', title: 'Negotiation', color: 'var(--color-muted-2)', items: leads.filter(l => l.status === 'negotiation') },
-    { id: 'won', title: 'Won', color: 'var(--color-success)', items: leads.filter(l => l.status === 'won') },
-    { id: 'lost', title: 'Lost', color: 'var(--color-error)', items: leads.filter(l => l.status === 'lost') },
+    { id: 'new', title: 'New', color: 'var(--color-info)', items: sortedLeads.filter(l => l.status === 'new') },
+    { id: 'qualified', title: 'Qualified', color: 'var(--color-orange)', items: sortedLeads.filter(l => l.status === 'qualified') },
+    { id: 'proposal', title: 'Proposal', color: 'var(--color-warning)', items: sortedLeads.filter(l => l.status === 'proposal') },
+    { id: 'negotiation', title: 'Negotiation', color: 'var(--color-muted-2)', items: sortedLeads.filter(l => l.status === 'negotiation') },
+    { id: 'won', title: 'Won', color: 'var(--color-success)', items: sortedLeads.filter(l => l.status === 'won') },
+    { id: 'lost', title: 'Lost', color: 'var(--color-error)', items: sortedLeads.filter(l => l.status === 'lost') },
   ];
 
-  useRecordRoute({ getRecord: api.leads.get, onCreate: handleCreate, onRecord: handleEdit, onError: message => error(message) });
+  useRecordRoute({ getRecord: api.leads.get, onCreate: handleCreate, onRecord: handleEdit, onError: message => toastError(message) });
 
   return (
-    <div className="crm-area crm-leads">
-      <CrmHeader title="Leads" recordCount={total} description="Turn the next conversation into a lasting relationship." onCreate={handleCreate} busy={loading || !!loadError} onExport={() => exportCrmPage('leads', leads, [{ key: 'display_name', label: 'display name' }, { key: 'email', label: 'email' }, { key: 'company_name', label: 'company name' }, { key: 'status', label: 'status' }, { key: 'source', label: 'source' }, { key: 'priority', label: 'priority' }, { key: 'estimated_value', label: 'estimated value' }, { key: 'currency', label: 'currency' }])} onImport={async (file) => {
-        await api.upload('/leads/import', file);
-        await fetchLeads();
-      }} />
-      <CrmViewTabs label="Lead views" current={statusFilter} onChange={value => { setStatusFilter(value); setPage(1); }} items={[{ value: '', label: 'All leads' }, ...statusOptions.map(option => ({ value: option.value, label: option.label }))]} />
-      <section className="crm-index" aria-label="leads records">
-
-      <DataTableToolbar
-        searchProps={{ query, onChange: (value: string) => { setQuery(value); setPage(1); }, placeholder: 'Search leads by name, email, company...' }}
-        filterProps={{ filters, values: filterValues, onChange: handleFilterChange, onClear: clearFilters, hasActiveFilters }}
-        viewOptions={{
-          currentView: viewMode,
-          showLabels: false,
-          views: [
-            { id: 'table', label: 'Table', icon: <TableIcon className="w-4 h-4" /> },
-            { id: 'kanban', label: 'Kanban', icon: <KanbanIcon className="w-4 h-4" /> },
-          ],
-          onChange: (view: string) => setViewMode(view as 'table' | 'kanban')
-        }}
-        bulkActions={selectedIds.size > 0 && !submitLoading ? {
-          selectedCount: selectedIds.size,
-          actions: [
-            { label: 'Archive', onClick: handleBulkArchive, variant: 'danger' },
-            { label: 'Clear selection', onClick: () => setSelectedIds(new Set()) },
-          ]
-        } : undefined}
+    <div className="crm-area crm-leads hs-crm-page">
+      <input
+        type="file"
+        ref={fileInputRef}
+        accept=".csv"
+        className="sr-only"
+        tabIndex={-1}
+        aria-hidden="true"
+        onChange={(event) => setImportFile(event.target.files?.[0] || null)}
+        disabled={importing}
       />
-      {viewMode === 'kanban' && !loading && !loadError && <p className="crm-board-note">Board shows the leads on this page. Use the page controls to see more. Drag a card or use its Move to menu.</p>}
-      <CrmState loading={loading} error={loadError} empty={!leads.length} onRetry={fetchLeads} onCreate={handleCreate} noun="leads" filtered={!!query || hasActiveFilters}>
-      {viewMode === 'table' ? (
-        <>
-          <Table
-            items={leads}
-            columns={columns}
-            onEdit={handleEdit}
-            onDelete={handleDelete}
-            onRowClick={(lead) => handleEdit(lead)}
-            loading={loading}
-            emptyMessage="No leads found. Create your first lead to get started."
-            selectable
-            selectedIds={selectedIds}
-            onSelectionChange={handleSelectionChange}
-          />
-        </>
-      ) : (
-        <KanbanBoard
-          columns={kanbanColumns}
-          renderCard={(lead) => (
-            <div className="p-3 hover:shadow-md transition-shadow cursor-pointer" onClick={() => handleEdit(lead)}>
-              <div className="flex items-start justify-between gap-2 mb-2">
-                <div className="flex-1 min-w-0">
-                  <button className="crm-board-open" onClick={e => { e.stopPropagation(); handleEdit(lead); }}>{lead.display_name}</button>
-                  {lead.company_name && <p className="text-sm text-tertiary truncate">{lead.company_name}</p>}
-                </div>
-                <Badge variant={getStatusBadge(lead.priority)} size="sm">{lead.priority}</Badge>
+
+      <header className="hs-header">
+        <div className="hs-title-group">
+          <h1 className="hs-title">Leads</h1>
+          <span className="hs-title-count">{total.toLocaleString()}</span>
+        </div>
+
+        <div className="hs-header-actions">
+          {importFile && (
+            <div className="hs-import-chip">
+              <span className="truncate">{importFile.name}</span>
+              <button type="button" className="hs-import-upload" onClick={handleImportUpload} disabled={importing}>
+                {importing ? <Loader2 size={12} className="loading-spinner" /> : 'Upload CSV'}
+              </button>
+              <button type="button" className="hs-icon-dismiss" aria-label="Cancel file" onClick={() => setImportFile(null)}>
+                <X size={13} />
+              </button>
+            </div>
+          )}
+          <button
+            type="button"
+            className="hs-circle-btn"
+            title="Import CSV"
+            aria-label="Import leads CSV"
+            onClick={() => fileInputRef.current?.click()}
+            disabled={loading || !!loadError || importing}
+          >
+            <ArrowUpFromLine size={15} />
+          </button>
+          <button
+            type="button"
+            className="hs-circle-btn"
+            title="Refresh leads"
+            aria-label="Refresh leads"
+            onClick={() => { void fetchLeads(); }}
+            disabled={loading}
+          >
+            <RefreshCw size={15} />
+          </button>
+          <button
+            type="button"
+            className="hs-primary-cta"
+            onClick={handleCreate}
+            disabled={loading || !!loadError}
+          >
+            <Plus size={15} />
+            Add lead
+          </button>
+        </div>
+      </header>
+
+      <nav className="hs-view-tabs" aria-label="Lead views">
+        {[
+          { value: '', label: 'All leads' },
+          ...statusOptions,
+        ].map((tab) => {
+          const active = statusFilter === tab.value;
+          return (
+            <button
+              key={tab.value || 'all'}
+              type="button"
+              className={active ? 'is-active' : undefined}
+              aria-pressed={active}
+              onClick={() => { setStatusFilter(tab.value); setPage(1); }}
+            >
+              <TableIcon size={13} />
+              <span>{tab.label}</span>
+            </button>
+          );
+        })}
+      </nav>
+
+      <section className="hs-workspace" aria-label="leads records">
+        <div className="hs-toolbar">
+          <div className="hs-toolbar-primary">
+            <div className="hs-toolbar-left">
+              <div className="hs-search-box">
+                <Search size={14} className="hs-search-icon" />
+                <input
+                  ref={searchInputRef}
+                  type="search"
+                  value={query}
+                  onChange={(e) => { setQuery(e.target.value); setPage(1); }}
+                  placeholder="Search ( / )"
+                  aria-label="Search leads"
+                />
               </div>
-              <div className="flex items-center gap-2 text-xs text-secondary">
-                <span className="truncate">{lead.email}</span>
-                {lead.estimated_value && (
-                   <span className="font-medium text-primary">{crmMoney(lead.estimated_value, lead.currency)}</span>
-                )}
+
+              <button
+                type="button"
+                className={`hs-pill-btn${filtersOpen || activeFilterCount > 0 ? ' is-active' : ''}`}
+                onClick={() => setFiltersOpen((open) => !open)}
+                aria-expanded={filtersOpen}
+              >
+                <Filter size={13} />
+                <span>Filter</span>
+                {activeFilterCount > 0 && <span className="hs-filter-badge">{activeFilterCount}</span>}
+              </button>
+
+              <label className="hs-sort-pill">
+                <ArrowUpDown size={13} />
+                <span>Sort by</span>
+                <select
+                  value={sortBy}
+                  onChange={(e) => setSortBy(e.target.value as SortKey)}
+                  aria-label="Sort leads by"
+                >
+                  {sortOptions.map((opt) => (
+                    <option key={opt.value} value={opt.value}>{opt.label}</option>
+                  ))}
+                </select>
+                <ChevronDown size={13} className="hs-sort-chevron" />
+              </label>
+            </div>
+
+            <div className="hs-toolbar-right">
+              <div className="hs-view-switch" role="group" aria-label="View mode">
+                <button
+                  type="button"
+                  className={viewMode === 'table' ? 'is-active' : undefined}
+                  onClick={() => setViewMode('table')}
+                  title="Table view"
+                  aria-label="Table view"
+                  aria-pressed={viewMode === 'table'}
+                >
+                  <TableIcon size={14} />
+                </button>
+                <button
+                  type="button"
+                  className={viewMode === 'kanban' ? 'is-active' : undefined}
+                  onClick={() => setViewMode('kanban')}
+                  title="Board view"
+                  aria-label="Board view"
+                  aria-pressed={viewMode === 'kanban'}
+                >
+                  <KanbanIcon size={14} />
+                </button>
               </div>
-              {lead.follow_up_date && (
-                <div className="mt-2 text-xs text-warning flex items-center gap-1">
-                  <Calendar className="w-3 h-3" />
-                  Follow up: {workDate(lead.follow_up_date)}
+            </div>
+          </div>
+
+          {filtersOpen && (
+            <div className="hs-filter-bar">
+              <label className="hs-inline-filter">
+                <select
+                  value={statusFilter}
+                  onChange={(e) => { setStatusFilter(e.target.value); setPage(1); }}
+                  aria-label="Filter by lead status"
+                >
+                  <option value="">Lead status</option>
+                  {statusOptions.map((opt) => (
+                    <option key={opt.value} value={opt.value}>{opt.label}</option>
+                  ))}
+                </select>
+                <ChevronDown size={13} />
+              </label>
+
+              <label className="hs-inline-filter">
+                <select
+                  value={sourceFilter}
+                  onChange={(e) => { setSourceFilter(e.target.value); setPage(1); }}
+                  aria-label="Filter by source"
+                >
+                  <option value="">Source</option>
+                  {sourceOptions.map((opt) => (
+                    <option key={opt.value} value={opt.value}>{opt.label}</option>
+                  ))}
+                </select>
+                <ChevronDown size={13} />
+              </label>
+
+              <label className="hs-inline-filter">
+                <select
+                  value={priorityFilter}
+                  onChange={(e) => { setPriorityFilter(e.target.value); setPage(1); }}
+                  aria-label="Filter by priority"
+                >
+                  <option value="">Priority</option>
+                  {priorityOptions.map((opt) => (
+                    <option key={opt.value} value={opt.value}>{opt.label}</option>
+                  ))}
+                </select>
+                <ChevronDown size={13} />
+              </label>
+
+              {(hasActiveFilters || query) && (
+                <button type="button" className="hs-clear-filters" onClick={clearFilters}>
+                  Clear filters
+                </button>
+              )}
+
+              {selectedIds.size > 0 && !submitLoading && (
+                <div className="hs-bulk-bar">
+                  <span className="hs-bulk-count">{selectedIds.size} selected</span>
+                  <button type="button" className="hs-bulk-danger" onClick={handleBulkArchive}>
+                    Archive
+                  </button>
+                  <button type="button" className="hs-bulk-clear" onClick={() => setSelectedIds(new Set())}>
+                    Clear
+                  </button>
                 </div>
               )}
             </div>
           )}
-          onDragEnd={async (item, _sourceColumn, targetColumn) => {
-            try {
-              await api.leads.update(item.id, { status: targetColumn as Lead['status'] });
-              success(`Lead moved to ${targetColumn}`);
-              fetchLeads();
-            } catch {
-              error('Failed to update lead status');
-            }
-          }}
-          onAddCard={(columnId) => {
-            handleCreate();
-            setFormData(prev => ({ ...prev, status: columnId as Lead['status'] }));
-          }}
-        />
-      )}
+        </div>
 
-      </CrmState>
-      {!loadError && <CrmPagination page={page} pageSize={pageSize} total={total} onPage={setPage} onSize={size => { setPageSize(size); setPage(1); }} busy={loading || submitLoading} />}
+        {viewMode === 'kanban' && !loading && !loadError && (
+          <p className="crm-board-note">Board shows the leads on this page. Drag a card between stages to update its status.</p>
+        )}
 
+        <CrmState
+          loading={loading}
+          error={loadError}
+          empty={!sortedLeads.length}
+          onRetry={fetchLeads}
+          onCreate={handleCreate}
+          noun="leads"
+          filtered={!!query || hasActiveFilters}
+        >
+          {viewMode === 'table' ? (
+            <div className="hs-table-wrap">
+              <table className="hs-table">
+                <thead>
+                  <tr>
+                    <th className="hs-col-check">
+                      <input
+                        type="checkbox"
+                        checked={allVisibleSelected}
+                        onChange={toggleSelectAll}
+                        aria-label="Select all leads on this page"
+                      />
+                    </th>
+                    <th>Name</th>
+                    <th>Email</th>
+                    <th>Phone Number</th>
+                    <th>Company</th>
+                    <th>Lead status</th>
+                    <th className="hs-col-num">Est. Value</th>
+                    <th>Last activity</th>
+                    <th className="hs-col-actions" aria-label="Actions" />
+                  </tr>
+                </thead>
+                <tbody>
+                  {sortedLeads.map((lead) => {
+                    const checked = selectedIds.has(lead.id);
+                    return (
+                      <tr
+                        key={lead.id}
+                        className={checked ? 'is-selected' : undefined}
+                        onClick={() => handleEdit(lead)}
+                      >
+                        <td className="hs-col-check" onClick={(e) => e.stopPropagation()}>
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => toggleRowSelection(lead.id)}
+                            aria-label={`Select ${lead.display_name}`}
+                          />
+                        </td>
+                        <td>
+                          <div className="hs-name-cell">
+                            <span className="hs-row-chevron" aria-hidden="true">
+                              <ChevronRight size={14} />
+                            </span>
+                            <Avatar name={lead.display_name} size="sm" />
+                            <div className="hs-name-stack">
+                              <button
+                                type="button"
+                                className="hs-record-link"
+                                onClick={(e) => { e.stopPropagation(); handleEdit(lead); }}
+                              >
+                                {lead.display_name}
+                              </button>
+                              {lead.job_title && <span className="hs-subline">{lead.job_title}</span>}
+                            </div>
+                          </div>
+                        </td>
+                        <td onClick={(e) => e.stopPropagation()}>
+                          {lead.email ? (
+                            <a href={`mailto:${lead.email}`} className="hs-email-link">
+                              <span className="truncate">{lead.email}</span>
+                              <ExternalLink size={12} />
+                            </a>
+                          ) : (
+                            <span className="hs-muted">--</span>
+                          )}
+                        </td>
+                        <td>
+                          {lead.phone ? <span className="hs-tabular">{lead.phone}</span> : <span className="hs-muted">--</span>}
+                        </td>
+                        <td>
+                          {lead.company_name ? (
+                            <span className="hs-company-cell">
+                              <Building2 size={13} />
+                              <span className="truncate">{lead.company_name}</span>
+                            </span>
+                          ) : (
+                            <span className="hs-muted">--</span>
+                          )}
+                        </td>
+                        <td>
+                          <Badge variant={getStatusBadge(lead.status)} size="sm" dot>
+                            {lead.status}
+                          </Badge>
+                        </td>
+                        <td className="hs-col-num">
+                          {lead.estimated_value != null && lead.estimated_value > 0 ? (
+                            <span className="hs-value-cell">{crmMoney(lead.estimated_value, lead.currency)}</span>
+                          ) : (
+                            <span className="hs-muted">--</span>
+                          )}
+                        </td>
+                        <td>
+                          <time dateTime={lead.updated_at} className="hs-activity-time">
+                            {crmActivityLabel(lead.updated_at)}
+                          </time>
+                        </td>
+                        <td className="hs-col-actions" onClick={(e) => e.stopPropagation()}>
+                          <div className="hs-row-actions">
+                            <button
+                              type="button"
+                              title="Edit lead"
+                              aria-label={`Edit ${lead.display_name}`}
+                              onClick={() => handleEdit(lead)}
+                            >
+                              <Pencil size={13} />
+                            </button>
+                            {!['won', 'lost'].includes(lead.status) && (
+                              <button
+                                type="button"
+                                title="Convert to deal"
+                                aria-label={`Convert ${lead.display_name}`}
+                                onClick={() => handleConvert(lead)}
+                              >
+                                <ChevronsRight size={14} />
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              className="is-danger"
+                              title="Archive lead"
+                              aria-label={`Archive ${lead.display_name}`}
+                              onClick={() => handleDelete(lead)}
+                            >
+                              <Trash2 size={13} />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <KanbanBoard
+              columns={kanbanColumns}
+              renderCard={(lead) => (
+                <div className="p-3 hover:shadow-md transition-shadow cursor-pointer" onClick={() => handleEdit(lead)}>
+                  <div className="flex items-start justify-between gap-2 mb-2">
+                    <div className="flex-1 min-w-0">
+                      <button className="crm-board-open" onClick={e => { e.stopPropagation(); handleEdit(lead); }}>{lead.display_name}</button>
+                      {lead.company_name && <p className="text-sm text-tertiary truncate">{lead.company_name}</p>}
+                    </div>
+                    <Badge variant={getStatusBadge(lead.priority)} size="sm">{lead.priority}</Badge>
+                  </div>
+                  <div className="flex items-center gap-2 text-xs text-secondary">
+                    <span className="truncate">{lead.email}</span>
+                    {lead.estimated_value != null && (
+                      <span className="font-medium text-primary">{crmMoney(lead.estimated_value, lead.currency)}</span>
+                    )}
+                  </div>
+                  {lead.follow_up_date && (
+                    <div className="mt-2 text-xs text-warning flex items-center gap-1">
+                      <Calendar className="w-3 h-3" />
+                      Follow up: {workDate(lead.follow_up_date)}
+                    </div>
+                  )}
+                </div>
+              )}
+              onDragEnd={async (item, _sourceColumn, targetColumn) => {
+                try {
+                  await api.leads.update(item.id, { status: targetColumn as Lead['status'] });
+                  success(`Lead moved to ${targetColumn}`);
+                  fetchLeads();
+                } catch {
+                  toastError('Failed to update lead status');
+                }
+              }}
+              onAddCard={(columnId) => {
+                handleCreate();
+                setFormData(prev => ({ ...prev, status: columnId as Lead['status'] }));
+              }}
+            />
+          )}
+        </CrmState>
+
+        {!loadError && (
+          <footer className="hs-footer">
+            <div className="hs-footer-left">
+              <span className="hs-total-pill">
+                {total.toLocaleString()} {total === 1 ? 'lead' : 'leads'}
+              </span>
+              {total > 0 && (
+                <div className="hs-pager">
+                  <button
+                    type="button"
+                    onClick={() => setPage(page - 1)}
+                    disabled={loading || submitLoading || page <= 1}
+                    aria-label="Previous page"
+                  >
+                    <ChevronLeft size={14} />
+                  </button>
+                  <span>Page {page} of {totalPages}</span>
+                  <button
+                    type="button"
+                    onClick={() => setPage(page + 1)}
+                    disabled={loading || submitLoading || page >= totalPages}
+                    aria-label="Next page"
+                  >
+                    <ChevronRight size={14} />
+                  </button>
+                  <select
+                    value={pageSize}
+                    onChange={(e) => { setPageSize(Number(e.target.value)); setPage(1); }}
+                    disabled={loading || submitLoading}
+                    aria-label="Leads per page"
+                  >
+                    {[25, 50, 100].map((size) => (
+                      <option key={size} value={size}>{size} per page</option>
+                    ))}
+                  </select>
+                </div>
+              )}
+            </div>
+
+            <div className="hs-footer-right">
+              <button
+                type="button"
+                className="hs-footer-icon-btn"
+                title="Refresh"
+                aria-label="Refresh leads"
+                onClick={() => { void fetchLeads(); }}
+                disabled={loading}
+              >
+                <RefreshCw size={14} />
+              </button>
+              <button
+                type="button"
+                className="hs-footer-pill-btn"
+                onClick={() => exportCrmPage('leads', sortedLeads, [
+                  { key: 'display_name', label: 'display name' },
+                  { key: 'email', label: 'email' },
+                  { key: 'phone', label: 'phone' },
+                  { key: 'company_name', label: 'company name' },
+                  { key: 'status', label: 'status' },
+                  { key: 'source', label: 'source' },
+                  { key: 'priority', label: 'priority' },
+                  { key: 'estimated_value', label: 'estimated value' },
+                  { key: 'currency', label: 'currency' },
+                ])}
+                disabled={loading || !sortedLeads.length}
+              >
+                <ArrowDownToLine size={14} />
+                Export
+              </button>
+              <button
+                type="button"
+                className="hs-footer-pill-btn"
+                onClick={() => fileInputRef.current?.click()}
+                disabled={loading || importing}
+              >
+                <ArrowUpFromLine size={14} />
+                Import
+              </button>
+            </div>
+          </footer>
+        )}
       </section>
 
-      <Modal busy={submitLoading} isOpen={modalOpen} onClose={() => setModalOpen(false)} title={editingLead ? 'Edit Lead' : 'Create Lead'} size="lg">
-        <div className="lead-dialog-form">
-          <section className="lead-dialog-section" aria-label="Contact information">
-            <div className="lead-dialog-section-heading"><h3>Contact</h3></div>
+      <Modal busy={submitLoading} isOpen={modalOpen} onClose={() => setModalOpen(false)} title={editingLead ? 'Edit Lead' : 'Create Lead'} size="lg" variant="drawer">
+        <div className="hs-drawer-form">
+          <div className="hs-drawer-body">
             <FormField label="Email" error={formErrors.email} required>
-              <Input type="email" value={formData.email} onChange={(e) => setFormData({ ...formData, email: e.target.value })} placeholder="name@company.com" />
+              <Input type="email" value={formData.email} onChange={(e) => setFormData({ ...formData, email: e.target.value })} placeholder="jane@company.com" />
             </FormField>
-            <div className="form-row-2">
-            <FormField label="First Name" error={formErrors.first_name} required>
-              <Input value={formData.first_name} onChange={(e) => setFormData({ ...formData, first_name: e.target.value })} placeholder="First name" />
+            <FormField label="First name" error={formErrors.first_name} required>
+              <Input value={formData.first_name} onChange={(e) => setFormData({ ...formData, first_name: e.target.value })} placeholder="Jane" />
             </FormField>
-            <FormField label="Last Name" error={formErrors.last_name} required>
-              <Input value={formData.last_name} onChange={(e) => setFormData({ ...formData, last_name: e.target.value })} placeholder="Last name" />
+            <FormField label="Last name" error={formErrors.last_name} required>
+              <Input value={formData.last_name} onChange={(e) => setFormData({ ...formData, last_name: e.target.value })} placeholder="Doe" />
             </FormField>
-            </div>
-            <div className="form-row-2">
-              <FormField label="Phone">
-                <Input value={formData.phone} onChange={(e) => setFormData({ ...formData, phone: e.target.value })} placeholder="+1 (555) 123-4567" />
-              </FormField>
-            </div>
-          </section>
-          <section className="lead-dialog-section" aria-label="Company information">
-            <div className="lead-dialog-section-heading"><h3>Company</h3></div>
-            <div className="form-row-2">
-              <FormField label="Company Name">
-                <Input value={formData.company_name} onChange={(e) => setFormData({ ...formData, company_name: e.target.value })} placeholder="Company name" />
-              </FormField>
-              <FormField label="Job Title">
-                <Input value={formData.job_title} onChange={(e) => setFormData({ ...formData, job_title: e.target.value })} placeholder="Job title" />
-              </FormField>
-            </div>
-          </section>
-          <section className="lead-dialog-section" aria-label="Lead qualification">
-            <div className="lead-dialog-section-heading"><h3>Lead details</h3></div>
-            <div className="form-row-2">
-            <FormField label="Status">
+            <FormField label="Phone number">
+              <Input value={formData.phone} onChange={(e) => setFormData({ ...formData, phone: e.target.value })} placeholder="+1 (555) 123-4567" />
+            </FormField>
+            <FormField label="Company">
+              <Input value={formData.company_name} onChange={(e) => setFormData({ ...formData, company_name: e.target.value })} placeholder="Acme Inc." />
+            </FormField>
+            <FormField label="Job title">
+              <Input value={formData.job_title} onChange={(e) => setFormData({ ...formData, job_title: e.target.value })} placeholder="Head of Operations" />
+            </FormField>
+            <FormField label="Lead status">
               <Select value={formData.status} onChange={(e) => setFormData({ ...formData, status: e.target.value })}>
                 {statusOptions.map((opt) => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
               </Select>
             </FormField>
-            <FormField label="Source">
-              <Select value={formData.source} onChange={(e) => setFormData({ ...formData, source: e.target.value })}>
-                {sourceOptions.map((opt) => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
-              </Select>
-            </FormField>
+            <div className="hs-drawer-inline-pair">
+              <FormField label="Estimated value">
+                <Input type="number" value={String(formData.estimated_value)} onChange={(e) => setFormData({ ...formData, estimated_value: Number(e.target.value) || 0 })} placeholder="0" />
+              </FormField>
+              <FormField label="Currency">
+                <Select value={formData.currency} onChange={(e) => setFormData({ ...formData, currency: e.target.value })}>
+                  <option value="USD">USD ($)</option>
+                  <option value="INR">INR (₹)</option>
+                  <option value="EUR">EUR (€)</option>
+                  <option value="GBP">GBP (£)</option>
+                </Select>
+              </FormField>
             </div>
-            <div className="form-row-2">
-            <FormField label="Priority">
-              <Select value={formData.priority} onChange={(e) => setFormData({ ...formData, priority: e.target.value })}>
-                {priorityOptions.map((opt) => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
-              </Select>
-            </FormField>
-            <FormField label="Estimated Value">
-              <Input type="number" value={String(formData.estimated_value)} onChange={(e) => setFormData({ ...formData, estimated_value: Number(e.target.value) || 0 })} placeholder="0" />
-            </FormField>
-            </div>
-            <div className="form-row-2">
-            <FormField label="Currency">
-              <Select value={formData.currency} onChange={(e) => setFormData({ ...formData, currency: e.target.value })}>
-                <option value="USD">USD</option>
-                <option value="EUR">EUR</option>
-                <option value="GBP">GBP</option>
-              </Select>
-            </FormField>
-            <FormField label="Lead Score">
-              <Input type="number" value={String(formData.lead_score)} onChange={(e) => setFormData({ ...formData, lead_score: Number(e.target.value) || 0 })} placeholder="0" />
-            </FormField>
+
+            <details
+              className="hs-drawer-more"
+              open={Boolean(editingLead && (formData.expected_close || formData.follow_up_date || formData.description || formData.qualification)) || undefined}
+            >
+              <summary>More details</summary>
+              <div className="hs-drawer-more-fields">
+                <FormField label="Source">
+                  <Select value={formData.source} onChange={(e) => setFormData({ ...formData, source: e.target.value })}>
+                    {sourceOptions.map((opt) => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
+                  </Select>
+                </FormField>
+                <FormField label="Priority">
+                  <Select value={formData.priority} onChange={(e) => setFormData({ ...formData, priority: e.target.value })}>
+                    {priorityOptions.map((opt) => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
+                  </Select>
+                </FormField>
+                <FormField label="Lead score">
+                  <Input type="number" value={String(formData.lead_score)} onChange={(e) => setFormData({ ...formData, lead_score: Number(e.target.value) || 0 })} placeholder="0" />
+                </FormField>
+                <FormField label="Expected close date">
+                  <Input type="date" value={formData.expected_close} onChange={(e) => setFormData({ ...formData, expected_close: e.target.value })} />
+                </FormField>
+                <FormField label="Follow up date">
+                  <Input type="date" value={formData.follow_up_date} onChange={(e) => setFormData({ ...formData, follow_up_date: e.target.value })} />
+                </FormField>
+                <FormField label="Description">
+                  <Textarea value={formData.description} onChange={(e) => setFormData({ ...formData, description: e.target.value })} placeholder="Context on this opportunity..." rows={2} />
+                </FormField>
+                <FormField label="Qualification notes">
+                  <Textarea value={formData.qualification} onChange={(e) => setFormData({ ...formData, qualification: e.target.value })} placeholder="Budget, timeline, decision maker..." rows={2} />
+                </FormField>
+              </div>
+            </details>
           </div>
-          <div className="form-row-2">
-            <FormField label="Expected Close Date">
-              <Input type="date" value={formData.expected_close} onChange={(e) => setFormData({ ...formData, expected_close: e.target.value })} />
-            </FormField>
-            <FormField label="Follow Up Date">
-              <Input type="date" value={formData.follow_up_date} onChange={(e) => setFormData({ ...formData, follow_up_date: e.target.value })} />
-            </FormField>
-            </div>
-          </section>
-          <section className="lead-dialog-section" aria-label="Lead notes">
-            <div className="lead-dialog-section-heading"><h3>Notes</h3></div>
-            <FormField label="Description">
-              <Textarea value={formData.description} onChange={(e) => setFormData({ ...formData, description: e.target.value })} placeholder="Lead description" rows={3} />
-            </FormField>
-            <FormField label="Qualification Notes">
-              <Textarea value={formData.qualification} onChange={(e) => setFormData({ ...formData, qualification: e.target.value })} placeholder="Qualification details" rows={2} />
-            </FormField>
-          </section>
-        </div>
-        <div className="modal-footer">
-          {editingLead && !['won', 'lost'].includes(editingLead.status) && <Button variant="secondary" onClick={() => handleConvert(editingLead)} disabled={submitLoading || !pipelines.length}>Convert lead</Button>}
-          <Button variant="secondary" onClick={() => setModalOpen(false)} disabled={submitLoading}>Cancel</Button>
-          <Button variant="primary" onClick={handleSubmit} disabled={submitLoading} loading={submitLoading}>
-            {editingLead ? 'Update' : 'Create'}
-          </Button>
+          <div className="hs-drawer-footer">
+            <button type="button" className="hs-btn-create" onClick={() => void handleSubmit(false)} disabled={submitLoading}>
+              {submitLoading ? 'Saving...' : editingLead ? 'Save' : 'Create'}
+            </button>
+            {!editingLead && (
+              <button type="button" className="hs-btn-secondary" onClick={() => void handleSubmit(true)} disabled={submitLoading}>
+                Create and add another
+              </button>
+            )}
+            <button type="button" className="hs-btn-secondary" onClick={() => setModalOpen(false)} disabled={submitLoading}>
+              Cancel
+            </button>
+            {editingLead && !['won', 'lost'].includes(editingLead.status) && (
+              <button type="button" className="hs-btn-purple" onClick={() => handleConvert(editingLead)} disabled={submitLoading || !pipelines.length}>
+                Convert lead
+              </button>
+            )}
+          </div>
         </div>
       </Modal>
 

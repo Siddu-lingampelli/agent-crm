@@ -12,6 +12,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -83,6 +84,22 @@ func (s *Service) RegisterClient(ctx context.Context, in RegisterClientInput, wo
 	if len(in.RedirectURIs) == 0 {
 		return nil, fmt.Errorf("redirect_uris required")
 	}
+	for _, rawURI := range in.RedirectURIs {
+		u, err := url.Parse(rawURI)
+		if err != nil || u.Scheme == "" || u.Host == "" || u.Fragment != "" {
+			return nil, fmt.Errorf("invalid redirect_uri %q", rawURI)
+		}
+		scheme := strings.ToLower(u.Scheme)
+		if scheme != "https" && scheme != "http" {
+			return nil, fmt.Errorf("unsupported redirect_uri scheme %q", u.Scheme)
+		}
+	}
+	validScopes := oauthscopes.All()
+	for _, sc := range in.Scopes {
+		if !slices.Contains(validScopes, sc) {
+			return nil, fmt.Errorf("unsupported scope %q", sc)
+		}
+	}
 	if in.WorkspaceID == "" {
 		in.WorkspaceID = workspaceID
 	}
@@ -133,26 +150,25 @@ type AuthorizeInput struct {
 	UserID              string
 }
 
-// Authorize validates an authorization request and returns the redirect URL
-// carrying a fresh code. PKCE (S256) is mandatory.
-func (s *Service) Authorize(ctx context.Context, in AuthorizeInput) (redirectURL string, err error) {
+// ValidateAuthorize validates an authorization request and returns the matched
+// client and normalized granted scopes without issuing an authorization code.
+func (s *Service) ValidateAuthorize(ctx context.Context, in AuthorizeInput) (*model.OAuthClient, []string, error) {
 	client, err := s.repo.GetClientByClientID(ctx, in.ClientID)
 	if err != nil {
-		return "", err
+		return nil, nil, err
 	}
-	if client == nil {
-		return "", fmt.Errorf("unknown client_id")
+	if client == nil || client.WorkspaceID != in.WorkspaceID {
+		return nil, nil, fmt.Errorf("unknown client_id")
 	}
 	if !slices.Contains(client.RedirectURIs, in.RedirectURI) {
-		return "", fmt.Errorf("redirect_uri not registered")
+		return nil, nil, fmt.Errorf("redirect_uri not registered")
 	}
 	if in.ResponseType != "code" {
-		return "", fmt.Errorf("unsupported response_type")
+		return nil, nil, fmt.Errorf("unsupported response_type")
 	}
 	if in.CodeChallenge == "" || !strings.EqualFold(in.CodeChallengeMethod, "S256") {
-		return "", fmt.Errorf("PKCE code_challenge (S256) required")
+		return nil, nil, fmt.Errorf("PKCE code_challenge (S256) required")
 	}
-	// requested scopes must be within the client's registered scopes
 	want := strings.Fields(in.Scope)
 	allowed := map[string]bool{}
 	for _, sc := range client.Scopes {
@@ -163,6 +179,16 @@ func (s *Service) Authorize(ctx context.Context, in AuthorizeInput) (redirectURL
 		if allowed[sc] {
 			granted = append(granted, sc)
 		}
+	}
+	return client, granted, nil
+}
+
+// Authorize validates an authorization request and returns the redirect URL
+// carrying a fresh code. PKCE (S256) is mandatory.
+func (s *Service) Authorize(ctx context.Context, in AuthorizeInput) (redirectURL string, err error) {
+	_, granted, err := s.ValidateAuthorize(ctx, in)
+	if err != nil {
+		return "", err
 	}
 	code := randString(32)
 	now := time.Now().UTC()
@@ -185,9 +211,9 @@ func (s *Service) Authorize(ctx context.Context, in AuthorizeInput) (redirectURL
 	if strings.Contains(in.RedirectURI, "?") {
 		sep = "&"
 	}
-	u := in.RedirectURI + sep + "code=" + code
+	u := in.RedirectURI + sep + "code=" + url.QueryEscape(code)
 	if in.State != "" {
-		u += "&state=" + in.State
+		u += "&state=" + url.QueryEscape(in.State)
 	}
 	return u, nil
 }
@@ -275,6 +301,9 @@ func (s *Service) refresh(ctx context.Context, in TokenInput) (*TokenResponse, e
 	if err != nil {
 		return nil, fmt.Errorf("invalid_grant: %v", err)
 	}
+	if old == nil || old.TokenType != "refresh" {
+		return nil, fmt.Errorf("invalid_grant: invalid refresh token")
+	}
 	if old.ClientID != in.ClientID {
 		return nil, fmt.Errorf("invalid_grant: client mismatch")
 	}
@@ -306,6 +335,7 @@ func (s *Service) issueTokens(ctx context.Context, clientID, workspaceID, userID
 
 	tok := &model.OAuthAccessToken{
 		TokenHash:   hashString(jwt),
+		TokenType:   "access",
 		ClientID:    clientID,
 		WorkspaceID: workspaceID,
 		UserID:      userID,
@@ -319,6 +349,7 @@ func (s *Service) issueTokens(ctx context.Context, clientID, workspaceID, userID
 	refresh := randString(32)
 	rtok := &model.OAuthAccessToken{
 		TokenHash:   hashString(refresh),
+		TokenType:   "refresh",
 		ClientID:    clientID,
 		WorkspaceID: workspaceID,
 		UserID:      userID,
@@ -326,7 +357,9 @@ func (s *Service) issueTokens(ctx context.Context, clientID, workspaceID, userID
 		ExpiresAt:   now.Add(30 * 24 * time.Hour),
 		CreatedAt:   now,
 	}
-	_ = s.repo.CreateAccessToken(ctx, rtok) // best-effort refresh token store
+	if err := s.repo.CreateAccessToken(ctx, rtok); err != nil {
+		return nil, err
+	}
 	return &TokenResponse{
 		AccessToken:  jwt,
 		TokenType:    "Bearer",
@@ -373,9 +406,13 @@ func (s *Service) ValidateAccessToken(ctx context.Context, raw string) (*permiss
 	if time.Now().Unix() >= claims.Exp {
 		return nil, fmt.Errorf("token expired")
 	}
-	// ensure the token is still tracked (not revoked)
-	if _, err := s.repo.GetAccessToken(ctx, hashString(raw)); err != nil {
+	// ensure the token is still tracked (not revoked) and is an access token
+	stored, err := s.repo.GetAccessToken(ctx, hashString(raw))
+	if err != nil {
 		return nil, err
+	}
+	if stored == nil || (stored.TokenType != "" && stored.TokenType != "access") {
+		return nil, fmt.Errorf("invalid access token")
 	}
 	return &permissions.AuthContext{
 		ActorType:   "user",

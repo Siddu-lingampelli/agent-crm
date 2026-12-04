@@ -14,8 +14,8 @@
 .au-header-actions { display:flex; align-items:center; gap:9px; flex-shrink:0; }
 .au-button { display:inline-flex; align-items:center; justify-content:center; gap:7px; border:1px solid var(--au-border); border-radius:5px; background:var(--au-paper); color:var(--au-ink); min-height:35px; padding:6px 11px; font-size:13px; font-weight:600; line-height:1.4; white-space:nowrap; }
 .au-button:hover:not(:disabled) { border-color:var(--au-ink); }
-.au-button.au-button-primary { background:var(--color-orange); border-color:var(--color-orange); color:#fff; border-radius:6px; }
-.au-button.au-button-primary:hover:not(:disabled) { background:var(--color-orange-hover); border-color:var(--color-orange-hover); color:#fff; }
+.au-button.au-button-primary { background:var(--color-orange); border-color:var(--color-orange); color:#000; border-radius:6px; }
+.au-button.au-button-primary:hover:not(:disabled) { background:var(--color-orange-hover); border-color:var(--color-orange-hover); color:#000; }
 .au-tabs { display:flex; gap:22px; border-bottom:1px solid var(--au-border); margin-bottom:16px; }
 .au-tabs button { display:flex; align-items:center; gap:7px; background:none; border:0; border-bottom:2px solid transparent; padding:0 0 10px; font-size:13px; color:inherit; }
 .au-tabs button.is-active { border-bottom-color:var(--au-orange); font-weight:600; }.au-tabs button>span { font:9px var(--font-mono); border:0; background:#f1f5f9; padding:2px 6px; border-radius:999px; }
@@ -108,8 +108,8 @@
 .automation-area:not(.work-area):not(.communications-area):not(.audit-area) .au-header p { color:#687c90; font-size:12px; }
 .automation-area:not(.work-area):not(.communications-area):not(.audit-area) .au-header-actions { gap:8px; }
 .automation-area:not(.work-area):not(.communications-area):not(.audit-area) .au-button { min-height:37px; padding:0 12px; border-color:#cbd4de; border-radius:6px; color:#40566b; font-size:12px; }
-.automation-area:not(.work-area):not(.communications-area):not(.audit-area) .au-button-primary { border-color:var(--color-orange); background:var(--color-orange); color:#fff; }
-.automation-area:not(.work-area):not(.communications-area):not(.audit-area) .au-button-primary:hover:not(:disabled) { border-color:var(--color-orange-hover); background:var(--color-orange-hover); color:#fff; }
+.automation-area:not(.work-area):not(.communications-area):not(.audit-area) .au-button-primary { border-color:var(--color-orange); background:var(--color-orange); color:#000; }
+.automation-area:not(.work-area):not(.communications-area):not(.audit-area) .au-button-primary:hover:not(:disabled) { border-color:var(--color-orange-hover); background:var(--color-orange-hover); color:#000; }
 .automation-area:not(.work-area):not(.communications-area):not(.audit-area) .au-panel { border-top-color:#dce3ea; }
 .automation-area:not(.work-area):not(.communications-area):not(.audit-area) .au-panel-heading { min-height:48px; padding:11px 0; border-bottom-color:#e5eaef; }
 .automation-area:not(.work-area):not(.communications-area):not(.audit-area) .au-panel-heading h2 { color:#344b61; font-size:14px; font-weight:650; }
@@ -151,8 +151,8 @@
 .automation-area .au-dialog :is(.form-input,.form-textarea,.form-select) { min-height:40px; padding:8px 11px; border:1px solid #cbd4de; border-radius:6px; background:#fff; color:var(--color-gray-900); font-size:13px; }
 .automation-area .au-dialog :is(.form-input,.form-textarea,.form-select):focus { border-color:#7c98b3; outline:3px solid #607b9518; outline-offset:0; }
 .automation-area .au-dialog .au-button { min-height:37px; padding:0 13px; border:1px solid #cbd4de; border-radius:6px; background:#fff; color:#40566b; font-size:12px; font-weight:600; }
-.automation-area .au-dialog .au-button-primary { border-color:var(--color-orange); background:var(--color-orange); color:#fff; }
-.automation-area .au-dialog .au-button-primary:hover:not(:disabled) { border-color:var(--color-orange-hover); background:var(--color-orange-hover); color:#fff; }
+.automation-area .au-dialog .au-button-primary { border-color:var(--color-orange); background:var(--color-orange); color:#000; }
+.automation-area .au-dialog .au-button-primary:hover:not(:disabled) { border-color:var(--color-orange-hover); background:var(--color-orange-hover); color:#000; }
 @media(max-width:600px) {
   .automation-area .au-dialog-heading { padding:16px 18px; }
   .automation-area .au-dialog-body { max-height:calc(100dvh - 170px); padding:18px; }
@@ -170,7 +170,7 @@
 .automation-area .au-dialog:has(.work-editor-form) .au-dialog-body { min-height:0; max-height:none; padding:20px 26px; overflow:auto; }
 .automation-area .au-dialog:has(.work-editor-form) .au-dialog-footer { padding:14px 26px; border-top:1px solid #e8ebef; background:#fff; }
 .automation-area .au-dialog:has(.work-editor-form) .au-dialog-footer .au-button { min-height:40px; padding-inline:16px; border-radius:7px; font-size:13px; font-weight:600; }
-.automation-area .au-dialog:has(.work-editor-form) .au-dialog-footer .au-button-primary { border-color:var(--color-orange); background:var(--color-orange); color:#fff; }
+.automation-area .au-dialog:has(.work-editor-form) .au-dialog-footer .au-button-primary { border-color:var(--color-orange); background:var(--color-orange); color:#000; }
 @media(max-width:600px) {
   .automation-area .au-dialog:has(.work-editor-form) { width:calc(100vw - 20px); height:calc(100dvh - 24px); max-height:calc(100dvh - 24px); }
   .automation-area .au-dialog:has(.work-editor-form) .au-dialog-heading { padding-inline:18px; }
@@ -228,8 +228,8 @@
 .automation-area:not(.communications-area):not(.work-area):not(.audit-area) .au-dialog > .au-dialog-body { max-height:calc(100dvh - 150px); overflow:auto; padding:18px 22px; color:#26394d; }
 .automation-area:not(.communications-area):not(.work-area):not(.audit-area) .au-dialog-footer { min-height:57px; flex-shrink:0; align-items:center; gap:8px; padding:10px 22px; border-top:1px solid #dfe5eb; background:#fff; }
 .automation-area:not(.communications-area):not(.work-area):not(.audit-area) .au-dialog .au-button { min-height:36px; padding:0 14px; border:1px solid #cbd4de; border-radius:6px; background:#fff; color:#40566b; font-size:13px; font-weight:600; }
-.automation-area:not(.communications-area):not(.work-area):not(.audit-area) .au-dialog .au-button-primary { border-color:var(--color-orange); background:var(--color-orange); color:#fff; }
-.automation-area:not(.communications-area):not(.work-area):not(.audit-area) .au-dialog .au-button-primary:hover:not(:disabled) { border-color:var(--color-orange-hover); background:var(--color-orange-hover); color:#fff; }
+.automation-area:not(.communications-area):not(.work-area):not(.audit-area) .au-dialog .au-button-primary { border-color:var(--color-orange); background:var(--color-orange); color:#000; }
+.automation-area:not(.communications-area):not(.work-area):not(.audit-area) .au-dialog .au-button-primary:hover:not(:disabled) { border-color:var(--color-orange-hover); background:var(--color-orange-hover); color:#000; }
 .automation-area:not(.communications-area):not(.work-area):not(.audit-area) .au-dialog .au-dialog-danger-action { border-color:#b91c1c; background:#b91c1c; color:#fff; }
 .automation-area:not(.communications-area):not(.work-area):not(.audit-area) .au-dialog .au-dialog-danger-action:hover:not(:disabled) { border-color:#991b1b; background:#991b1b; }
 .automation-area:not(.communications-area):not(.work-area):not(.audit-area) .au-dialog .form-label { margin-bottom:5px; color:#40566b; font-size:12px; font-weight:600; }

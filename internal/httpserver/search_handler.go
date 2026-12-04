@@ -28,6 +28,10 @@ func (h *SearchHandler) Search(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	actor := getAuth(r)
+	if actor.ActorID == "" {
+		jsonutil.Error(w, http.StatusUnauthorized, "unauthorized", "authentication required")
+		return
+	}
 
 	query := r.URL.Query().Get("q")
 	if query == "" {

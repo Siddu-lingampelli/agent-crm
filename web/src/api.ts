@@ -10,6 +10,48 @@ export class ApiError extends Error {
   }
 }
 
+function hasControlChar(value: string): boolean {
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) return true;
+  }
+  return false;
+}
+
+export function safeInternalPath(candidate: unknown, fallback = '/dashboard'): string {
+  if (typeof candidate !== 'string') return fallback;
+  if (!candidate.startsWith('/') || candidate.startsWith('//') || candidate.includes('\\') || hasControlChar(candidate)) {
+    return fallback;
+  }
+  try {
+    const parsed = new URL(candidate, window.location.origin);
+    if (parsed.origin !== window.location.origin) return fallback;
+    if (parsed.pathname === '/login' || parsed.pathname === '/signup') return fallback;
+    return `${parsed.pathname}${parsed.search}${parsed.hash}`;
+  } catch {
+    return fallback;
+  }
+}
+
+export function safeHttpUrl(candidate: unknown, options: { allowRelative?: boolean } = {}): string | null {
+  if (typeof candidate !== 'string') return null;
+  const trimmed = candidate.trim();
+  if (!trimmed || hasControlChar(trimmed)) return null;
+  if (options.allowRelative && trimmed.startsWith('/')) {
+    const resolved = safeInternalPath(trimmed, '');
+    return resolved || null;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if ((parsed.protocol === 'http:' || parsed.protocol === 'https:') && parsed.host) {
+      return parsed.toString();
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 function readCookie(name: string): string | undefined {
   const match = document.cookie.match(new RegExp('(?:^|; )' + name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '=([^;]*)'));
   return match ? decodeURIComponent(match[1]) : undefined;
@@ -34,20 +76,37 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   });
 
   if (!response.ok) {
-    const error = await response.json().catch(() => ({ message: response.statusText }));
-    throw new ApiError(response.status, error.error?.message || error.message || response.statusText);
+    const text = await response.text().catch(() => '');
+    let message = response.statusText || `Request failed (${response.status})`;
+    if (text) {
+      try {
+        const parsed = JSON.parse(text);
+        message = parsed?.error?.message || parsed?.message || message;
+      } catch {
+        message = text.slice(0, 200);
+      }
+    }
+    throw new ApiError(response.status, message);
   }
 
-  if (response.status === 204) {
+  if (response.status === 204 || response.status === 205) {
     return undefined as T;
   }
 
-  return response.json();
+  const text = await response.text();
+  if (!text) {
+    return undefined as T;
+  }
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    throw new ApiError(response.status, 'Invalid JSON response from server');
+  }
 }
 
 export const api = {
   // Generic HTTP methods for admin pages
-  get: <T>(path: string, options?: { params?: Record<string, any> }) => {
+  get: <T>(path: string, options?: { params?: Record<string, any>; signal?: AbortSignal }) => {
     const searchParams = new URLSearchParams();
     if (options?.params) {
       Object.entries(options.params).forEach(([key, value]) => {
@@ -55,7 +114,7 @@ export const api = {
       });
     }
     const query = searchParams.toString();
-    return request<T>(`${path}${query ? `?${query}` : ''}`);
+    return request<T>(`${path}${query ? `?${query}` : ''}`, { signal: options?.signal });
   },
   post: <T>(path: string, data?: any) => request<T>(path, { method: 'POST', body: JSON.stringify(data) }),
   upload: <T>(path: string, file: File, field = 'file') => {
@@ -68,7 +127,7 @@ export const api = {
   // API Keys
   apiKeys: {
     createMCPKey: (agentId: string, name?: string) => request<{ key: string; api_key: ApiKey }>(`/api-keys/mcp-key`, { method: 'POST', body: JSON.stringify({ agent_id: agentId, name }) }),
-    delete: (id: string) => request<void>(`/api-keys/${id}?action=delete`, { method: 'DELETE' }),
+    delete: (id: string) => request<void>(`/api-keys/${encodeURIComponent(id)}?action=delete`, { method: 'DELETE' }),
   },
   // MCP server: connections, tokens, and per-tool activity.
   mcp: {
@@ -95,10 +154,10 @@ export const api = {
       }
       return request<{ items: Company[]; total: number; limit: number; offset: number }>(`/companies?${searchParams}`);
     },
-    get: (id: string) => request<Company>(`/companies/${id}`),
+    get: (id: string, signal?: AbortSignal) => request<Company>(`/companies/${encodeURIComponent(id)}`, { signal }),
     create: (data: CompanyCreateInput) => request<Company>(`/companies/create`, { method: 'POST', body: JSON.stringify(data) }),
-    update: (id: string, data: CompanyUpdateInput) => request<Company>(`/companies/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
-    archive: (id: string) => request<void>(`/companies/${id}`, { method: 'DELETE' }),
+    update: (id: string, data: CompanyUpdateInput) => request<Company>(`/companies/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(data) }),
+    archive: (id: string) => request<void>(`/companies/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   },
 
   // Contacts
@@ -112,10 +171,10 @@ export const api = {
       }
       return request<{ items: Contact[]; total: number; limit: number; offset: number }>(`/contacts?${searchParams}`);
     },
-    get: (id: string) => request<Contact>(`/contacts/${id}`),
+    get: (id: string, signal?: AbortSignal) => request<Contact>(`/contacts/${encodeURIComponent(id)}`, { signal }),
     create: (data: ContactCreateInput) => request<Contact>(`/contacts/create`, { method: 'POST', body: JSON.stringify(data) }),
-    update: (id: string, data: ContactUpdateInput) => request<Contact>(`/contacts/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
-    archive: (id: string) => request<void>(`/contacts/${id}`, { method: 'DELETE' }),
+    update: (id: string, data: ContactUpdateInput) => request<Contact>(`/contacts/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(data) }),
+    archive: (id: string) => request<void>(`/contacts/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   },
 
   // Leads
@@ -129,11 +188,11 @@ export const api = {
       }
       return request<{ items: Lead[]; total: number; limit: number; offset: number }>(`/leads?${searchParams}`);
     },
-    get: (id: string) => request<Lead>(`/leads/${id}`),
+    get: (id: string, signal?: AbortSignal) => request<Lead>(`/leads/${encodeURIComponent(id)}`, { signal }),
     create: (data: LeadCreateInput) => request<Lead>(`/leads/create`, { method: 'POST', body: JSON.stringify(data) }),
-    update: (id: string, data: LeadUpdateInput) => request<Lead>(`/leads/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
-    archive: (id: string) => request<void>(`/leads/${id}`, { method: 'DELETE' }),
-    convert: (id: string, data: LeadConvertInput) => request<Lead>(`/leads/${id}/convert`, { method: 'POST', body: JSON.stringify(data) }),
+    update: (id: string, data: LeadUpdateInput) => request<Lead>(`/leads/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(data) }),
+    archive: (id: string) => request<void>(`/leads/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+    convert: (id: string, data: LeadConvertInput) => request<Lead>(`/leads/${encodeURIComponent(id)}/convert`, { method: 'POST', body: JSON.stringify(data) }),
   },
 
   // Deals
@@ -147,10 +206,10 @@ export const api = {
       }
       return request<{ items: Deal[]; total: number; limit: number; offset: number }>(`/deals?${searchParams}`);
     },
-    get: (id: string) => request<Deal>(`/deals/${id}`),
+    get: (id: string, signal?: AbortSignal) => request<Deal>(`/deals/${encodeURIComponent(id)}`, { signal }),
     create: (data: DealCreateInput) => request<Deal>(`/deals/create`, { method: 'POST', body: JSON.stringify(data) }),
-    update: (id: string, data: DealUpdateInput) => request<Deal>(`/deals/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
-    archive: (id: string) => request<void>(`/deals/${id}`, { method: 'DELETE' }),
+    update: (id: string, data: DealUpdateInput) => request<Deal>(`/deals/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(data) }),
+    archive: (id: string) => request<void>(`/deals/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   },
 
   // Tasks
@@ -164,11 +223,11 @@ export const api = {
       }
       return request<{ items: Task[]; total: number; limit: number; offset: number }>(`/tasks?${searchParams}`);
     },
-    get: (id: string) => request<Task>(`/tasks/${id}`),
+    get: (id: string, signal?: AbortSignal) => request<Task>(`/tasks/${encodeURIComponent(id)}`, { signal }),
     create: (data: TaskCreateInput) => request<Task>(`/tasks/create`, { method: 'POST', body: JSON.stringify(data) }),
-    update: (id: string, data: TaskUpdateInput) => request<Task>(`/tasks/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
-    archive: (id: string) => request<void>(`/tasks/${id}`, { method: 'DELETE' }),
-    complete: (id: string) => request<Task>(`/tasks/${id}/complete`, { method: 'POST' }),
+    update: (id: string, data: TaskUpdateInput) => request<Task>(`/tasks/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(data) }),
+    archive: (id: string) => request<void>(`/tasks/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+    complete: (id: string) => request<Task>(`/tasks/${encodeURIComponent(id)}/complete`, { method: 'POST' }),
   },
 
   // Projects
@@ -182,10 +241,10 @@ export const api = {
       }
       return request<{ items: Project[]; total: number; limit: number; offset: number }>(`/projects?${searchParams}`);
     },
-    get: (id: string) => request<Project>(`/projects/${id}`),
+    get: (id: string, signal?: AbortSignal) => request<Project>(`/projects/${encodeURIComponent(id)}`, { signal }),
     create: (data: ProjectCreateInput) => request<Project>(`/projects/create`, { method: 'POST', body: JSON.stringify(data) }),
-    update: (id: string, data: ProjectUpdateInput) => request<Project>(`/projects/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
-    archive: (id: string) => request<void>(`/projects/${id}`, { method: 'DELETE' }),
+    update: (id: string, data: ProjectUpdateInput) => request<Project>(`/projects/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(data) }),
+    archive: (id: string) => request<void>(`/projects/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   },
 
   // Search
@@ -203,12 +262,12 @@ export const api = {
       }
       return request<{ items: Email[]; total: number; limit: number; offset: number }>(`/emails?${searchParams}`);
     },
-    get: (id: string) => request<Email>(`/emails/${id}`),
+    get: (id: string, signal?: AbortSignal) => request<Email>(`/emails/${encodeURIComponent(id)}`, { signal }),
     create: (data: EmailCreateInput) => request<Email>(`/emails/create`, { method: 'POST', body: JSON.stringify(data) }),
-    update: (id: string, data: EmailUpdateInput) => request<Email>(`/emails/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
-    archive: (id: string) => request<void>(`/emails/${id}`, { method: 'DELETE' }),
-    approve: (id: string) => request<Email>(`/emails/${id}/approve`, { method: 'POST' }),
-    send: (id: string) => request<Email>(`/emails/${id}/send`, { method: 'POST' }),
+    update: (id: string, data: EmailUpdateInput) => request<Email>(`/emails/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(data) }),
+    archive: (id: string) => request<void>(`/emails/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+    approve: (id: string) => request<Email>(`/emails/${encodeURIComponent(id)}/approve`, { method: 'POST' }),
+    send: (id: string) => request<Email>(`/emails/${encodeURIComponent(id)}/send`, { method: 'POST' }),
     retryFailed: () => request<{ retried: number }>(`/emails/retry`, { method: 'POST' }),
   },
 
@@ -218,9 +277,9 @@ export const api = {
     oauthConnect: (provider: string) => request<{ authorization_url: string; provider: string }>(`/mail/oauth/connect`, { method: 'POST', body: JSON.stringify({ provider }) }),
     listConnections: () => request<{ items: MailConnection[] }>(`/mail/connections`),
     createConnection: (data: MailConnectionCreateInput) => request<MailConnection>(`/mail/connections/create`, { method: 'POST', body: JSON.stringify(data) }),
-    updateConnection: (id: string, data: MailConnectionUpdateInput) => request<MailConnection>(`/mail/connections/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
-    deleteConnection: (id: string) => request<void>(`/mail/connections/${id}`, { method: 'DELETE' }),
-    testConnection: (id: string) => request<void>(`/mail/connections/${id}/test`, { method: 'POST' }),
+    updateConnection: (id: string, data: MailConnectionUpdateInput) => request<MailConnection>(`/mail/connections/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(data) }),
+    deleteConnection: (id: string) => request<void>(`/mail/connections/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+    testConnection: (id: string) => request<void>(`/mail/connections/${encodeURIComponent(id)}/test`, { method: 'POST' }),
     sync: () => request<{ ok: boolean }>(`/mail/sync`, { method: 'POST' }),
   },
 
@@ -235,22 +294,22 @@ export const api = {
       }
       return request<{ items: InboundMessage[]; total: number; limit: number; offset: number }>(`/inbox?${searchParams}`);
     },
-    get: (id: string) => request<InboundMessage>(`/inbox/${id}`),
+    get: (id: string, signal?: AbortSignal) => request<InboundMessage>(`/inbox/${encodeURIComponent(id)}`, { signal }),
     update: (id: string, data: { is_read?: boolean; is_archived?: boolean; related_type?: string; related_id?: string }) =>
-      request<InboundMessage>(`/inbox/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
+      request<InboundMessage>(`/inbox/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(data) }),
   },
 
   // Email engagement tracking
-  emailTracking: (emailId: string) => request<{ tracking: EmailTracking; events: EmailEvent[] }>(`/emails/${emailId}/tracking`),
+  emailTracking: (emailId: string) => request<{ tracking: EmailTracking; events: EmailEvent[] }>(`/emails/${encodeURIComponent(emailId)}/tracking`),
 
   // Email Templates
   emailTemplates: {
     list: () => request<{ items: EmailTemplate[] }>(`/email-templates`),
-    get: (id: string) => request<EmailTemplate>(`/email-templates/${id}`),
+    get: (id: string, signal?: AbortSignal) => request<EmailTemplate>(`/email-templates/${encodeURIComponent(id)}`, { signal }),
     create: (data: EmailTemplateCreateInput) => request<EmailTemplate>(`/email-templates/create`, { method: 'POST', body: JSON.stringify(data) }),
-    update: (id: string, data: Partial<EmailTemplateCreateInput>) => request<EmailTemplate>(`/email-templates/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
-    archive: (id: string) => request<void>(`/email-templates/${id}`, { method: 'DELETE' }),
-    apply: (id: string, data: EmailApplyTemplateInput) => request<Email>(`/email-templates/${id}/apply`, { method: 'POST', body: JSON.stringify(data) }),
+    update: (id: string, data: Partial<EmailTemplateCreateInput>) => request<EmailTemplate>(`/email-templates/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(data) }),
+    archive: (id: string) => request<void>(`/email-templates/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+    apply: (id: string, data: EmailApplyTemplateInput) => request<Email>(`/email-templates/${encodeURIComponent(id)}/apply`, { method: 'POST', body: JSON.stringify(data) }),
   },
 
   // Calendar
@@ -264,10 +323,10 @@ export const api = {
       }
       return request<{ items: CalendarEvent[]; total: number; limit: number; offset: number }>(`/calendar?${searchParams}`);
     },
-    get: (id: string) => request<CalendarEvent>(`/calendar/${id}`),
+    get: (id: string, signal?: AbortSignal) => request<CalendarEvent>(`/calendar/${encodeURIComponent(id)}`, { signal }),
     create: (data: CalendarCreateInput) => request<CalendarEvent>(`/calendar/create`, { method: 'POST', body: JSON.stringify(data) }),
-    update: (id: string, data: CalendarUpdateInput) => request<CalendarEvent>(`/calendar/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
-    archive: (id: string) => request<void>(`/calendar/${id}`, { method: 'DELETE' }),
+    update: (id: string, data: CalendarUpdateInput) => request<CalendarEvent>(`/calendar/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(data) }),
+    archive: (id: string) => request<void>(`/calendar/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   },
 
   // Workflows
@@ -281,11 +340,11 @@ export const api = {
       }
       return request<{ items: Workflow[]; total: number; limit: number; offset: number }>(`/workflows?${searchParams}`);
     },
-    get: (id: string) => request<Workflow>(`/workflows/${id}`),
+    get: (id: string, signal?: AbortSignal) => request<Workflow>(`/workflows/${encodeURIComponent(id)}`, { signal }),
     create: (data: WorkflowCreateInput) => request<Workflow>(`/workflows/create`, { method: 'POST', body: JSON.stringify(data) }),
-    update: (id: string, data: WorkflowUpdateInput) => request<Workflow>(`/workflows/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
-    archive: (id: string) => request<void>(`/workflows/${id}`, { method: 'DELETE' }),
-    execute: (id: string, triggerData?: Record<string, any>) => request<WorkflowExecution>(`/workflows/${id}/execute`, { method: 'POST', body: JSON.stringify(triggerData || {}) }),
+    update: (id: string, data: WorkflowUpdateInput) => request<Workflow>(`/workflows/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(data) }),
+    archive: (id: string) => request<void>(`/workflows/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+    execute: (id: string, triggerData?: Record<string, any>) => request<WorkflowExecution>(`/workflows/${encodeURIComponent(id)}/execute`, { method: 'POST', body: JSON.stringify(triggerData || {}) }),
     listExecutions: (params?: { workflow_id?: string; limit?: number; offset?: number }) => {
       const searchParams = new URLSearchParams();
       if (params) {
@@ -295,7 +354,7 @@ export const api = {
       }
       return request<WorkflowExecution[]>(`/workflow-executions?${searchParams}`);
     },
-    getExecution: (id: string) => request<WorkflowExecution>(`/workflow-executions/${id}`),
+    getExecution: (id: string, signal?: AbortSignal) => request<WorkflowExecution>(`/workflow-executions/${encodeURIComponent(id)}`, { signal }),
   },
 
   // Integrations
@@ -309,13 +368,13 @@ export const api = {
       }
       return request<{ items: Integration[]; total: number; limit: number; offset: number }>(`/integrations?${searchParams}`);
     },
-    get: (id: string) => request<Integration>(`/integrations/${id}`),
+    get: (id: string, signal?: AbortSignal) => request<Integration>(`/integrations/${encodeURIComponent(id)}`, { signal }),
     create: (data: IntegrationCreateInput) => request<Integration>(`/integrations/create`, { method: 'POST', body: JSON.stringify(data) }),
-    update: (id: string, data: IntegrationUpdateInput) => request<Integration>(`/integrations/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
-    archive: (id: string) => request<void>(`/integrations/${id}`, { method: 'DELETE' }),
-    updateCredentials: (id: string, credentials: string) => request<void>(`/integrations/${id}/credentials`, { method: 'POST', body: JSON.stringify({ credentials }) }),
-    sync: (id: string) => request<void>(`/integrations/${id}/sync`, { method: 'POST' }),
-    test: (id: string) => request<void>(`/integrations/${id}/test`, { method: 'POST' }),
+    update: (id: string, data: IntegrationUpdateInput) => request<Integration>(`/integrations/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(data) }),
+    archive: (id: string) => request<void>(`/integrations/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+    updateCredentials: (id: string, credentials: string) => request<void>(`/integrations/${encodeURIComponent(id)}/credentials`, { method: 'POST', body: JSON.stringify({ credentials }) }),
+    sync: (id: string) => request<void>(`/integrations/${encodeURIComponent(id)}/sync`, { method: 'POST' }),
+    test: (id: string) => request<void>(`/integrations/${encodeURIComponent(id)}/test`, { method: 'POST' }),
     listLogs: (id: string, params?: { limit?: number }) => {
       const searchParams = new URLSearchParams();
       if (params) {
@@ -323,13 +382,13 @@ export const api = {
           if (value !== undefined && value !== null) searchParams.set(key, String(value));
         });
       }
-      return request<{ items: SyncLog[] }>(`/integrations/${id}/logs?${searchParams}`);
+      return request<{ items: SyncLog[] }>(`/integrations/${encodeURIComponent(id)}/logs?${searchParams}`);
     },
   },
 
   // Webhooks
   webhooks: {
-    list: (params?: { status?: string; limit?: number; offset?: number; sort?: string; order?: string }) => {
+    list: (params?: { q?: string; status?: string; limit?: number; offset?: number; sort?: string; order?: string }) => {
       const searchParams = new URLSearchParams();
       if (params) {
         Object.entries(params).forEach(([key, value]) => {
@@ -338,11 +397,11 @@ export const api = {
       }
       return request<{ items: Webhook[]; total: number; limit: number; offset: number }>(`/webhooks?${searchParams}`);
     },
-    get: (id: string) => request<Webhook>(`/webhooks/${id}`),
+    get: (id: string, signal?: AbortSignal) => request<Webhook>(`/webhooks/${encodeURIComponent(id)}`, { signal }),
     create: (data: WebhookCreateInput) => request<Webhook>(`/webhooks/create`, { method: 'POST', body: JSON.stringify(data) }),
-    update: (id: string, data: WebhookUpdateInput) => request<Webhook>(`/webhooks/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
-    archive: (id: string) => request<void>(`/webhooks/${id}`, { method: 'DELETE' }),
-    test: (id: string) => request<void>(`/webhooks/${id}/test`, { method: 'POST' }),
+    update: (id: string, data: WebhookUpdateInput) => request<Webhook>(`/webhooks/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(data) }),
+    archive: (id: string) => request<void>(`/webhooks/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+    test: (id: string) => request<void>(`/webhooks/${encodeURIComponent(id)}/test`, { method: 'POST' }),
   },
 };
 

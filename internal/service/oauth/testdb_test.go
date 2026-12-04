@@ -29,6 +29,9 @@ func openTestDB(t *testing.T) (*sql.DB, error) {
 			return nil, err
 		}
 	}
+	if _, err := db.Exec(`ALTER TABLE oauth_access_tokens ADD COLUMN token_type TEXT NOT NULL DEFAULT 'access'`); err != nil {
+		return nil, err
+	}
 	t.Cleanup(func() { _ = db.Close() })
 	return db, nil
 }

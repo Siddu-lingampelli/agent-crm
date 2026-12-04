@@ -526,18 +526,19 @@ func (s *Service) PollConnection(ctx context.Context, c *model.MailConnection) (
 		}
 		// Fetch the most recent N messages.
 		limit := uint32(s.cfg.FetchLimit)
-		seqset := new(imap.SeqSet)
-		from := m.Messages - limit + 1
-		if from < 1 {
-			from = 1
+		var from uint32 = 1
+		if limit > 0 && m.Messages > limit {
+			from = m.Messages - limit + 1
 		}
+		seqset := new(imap.SeqSet)
 		seqset.AddRange(from, m.Messages)
 		items := []imap.FetchItem{imap.FetchUid, imap.FetchEnvelope, imap.FetchFlags, imap.FetchInternalDate, "BODY[]"}
 		ch := make(chan *imap.Message, 10)
 		done := make(chan error, 1)
-		go func() { done <- cl.UidFetch(seqset, items, ch) }()
+		go func() { done <- cl.Fetch(seqset, items, ch) }()
+		var insertErr error
 		for msg := range ch {
-			if msg == nil {
+			if msg == nil || insertErr != nil {
 				continue
 			}
 			in, perr := parseIMAPMessage(msg)
@@ -550,13 +551,17 @@ func (s *Service) PollConnection(ctx context.Context, c *model.MailConnection) (
 			linkRelated(ctx, s, c.WorkspaceID, in)
 			inserted, ierr := s.repo.InsertInbound(ctx, in)
 			if ierr != nil {
-				return ierr
+				insertErr = ierr
+				continue
 			}
 			if inserted {
 				newCount++
 			}
 		}
-		return <-done
+		if err := <-done; err != nil {
+			return err
+		}
+		return insertErr
 	})
 	return newCount, err
 }

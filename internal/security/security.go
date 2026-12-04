@@ -139,15 +139,19 @@ func RateLimitMiddleware(config SecurityConfig, log *slog.Logger) func(http.Hand
 func RequestSizeMiddleware(config SecurityConfig, log *slog.Logger) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			maxBytes := config.MaxRequestBodySize
+			if config.MaxUploadSize > maxBytes && (r.URL.Path == "/api/v1/admin/backup/import" || strings.HasSuffix(r.URL.Path, "/import")) {
+				maxBytes = config.MaxUploadSize
+			}
 			// Check Content-Length header
-			if r.ContentLength > config.MaxRequestBodySize {
-				log.Warn("request body too large", "content_length", r.ContentLength, "max", config.MaxRequestBodySize, "ip", getClientIP(r))
+			if r.ContentLength > maxBytes {
+				log.Warn("request body too large", "content_length", r.ContentLength, "max", maxBytes, "ip", getClientIP(r))
 				http.Error(w, "Request body too large", http.StatusRequestEntityTooLarge)
 				return
 			}
 
 			// Wrap body reader with a limit reader
-			r.Body = http.MaxBytesReader(w, r.Body, config.MaxRequestBodySize)
+			r.Body = http.MaxBytesReader(w, r.Body, maxBytes)
 
 			next.ServeHTTP(w, r)
 		})

@@ -310,31 +310,34 @@ function HeroProductShowcase({ reduce }: { reduce: boolean }) {
   const wfRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    if (reduce) return;
     const timer = window.setInterval(() => {
       setToolIdx((prev) => (prev + 1) % sampleMcpTools.length);
     }, 3200);
     return () => window.clearInterval(timer);
-  }, []);
+  }, [reduce]);
 
   useEffect(() => {
     if (activeNav !== 'Workflows' || reduce || !wfRef.current) return;
     const nodes = wfRef.current.querySelectorAll('.tq-wf-node');
     const paths = wfRef.current.querySelectorAll('.tq-wf-draw-path');
-    animate(nodes, {
+    const anims: Array<{ revert: () => void }> = [];
+    anims.push(animate(nodes, {
       translateY: [12, 0],
       opacity: [0, 1],
       duration: 420,
       delay: stagger(110),
       ease: 'outExpo',
-    });
+    }));
     if (paths.length > 0) {
-      animate(svg.createDrawable(paths), {
+      anims.push(animate(svg.createDrawable(paths), {
         draw: ['0 0', '0 1'],
         duration: 560,
         delay: stagger(150, { start: 100 }),
         ease: 'outQuad',
-      });
+      }));
     }
+    return () => anims.forEach((a) => a.revert());
   }, [activeNav, pulseSeed, reduce]);
 
   const visibleRows = openOnly
@@ -627,22 +630,26 @@ function DarkEngineSlab({ reduce }: { reduce: boolean }) {
   useEffect(() => {
     if (!slabRef.current || reduce) return;
     const bars = slabRef.current.querySelectorAll<HTMLElement>('.tq-slab-bar-fill');
+    const anims: Array<{ revert: () => void }> = [];
     const obs = new IntersectionObserver(
       (entries) => {
         if (entries.some((e) => e.isIntersecting)) {
-          animate(bars, {
+          anims.push(animate(bars, {
             scaleY: [0, 1],
             duration: 680,
             delay: stagger(75),
             ease: 'outExpo',
-          });
+          }));
           obs.disconnect();
         }
       },
       { threshold: 0.25 }
     );
     obs.observe(slabRef.current);
-    return () => obs.disconnect();
+    return () => {
+      obs.disconnect();
+      anims.forEach((a) => a.revert());
+    };
   }, [reduce]);
 
   return (
@@ -713,25 +720,27 @@ function ShoulderCardRecordsPreview({ reduce }: { reduce: boolean }) {
 
   useEffect(() => {
     if (!panelRef.current || reduce) return;
+    const anims: Array<{ revert: () => void }> = [];
     const items = panelRef.current.querySelectorAll('.tq-cw-anim');
     if (items.length > 0) {
-      animate(items, {
+      anims.push(animate(items, {
         translateY: [10, 0],
         opacity: [0, 1],
         duration: 420,
         delay: stagger(65),
         ease: 'outExpo',
-      });
+      }));
     }
     const fills = panelRef.current.querySelectorAll('.tq-cw-bar-fill');
     if (fills.length > 0) {
-      animate(fills, {
+      anims.push(animate(fills, {
         scaleX: [0, 1],
         duration: 620,
         delay: stagger(80),
         ease: 'outExpo',
-      });
+      }));
     }
+    return () => anims.forEach((a) => a.revert());
   }, [mode, reduce]);
 
   return (
@@ -853,27 +862,28 @@ function ShoulderCardWorkflowPreview({ reduce }: { reduce: boolean }) {
     if (!wrapRef.current || reduce) return;
     const paths = wrapRef.current.querySelectorAll('.tq-card-wf-path');
     const dots = wrapRef.current.querySelectorAll('.tq-card-wf-pulse');
+    const anims: Array<{ revert: () => void }> = [];
     const obs = new IntersectionObserver(
       (entries) => {
         if (entries.some((e) => e.isIntersecting)) {
           if (paths.length > 0) {
-            animate(svg.createDrawable(paths), {
+            anims.push(animate(svg.createDrawable(paths), {
               draw: ['0 0', '0 1'],
               duration: 720,
               delay: stagger(160),
               ease: 'outExpo',
-            });
+            }));
           }
           dots.forEach((dot, idx) => {
             const targetPath = paths[idx];
             if (targetPath) {
-              animate(dot, {
+              anims.push(animate(dot, {
                 ...svg.createMotionPath(targetPath),
                 duration: 2000,
                 delay: idx * 380,
                 loop: true,
                 ease: 'linear',
-              });
+              }));
             }
           });
           obs.disconnect();
@@ -882,7 +892,10 @@ function ShoulderCardWorkflowPreview({ reduce }: { reduce: boolean }) {
       { threshold: 0.25 }
     );
     obs.observe(wrapRef.current);
-    return () => obs.disconnect();
+    return () => {
+      obs.disconnect();
+      anims.forEach((a) => a.revert());
+    };
   }, [reduce]);
 
   const nodes = [
@@ -949,24 +962,26 @@ function ShoulderCardOpsPreview({ reduce }: { reduce: boolean }) {
 
   useEffect(() => {
     if (!stageRef.current || reduce) return;
+    const anims: Array<{ revert: () => void }> = [];
     const curve = stageRef.current.querySelector('.tq-ops-sparkline-path');
     if (curve) {
-      animate(svg.createDrawable(curve), {
+      anims.push(animate(svg.createDrawable(curve), {
         draw: ['0 0', '0 1'],
         duration: 850,
         ease: 'outExpo',
-      });
+      }));
     }
     const items = stageRef.current.querySelectorAll('.tq-ops-anim');
     if (items.length > 0) {
-      animate(items, {
+      anims.push(animate(items, {
         translateY: [8, 0],
         opacity: [0, 1],
         duration: 420,
         delay: stagger(70),
         ease: 'outExpo',
-      });
+      }));
     }
+    return () => anims.forEach((a) => a.revert());
   }, [view, reduce]);
 
   return (
@@ -1084,34 +1099,36 @@ function ArchitectureShowcase({ reduce }: { reduce: boolean }) {
 
   useEffect(() => {
     if (reduce || !colsRef.current) return;
+    const anims: Array<{ revert: () => void }> = [];
     const cols = colsRef.current.querySelectorAll('.tq-arch-col');
-    animate(cols, {
+    anims.push(animate(cols, {
       translateY: [14, 0],
       opacity: [0, 1],
       duration: 420,
       delay: stagger(75),
       ease: 'outExpo',
-    });
+    }));
 
     if (signalRef.current) {
       const busPath = signalRef.current.querySelector('.tq-arch-bus-path');
       const pulseDot = signalRef.current.querySelector('.tq-arch-bus-dot');
       if (busPath) {
-        animate(svg.createDrawable(busPath), {
+        anims.push(animate(svg.createDrawable(busPath), {
           draw: ['0 0', '0 1'],
           duration: 600,
           ease: 'outExpo',
-        });
+        }));
       }
       if (busPath && pulseDot) {
-        animate(pulseDot, {
+        anims.push(animate(pulseDot, {
           ...svg.createMotionPath(busPath),
           duration: 2800,
           loop: true,
           ease: 'linear',
-        });
+        }));
       }
     }
+    return () => anims.forEach((a) => a.revert());
   }, [step, reduce]);
 
   return (
@@ -1435,12 +1452,15 @@ function SelfHostCrosshairShowcase({ reduce }: { reduce: boolean }) {
 
   useEffect(() => {
     if (reduce || !statementRef.current) return;
-    animate(statementRef.current, {
+    const anim = animate(statementRef.current, {
       translateY: [10, 0],
       opacity: [0, 1],
       duration: 420,
       ease: 'outExpo',
     });
+    return () => {
+      anim.revert();
+    };
   }, [step, reduce]);
 
   return (
@@ -1535,6 +1555,10 @@ export function HomePage() {
   const heroSectionRef = useRef<HTMLElement>(null);
   const pointerRafRef = useRef<number>(0);
 
+  useEffect(() => () => {
+    if (pointerRafRef.current) window.cancelAnimationFrame(pointerRafRef.current);
+  }, []);
+
   const handleHeroPointerMove = (e: React.PointerEvent<HTMLElement>) => {
     if (reduce || e.pointerType !== 'mouse' || !heroSectionRef.current) return;
     const target = heroSectionRef.current;
@@ -1597,19 +1621,20 @@ export function HomePage() {
     }
 
     const revealEls = Array.from(rootRef.current.querySelectorAll<HTMLElement>('[data-reveal]'));
+    const revealAnims: Array<{ revert: () => void }> = [];
     const observer = new IntersectionObserver(
       (entries) => {
         const visible = entries
           .filter((entry) => entry.isIntersecting)
           .map((entry) => entry.target as HTMLElement);
         if (visible.length > 0) {
-          animate(visible, {
+          revealAnims.push(animate(visible, {
             translateY: [22, 0],
             opacity: [0, 1],
             duration: 580,
             delay: stagger(80),
             ease: 'outExpo',
-          });
+          }));
           visible.forEach((el) => observer.unobserve(el));
         }
       },
@@ -1620,6 +1645,7 @@ export function HomePage() {
     return () => {
       tl.revert();
       observer.disconnect();
+      revealAnims.forEach((a) => a.revert());
     };
   }, [reduce]);
 

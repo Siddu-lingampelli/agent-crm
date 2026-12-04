@@ -1230,7 +1230,7 @@
 
   .pagination-page-active {
     background: var(--color-orange);
-    color: var(--color-white);
+    color: var(--color-black);
   }
 
   .pagination-page-active:hover {

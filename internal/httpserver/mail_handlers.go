@@ -18,10 +18,10 @@ import (
 // MailHandler wraps the mail service for HTTP.
 type MailHandler struct {
 	svc *mail.Service
-	// syncMu/syncing keep at most one manual poll in flight, so a client cannot
-	// spawn an unbounded number of goroutines all polling the same mailboxes.
+	// syncMu/syncing keep at most one manual poll per workspace in flight, so a
+	// client cannot spawn unbounded polling goroutines without blocking other tenants.
 	syncMu  sync.Mutex
-	syncing bool
+	syncing map[string]bool
 }
 
 // NewMailHandler returns a handler for mail endpoints.
@@ -148,36 +148,39 @@ func (h *MailHandler) SyncNow(w http.ResponseWriter, r *http.Request) {
 	}
 	// Single-flight: without this, one caller looping this endpoint spawns an
 	// unbounded number of detached goroutines all polling the same mailboxes.
-	if !h.beginSync() {
+	if !h.beginSync(actor.WorkspaceID) {
 		jsonutil.Error(w, http.StatusConflict, "sync_in_progress", "a sync is already running")
 		return
 	}
 	// Run in background with a detached context: the request returns immediately
 	// and the poll is not cancelled if the client disconnects mid-request.
-	go func() {
-		defer h.endSync()
+	go func(wsID string) {
+		defer h.endSync(wsID)
 		// Poll only the caller's workspace: a manual sync is a user action, so it
 		// must not log in to another tenant's mailboxes or consume their quota.
-		h.svc.PollWorkspace(context.Background(), actor.WorkspaceID)
-	}()
+		h.svc.PollWorkspace(context.Background(), wsID)
+	}(actor.WorkspaceID)
 	jsonutil.Write(w, http.StatusOK, map[string]any{"ok": true, "actor": actor.ActorID})
 }
 
-// beginSync/endSync enforce one in-flight poll, mirroring the MCP tool's guard.
-func (h *MailHandler) beginSync() bool {
+// beginSync/endSync enforce one in-flight poll per workspace, mirroring the MCP tool's guard.
+func (h *MailHandler) beginSync(workspaceID string) bool {
 	h.syncMu.Lock()
 	defer h.syncMu.Unlock()
-	if h.syncing {
+	if h.syncing == nil {
+		h.syncing = make(map[string]bool)
+	}
+	if h.syncing[workspaceID] {
 		return false
 	}
-	h.syncing = true
+	h.syncing[workspaceID] = true
 	return true
 }
 
-func (h *MailHandler) endSync() {
+func (h *MailHandler) endSync(workspaceID string) {
 	h.syncMu.Lock()
 	defer h.syncMu.Unlock()
-	h.syncing = false
+	delete(h.syncing, workspaceID)
 }
 
 // ---------- inbox ----------
@@ -314,7 +317,8 @@ func (h *MailHandler) ListOAuthProviders(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	if _, err := h.svc.ListConnections(r.Context(), getAuth(r)); err != nil {
-		// just checking auth scope
+		h.handleError(w, err)
+		return
 	}
 	out := []map[string]any{}
 	for _, p := range mail.Providers() {
@@ -370,15 +374,29 @@ func (h *MailHandler) OAuthCallback(w http.ResponseWriter, r *http.Request) {
 	// cannot be read from the query string.
 	wsID, userID, provider, err := h.svc.ResolveState(r.Context(), state)
 	if err != nil {
-		http.Redirect(w, r, "/inbox?mail_error="+url.QueryEscape(err.Error()), http.StatusFound)
+		http.Redirect(w, r, "/inbox?mail_error="+url.QueryEscape(safeMailOAuthError(err)), http.StatusFound)
 		return
 	}
 	conn, err := h.svc.CompleteConnect(r.Context(), wsID, userID, provider, state, code)
 	if err != nil {
-		http.Redirect(w, r, "/inbox?mail_error="+url.QueryEscape(err.Error()), http.StatusFound)
+		http.Redirect(w, r, "/inbox?mail_error="+url.QueryEscape(safeMailOAuthError(err)), http.StatusFound)
 		return
 	}
 	http.Redirect(w, r, "/inbox?mail_connected="+url.QueryEscape(conn.Name), http.StatusFound)
+}
+
+func safeMailOAuthError(err error) string {
+	msg := strings.ToLower(err.Error())
+	switch {
+	case strings.Contains(msg, "expired"):
+		return "OAuth session expired; please try connecting again"
+	case strings.Contains(msg, "not found") || strings.Contains(msg, "state"):
+		return "Invalid or expired OAuth state"
+	case strings.Contains(msg, "not configured") || strings.Contains(msg, "unknown provider"):
+		return "Mail provider is not configured"
+	default:
+		return "Mail authorization failed"
+	}
 }
 
 // clientIP returns the caller's network identity for a public, unauthenticated

@@ -111,7 +111,7 @@ func (h *AdminHandler) MCPToolStats(w http.ResponseWriter, r *http.Request) {
 	}
 	stats, err := h.oauthRepo.MCPToolCallStats(r.Context(), actor.WorkspaceID, since)
 	if err != nil {
-		jsonutil.Error(w, http.StatusInternalServerError, "internal_error", err.Error())
+		jsonutil.Error(w, http.StatusInternalServerError, "internal_error", "failed to load MCP tool call stats")
 		return
 	}
 	if stats == nil {
@@ -142,7 +142,7 @@ func (h *AdminHandler) MCPToolCalls(w http.ResponseWriter, r *http.Request) {
 	}
 	calls, err := h.oauthRepo.ListMCPToolCalls(r.Context(), actor.WorkspaceID, limit)
 	if err != nil {
-		jsonutil.Error(w, http.StatusInternalServerError, "internal_error", err.Error())
+		jsonutil.Error(w, http.StatusInternalServerError, "internal_error", "failed to load MCP tool calls")
 		return
 	}
 	if calls == nil {
@@ -767,7 +767,7 @@ func (h *AdminHandler) BackupImport(w http.ResponseWriter, r *http.Request) {
 	defer conn.Close()
 	// Attach the uploaded database
 	if _, err := conn.ExecContext(r.Context(), "ATTACH DATABASE ? AS import_db", tmpPath); err != nil {
-		jsonutil.Error(w, http.StatusInternalServerError, "internal_error", fmt.Sprintf("cannot attach uploaded database: %v", err))
+		jsonutil.Error(w, http.StatusInternalServerError, "internal_error", "cannot attach uploaded database")
 		return
 	}
 	defer func() { _, _ = conn.ExecContext(context.Background(), "DETACH DATABASE import_db") }()
@@ -807,13 +807,13 @@ func (h *AdminHandler) BackupImport(w http.ResponseWriter, r *http.Request) {
 		targetColumns, err := sqliteTableColumns(tx, "main", t)
 		if err != nil {
 			_ = tx.Rollback()
-			jsonutil.Error(w, http.StatusInternalServerError, "internal_error", fmt.Sprintf("cannot inspect current table %s: %v", t, err))
+			jsonutil.Error(w, http.StatusInternalServerError, "internal_error", fmt.Sprintf("cannot inspect current table %s", t))
 			return
 		}
 		sourceColumns, err := sqliteTableColumns(tx, "import_db", t)
 		if err != nil {
 			_ = tx.Rollback()
-			jsonutil.Error(w, http.StatusInternalServerError, "internal_error", fmt.Sprintf("cannot inspect uploaded table %s: %v", t, err))
+			jsonutil.Error(w, http.StatusInternalServerError, "internal_error", fmt.Sprintf("cannot inspect uploaded table %s", t))
 			return
 		}
 		sourceByName := make(map[string]string, len(sourceColumns))
@@ -853,7 +853,7 @@ func (h *AdminHandler) BackupImport(w http.ResponseWriter, r *http.Request) {
 		statement := fmt.Sprintf("INSERT INTO %s (%s) SELECT %s FROM import_db.%s%s", quoteSQLiteIdentifier(t), strings.Join(destNames, ", "), strings.Join(sourceExprs, ", "), quoteSQLiteIdentifier(t), where)
 		if _, err := tx.Exec(statement, append(queryArgs, whereArgs...)...); err != nil {
 			_ = tx.Rollback()
-			jsonutil.Error(w, http.StatusInternalServerError, "internal_error", fmt.Sprintf("cannot import data into table %s: %v", t, err))
+			jsonutil.Error(w, http.StatusInternalServerError, "internal_error", fmt.Sprintf("cannot import data into table %s", t))
 			return
 		}
 		importedTables++
@@ -861,7 +861,7 @@ func (h *AdminHandler) BackupImport(w http.ResponseWriter, r *http.Request) {
 	// Commit the whole import
 	if err := tx.Commit(); err != nil {
 		_ = tx.Rollback()
-		jsonutil.Error(w, http.StatusInternalServerError, "internal_error", fmt.Sprintf("import transaction failed: %v", err))
+		jsonutil.Error(w, http.StatusInternalServerError, "internal_error", "import transaction failed")
 		return
 	}
 	// Checkpoint WAL to make it durable and clean

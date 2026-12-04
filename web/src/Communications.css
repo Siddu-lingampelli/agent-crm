@@ -88,8 +88,8 @@
 .communications-area .cm-header p { color:#687c90; font-size:12px; }
 .communications-area .cm-header .au-header-actions { gap:8px; }
 .communications-area .cm-header .au-button { min-height:37px; padding:0 12px; border-color:#cbd4de; border-radius:6px; color:#40566b; font-size:12px; }
-.communications-area .cm-header .au-button-primary { border-color:var(--color-orange); background:var(--color-orange); color:#fff; }
-.communications-area .cm-header .au-button-primary:hover:not(:disabled) { border-color:var(--color-orange-hover); background:var(--color-orange-hover); color:#fff; }
+.communications-area .cm-header .au-button-primary { border-color:var(--color-orange); background:var(--color-orange); color:#000; }
+.communications-area .cm-header .au-button-primary:hover:not(:disabled) { border-color:var(--color-orange-hover); background:var(--color-orange-hover); color:#000; }
 .communications-area .au-toolbar { gap:8px; padding:10px 0; border-bottom-color:#e1e6ec; }
 .communications-area .au-toolbar .au-search { min-height:38px; border:1px solid #cbd5df; border-radius:7px; background:#fff; box-shadow:0 1px 2px #263b5008; }
 .communications-area .au-toolbar .au-search input { color:#33475b; font-size:13px; }

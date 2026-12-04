@@ -8,7 +8,7 @@ import {
   BarChart3, PieChart, LineChart, FileText, FolderOpen,
   Home, ChevronRight as ChevronRightIcon, AlertTriangle, Info, Briefcase, Grid, Table as TableIcon, Kanban as KanbanIcon, CheckCircle2, Calendar as CalendarIcon, Flag as FlagIcon, AlertCircle, CheckCircle, Inbox
 } from 'lucide-react';
-import { api } from './api';
+import { api, safeHttpUrl } from './api';
 import { createPortal } from 'react-dom';
 
 // ============================================
@@ -750,7 +750,8 @@ export function Pagination({
   showPageSize = true,
   showTotal = true,
 }: PaginationProps) {
-  if (totalPages <= 1) return null;
+  const canShowPageSize = Boolean(showPageSize && onPageSizeChange && totalItems > 0);
+  if (totalPages <= 1 && !canShowPageSize) return null;
 
   const pages = Array.from({ length: Math.min(totalPages, 5) }, (_, i) => {
     if (totalPages <= 5) return i + 1;
@@ -762,12 +763,12 @@ export function Pagination({
   return (
     <div className="pagination">
       <div className="flex items-center gap-4">
-        {showTotal && (
+        {showTotal && totalItems > 0 && (
           <span className="pagination-info">
             Showing {(currentPage - 1) * pageSize + 1} to {Math.min(currentPage * pageSize, totalItems)} of {totalItems}
           </span>
         )}
-        {showPageSize && onPageSizeChange && (
+        {canShowPageSize && onPageSizeChange && (
           <select
             value={pageSize}
             onChange={(e) => onPageSizeChange(Number(e.target.value))}
@@ -780,35 +781,37 @@ export function Pagination({
           </select>
         )}
       </div>
-      <div className="pagination-controls">
-        <button
-          onClick={() => onPageChange(currentPage - 1)}
-          disabled={currentPage === 1}
-          className="pagination-btn"
-          aria-label="Previous page"
-        >
-          <ChevronLeft className="w-5 h-5" />
-        </button>
-        {pages.map((page) => (
+      {totalPages > 1 && (
+        <div className="pagination-controls">
           <button
-            key={page}
-            onClick={() => onPageChange(page)}
-            className={`pagination-page ${page === currentPage ? 'pagination-page-active' : ''}`}
-            aria-label={`Page ${page}`}
-            aria-current={page === currentPage ? 'page' : undefined}
+            onClick={() => onPageChange(currentPage - 1)}
+            disabled={currentPage === 1}
+            className="pagination-btn"
+            aria-label="Previous page"
           >
-            {page}
+            <ChevronLeft className="w-5 h-5" />
           </button>
-        ))}
-        <button
-          onClick={() => onPageChange(currentPage + 1)}
-          disabled={currentPage === totalPages}
-          className="pagination-btn"
-          aria-label="Next page"
-        >
-          <ChevronRight className="w-5 h-5" />
-        </button>
-      </div>
+          {pages.map((page) => (
+            <button
+              key={page}
+              onClick={() => onPageChange(page)}
+              className={`pagination-page ${page === currentPage ? 'pagination-page-active' : ''}`}
+              aria-label={`Page ${page}`}
+              aria-current={page === currentPage ? 'page' : undefined}
+            >
+              {page}
+            </button>
+          ))}
+          <button
+            onClick={() => onPageChange(currentPage + 1)}
+            disabled={currentPage === totalPages}
+            className="pagination-btn"
+            aria-label="Next page"
+          >
+            <ChevronRight className="w-5 h-5" />
+          </button>
+        </div>
+      )}
     </div>
   );
 }
@@ -821,12 +824,13 @@ export function SearchFilter({ query, onQueryChange, placeholder = 'Search...', 
   return (
     <div className={`search-filter-bar ${className}`}>
       <div className="search-input-wrapper">
-        <Search className="search-icon" />
+        <Search className="search-icon" aria-hidden="true" />
         <input
           type="search"
           value={query}
           onChange={(e) => onQueryChange(e.target.value)}
           placeholder={placeholder}
+          aria-label={placeholder}
           className="search-input"
         />
       </div>
@@ -840,6 +844,7 @@ export function SearchFilter({ query, onQueryChange, placeholder = 'Search...', 
               onChange={(e) => onFilterChange?.(filter.value, e.target.value)}
               className="filter-select"
               placeholder={filter.placeholder}
+              aria-label={filter.label}
             />
           );
         }
@@ -849,6 +854,7 @@ export function SearchFilter({ query, onQueryChange, placeholder = 'Search...', 
             value={filterValues[filter.value] || ''}
             onChange={(e) => onFilterChange?.(filter.value, e.target.value)}
             className="filter-select"
+            aria-label={filter.label}
           >
             <option value="">All {filter.label}</option>
             {filter.options.map((opt) => (
@@ -873,6 +879,7 @@ export function SearchFilter({ query, onQueryChange, placeholder = 'Search...', 
 export function ConfirmDialog({ isOpen, onClose, onConfirm, title, message, confirmText = 'Confirm', cancelText = 'Cancel', variant = 'danger', loading = false, destructive = true }: ConfirmDialogProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
+  const messageId = useId();
   const returnFocusRef = useRef<HTMLElement | null>(null);
   useEffect(() => {
     if (!isOpen) return;
@@ -903,13 +910,13 @@ export function ConfirmDialog({ isOpen, onClose, onConfirm, title, message, conf
           if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
           else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
         }
-      }} role="alertdialog" aria-modal="true" aria-labelledby={titleId} aria-describedby="confirm-message" tabIndex={-1}>
+      }} role="alertdialog" aria-modal="true" aria-labelledby={titleId} aria-describedby={messageId} tabIndex={-1}>
         <div className="modal-header">
           <div className="confirm-dialog-heading"><h2 id={titleId} className="modal-title">{title}</h2></div>
           <button onClick={onClose} disabled={loading} className="modal-close" aria-label="Close confirmation"><X className="w-5 h-5" /></button>
         </div>
         <div className="modal-body">
-          <p id="confirm-message" className="confirm-dialog-message">{message}</p>
+          <p id={messageId} className="confirm-dialog-message">{message}</p>
         </div>
         <div className="modal-footer">
           <button onClick={onClose} disabled={loading} className="btn-secondary">{cancelText}</button>
@@ -948,14 +955,27 @@ export function Dropdown({ trigger, items, align = 'right', offset = 4 }: Dropdo
         setIsOpen(false);
       }
     };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setIsOpen(false);
+      }
+    };
 
     document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
   }, []);
 
   return (
     <div className="dropdown" ref={dropdownRef}>
-      <div onClick={() => setIsOpen(!isOpen)}>
+      <div
+        onClick={() => setIsOpen(!isOpen)}
+        aria-expanded={isOpen}
+        aria-haspopup="menu"
+      >
         {trigger}
       </div>
       {isOpen && (
@@ -996,6 +1016,7 @@ export function Dropdown({ trigger, items, align = 'right', offset = 4 }: Dropdo
 // ============================================
 
 export function Tabs({ tabs, activeTab, onChange, variant = 'default', className = '' }: TabsProps) {
+  const baseId = useId();
   const variantStyles = {
     default: 'border-b border-gray-200',
     pills: 'gap-1 bg-gray-100 p-1 rounded-lg',
@@ -1025,8 +1046,8 @@ export function Tabs({ tabs, activeTab, onChange, variant = 'default', className
             className={`tab-trigger ${triggerStyles[variant]} ${activeTab === tab.id ? activeStyles[variant] : ''} ${tab.disabled ? 'opacity-50 cursor-not-allowed' : ''}`}
             role="tab"
             aria-selected={activeTab === tab.id}
-            aria-controls={`panel-${tab.id}`}
-            id={`tab-${tab.id}`}
+            aria-controls={`${baseId}-panel-${tab.id}`}
+            id={`${baseId}-tab-${tab.id}`}
           >
             {tab.icon && <span className="flex items-center gap-2">{tab.icon}</span>}
             {tab.label}
@@ -1038,7 +1059,7 @@ export function Tabs({ tabs, activeTab, onChange, variant = 'default', className
           </button>
         ))}
       </div>
-      <div id={`panel-${activeTab}`} role="tabpanel" aria-labelledby={`tab-${activeTab}`} className="tab-content">
+      <div id={`${baseId}-panel-${activeTab}`} role="tabpanel" aria-labelledby={`${baseId}-tab-${activeTab}`} className="tab-content">
         {tabs.find(t => t.id === activeTab)?.children}
       </div>
     </div>
@@ -1123,7 +1144,18 @@ export function AvatarGroup({ avatars, max = 5, className = '' }: AvatarGroupPro
 
 export function StatCard({ title, value, icon, iconColor, trend, loading, onClick, className = '' }: StatCardProps) {
   return (
-    <div className={`stat-card ${onClick ? 'cursor-pointer' : ''} ${className}`} onClick={onClick}>
+    <div
+      className={`stat-card ${onClick ? 'cursor-pointer' : ''} ${className}`}
+      onClick={onClick}
+      role={onClick ? 'button' : undefined}
+      tabIndex={onClick ? 0 : undefined}
+      onKeyDown={onClick ? (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          onClick();
+        }
+      } : undefined}
+    >
       <div className="stat-card-header">
         <span className="stat-card-title">{title}</span>
         <div className={`stat-card-icon p-2 rounded-lg ${iconColor}`}>
@@ -1438,7 +1470,7 @@ export function CardGrid({ children, columns = 3, gap = 6, className = '' }: { c
 // ============================================
 
 export { api } from './api';
-export type { Column, TableProps, ModalProps, FormFieldProps, BadgeProps, PaginationProps, SearchFilterProps, FilterConfig, Toast, ToastContainerProps, ConfirmDialogProps, DropdownProps, DropdownItem, TabsProps, TabConfig, AvatarProps, AvatarGroupProps, StatCardProps, EmptyStateProps, BreadcrumbItem, BreadcrumbsProps, KPIMetric, DataTableToolbarProps };
+export type { Column, TableProps, ModalProps, FormFieldProps, BadgeProps, PaginationProps, SearchFilterProps, FilterConfig, ConfirmDialogProps, DropdownProps, DropdownItem, TabsProps, TabConfig, AvatarProps, AvatarGroupProps, StatCardProps, EmptyStateProps, BreadcrumbItem, BreadcrumbsProps, KPIMetric, DataTableToolbarProps };
 
 export function Button({ variant = 'primary', size = 'md', children, className = '', loading = false, disabled, ...props }: {
   variant?: 'primary' | 'secondary' | 'ghost' | 'danger' | 'outline';
@@ -1518,7 +1550,11 @@ export function ActivityFeed({ activities }: { activities: any[] }) {
             <div className="activity-header">
               <span className="activity-user">{activity.user_name}</span>
               <span className="activity-action">{activity.action}</span>
-              <a href={activity.target_url} className="activity-target">{activity.target}</a>
+              {safeHttpUrl(activity.target_url, { allowRelative: true }) ? (
+                <a href={safeHttpUrl(activity.target_url, { allowRelative: true })!} className="activity-target">{activity.target}</a>
+              ) : (
+                <span className="activity-target">{activity.target}</span>
+              )}
               <span className="activity-time">{activity.time}</span>
             </div>
             <p className="activity-description">{activity.description}</p>

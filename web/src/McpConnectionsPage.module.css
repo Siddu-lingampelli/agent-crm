@@ -64,3 +64,129 @@
 .table td { padding:11px 12px; border-bottom-color:#edf0f3; color:#33475b; font-size:12px; }
 .filterSelect { min-height:34px; border-color:#d2dbe4; border-radius:6px; color:#40566b; font-size:12px; }
 @media(max-width:560px) { .page :global(.ad-page-header) { align-items:flex-start; } .connectionSummary { padding-block:11px; } }
+
+
+/* ---------- TORQ 4-Color SaaS Polish ---------- */
+.connectionSummary {
+  padding: 16px 20px;
+  border: 1px solid #e5e1d8;
+  border-radius: 12px;
+  background: #ffffff;
+}
+
+.endpointBlock > span,
+.connectionFacts dt {
+  font-size: 11px;
+  font-weight: 600;
+  color: #6b6560;
+}
+
+.endpointBlock code {
+  color: #3728c9;
+  font-size: 13px;
+}
+
+.connectionFacts > div {
+  border-color: #e5e1d8;
+}
+
+.connectionFacts dd {
+  font-size: 13px;
+  font-weight: 600;
+  color: #1c1c1c;
+}
+
+.connectionFacts dd i {
+  background: #ff5a1f;
+}
+
+.metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  border-bottom: 0;
+}
+
+.metric {
+  flex-direction: column;
+  gap: 6px;
+  padding: 15px 18px;
+  border: 1px solid #e5e1d8;
+  border-radius: 12px;
+  background: #ffffff;
+}
+
+.metric:first-child {
+  padding-left: 18px;
+  border-left: 1px solid #e5e1d8;
+}
+
+.metric > span {
+  font-size: 12px;
+  font-weight: 600;
+  color: #6b6560;
+}
+
+.metric > strong {
+  font-size: 22px;
+  font-weight: 700;
+  color: #1c1c1c;
+}
+
+.metricWarning > strong {
+  color: #ff5a1f;
+}
+
+.dataPanel {
+  border: 1px solid #e5e1d8 !important;
+  border-radius: 12px !important;
+  background: #ffffff !important;
+  overflow: hidden;
+}
+
+.dataPanel :global(.ad-panel-header) {
+  padding: 15px 20px;
+  border-bottom: 1px solid #e5e1d8;
+}
+
+.dataPanel :global(.ad-panel-header h2) {
+  font-size: 15px;
+  font-weight: 700;
+  color: #1c1c1c;
+}
+
+.dataPanel :global(.ad-panel-header p) {
+  font-size: 12.5px;
+  color: #6b6560;
+}
+
+.tableWrapper {
+  border: 0;
+}
+
+.table th {
+  background: #faf9f7;
+  color: #6b6560;
+  font-size: 12px;
+  padding: 11px 16px;
+  border-bottom: 1px solid #e5e1d8;
+}
+
+.table td {
+  padding: 12px 16px;
+  border-bottom: 1px solid #f0ede6;
+  color: #1c1c1c;
+  font-size: 13px;
+}
+
+.table tbody tr:hover {
+  background: #faf8f5;
+}
+
+.scopeTag {
+  background: #f7f5f2;
+  border: 1px solid #e5e1d8;
+  color: #1c1c1c;
+  font-size: 11px;
+  font-weight: 600;
+}

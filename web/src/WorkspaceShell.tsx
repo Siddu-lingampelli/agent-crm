@@ -19,6 +19,7 @@ export function WorkspaceShell({ children, navigation, adminNavigation }: { chil
   const [signingOut, setSigningOut] = useState(false);
   const [error, setError] = useState('');
   const dialog = useRef<HTMLDialogElement>(null);
+  const searchInput = useRef<HTMLInputElement>(null);
   const menuButton = useRef<HTMLButtonElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
   const sidebar = useRef<HTMLElement>(null);
@@ -62,8 +63,15 @@ export function WorkspaceShell({ children, navigation, adminNavigation }: { chil
     const onKey = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault();
+        if (dialog.current?.open) {
+          dialog.current.close();
+          return;
+        }
         setQuery(''); setResults([]); setSearchError(''); setSearching(false);
-        if (!sidebarOpen && !document.querySelector('[role="dialog"][aria-modal="true"]')) dialog.current?.showModal();
+        if (!sidebarOpen && !document.querySelector('[role="dialog"][aria-modal="true"], dialog[open]')) {
+          dialog.current?.showModal();
+          window.requestAnimationFrame(() => searchInput.current?.focus());
+        }
       }
       if (event.key === 'Escape' && sidebarOpen) setSidebarOpen(false);
       if (event.key === 'Tab' && sidebarOpen && !dialog.current?.open) {
@@ -91,7 +99,12 @@ export function WorkspaceShell({ children, navigation, adminNavigation }: { chil
     try { window.localStorage.setItem('torq-sidebar-collapsed', String(next)); } catch { /* Keep the in-memory preference. */ }
     return next;
   });
-  const openSearch = () => { setQuery(''); setResults([]); setSearching(false); setSearchError(''); dialog.current?.showModal(); };
+  const openSearch = () => {
+    if (dialog.current?.open) return;
+    setQuery(''); setResults([]); setSearching(false); setSearchError('');
+    dialog.current?.showModal();
+    window.requestAnimationFrame(() => searchInput.current?.focus());
+  };
   const signOut = async () => {
     setSigningOut(true); setError('');
     try { await api.post('/auth/logout', {}); window.location.assign('/login'); }
@@ -114,9 +127,9 @@ export function WorkspaceShell({ children, navigation, adminNavigation }: { chil
     </div>
     <dialog ref={dialog} className="ws-command" aria-labelledby="ws-command-title" onClick={event => { if (event.target === event.currentTarget) dialog.current?.close(); }}>
       <div className="ws-command-heading"><Search size={18} /><h2 id="ws-command-title">Search your CRM</h2><button className="ws-icon-button" aria-label="Close search" onClick={() => dialog.current?.close()}><X size={18} /></button></div>
-      <input autoFocus value={query} onChange={event => { const value = event.target.value; setQuery(value); setResults([]); setSearchError(''); setSearching(value.trim().length >= 2); }} placeholder="Search contacts, companies, deals, and pages..." aria-label="Search CRM" />
+      <input ref={searchInput} value={query} onChange={event => { const value = event.target.value; setQuery(value); setResults([]); setSearchError(''); setSearching(value.trim().length >= 2); }} placeholder="Search contacts, companies, deals, and pages..." aria-label="Search CRM" />
       <div className="ws-command-results"><span className="ws-result-label">PAGES</span>{matchingPages.slice(0, query ? 20 : 6).map(page => <Link key={page.href} to={page.href} onClick={navigateAway}>{page.icon}<span>{page.name}</span><ArrowDownLeft size={12} /></Link>)}
-        {query.trim().length >= 2 && <><span className="ws-result-label">RECORDS</span>{searching ? <p className="ws-search-status" role="status"><Loader2 size={14} className="loading-spinner" />Searching your workspace...</p> : searchError ? <p className="ws-search-status" role="alert"><CircleAlert size={14} />{searchError}</p> : results.length === 0 ? <p className="ws-search-status">No matching records.</p> : results.map(result => <Link key={`${result.entity_type}-${result.entity_id}`} to={recordUrl(result.entity_type, result.entity_id) || `/${result.entity_type}`} onClick={navigateAway}><Search size={14} /><span>{result.title}<small>{result.subtitle || result.entity_type}</small></span><ArrowUpRight size={13} /></Link>)}</>}
+        {query.trim().length >= 2 && <><span className="ws-result-label">RECORDS</span>{searching ? <p className="ws-search-status" role="status"><Loader2 size={14} className="loading-spinner" />Searching your workspace...</p> : searchError ? <p className="ws-search-status" role="alert"><CircleAlert size={14} />{searchError}</p> : results.length === 0 ? <p className="ws-search-status">No matching records.</p> : results.map(result => <Link key={`${result.entity_type}-${result.entity_id}`} to={recordUrl(result.entity_type, result.entity_id) || '/dashboard'} onClick={navigateAway}><Search size={14} /><span>{result.title}<small>{result.subtitle || result.entity_type}</small></span><ArrowUpRight size={13} /></Link>)}</>}
         {query && matchingPages.length === 0 && query.trim().length < 2 && <p className="ws-search-status">Type at least two characters to search records.</p>}
       </div><div className="ws-command-footer"><span>Tab to navigate · Enter to open</span><span>Esc to close</span></div>
     </dialog>

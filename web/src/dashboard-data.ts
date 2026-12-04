@@ -27,6 +27,25 @@ export function stageFor(deal: Deal, stages: PipelineStageMetric[]) {
 }
 
 export function recordUrl(type: string, id: string) {
-  const paths: Record<string, string> = { company: 'companies', companies: 'companies', contact: 'contacts', contacts: 'contacts', lead: 'leads', leads: 'leads', deal: 'deals', deals: 'deals', task: 'tasks', tasks: 'tasks', project: 'projects', projects: 'projects' };
-  return paths[type] ? `/${paths[type]}?record=${encodeURIComponent(id)}` : null;
+  const key = type.toLowerCase();
+  const recordPaths: Record<string, string> = {
+    company: 'companies', companies: 'companies',
+    contact: 'contacts', contacts: 'contacts',
+    lead: 'leads', leads: 'leads',
+    deal: 'deals', deals: 'deals',
+    task: 'tasks', tasks: 'tasks',
+    project: 'projects', projects: 'projects',
+  };
+  if (recordPaths[key]) {
+    return `/${recordPaths[key]}?record=${encodeURIComponent(id)}`;
+  }
+  const pagePaths: Record<string, string> = {
+    email: '/outbox', emails: '/outbox',
+    inbound_message: '/inbox', inbound_messages: '/inbox', mail: '/inbox',
+    calendar: '/calendar', calendar_event: '/calendar', calendar_events: '/calendar',
+    workflow: '/workflows', workflows: '/workflows',
+    integration: '/integrations', integrations: '/integrations',
+    webhook: '/webhooks', webhooks: '/webhooks',
+  };
+  return pagePaths[key] ?? null;
 }

@@ -5,7 +5,6 @@ import {
   ArrowRight,
   ArrowUpRight,
   Bot,
-  CircleAlert,
   Copy,
   ExternalLink,
   History,
@@ -18,6 +17,7 @@ import {
 } from 'lucide-react';
 import { api, type McpClient, type McpToken, type McpToolStat, type McpToolCall, ApiError } from './api';
 import { Agent } from './AgentsPage';
+import { ConfirmDialog } from './components';
 import {
   AdminHeader,
   AdminPanel,
@@ -52,6 +52,7 @@ export function McpConnectionsPage() {
   const keyNameFieldId = useId();
   const returnFocusRef = useRef<HTMLElement | null>(null);
   const [deleteTokenId, setDeleteTokenId] = useState<string | null>(null);
+  const [revokeLoading, setRevokeLoading] = useState(false);
 
   useEffect(() => {
     if (!genOpen) return;
@@ -100,12 +101,21 @@ export function McpConnectionsPage() {
 
   useEffect(() => { fetchAll(); }, [fetchAll]);
 
-  const copyToClipboard = (text: string) => {
-    navigator.clipboard.writeText(text);
+  const copyToClipboard = async (text: string) => {
+    if (!navigator.clipboard?.writeText) {
+      toastError('Clipboard is unavailable in this browser');
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(text);
+      success('Copied to clipboard');
+    } catch {
+      toastError('Could not copy to clipboard');
+    }
   };
 
   // Absolute MCP URL clients can paste directly (e.g. into an MCP client config).
-  const mcpUrl = `${window.location.origin}/api/v1/mcp`;
+  const mcpUrl = `${window.location.origin}/mcp`;
 
   const formatDuration = (us: number) => {
     if (us < 1000) return `${us} µs`;
@@ -202,9 +212,9 @@ export function McpConnectionsPage() {
         className={styles.dataPanel}
         description="Registered OAuth 2.1 clients and their redirect URIs."
         action={
-          <Link className="ad-button" to="/oauth/register" target="_blank" rel="noopener">
+          <a className="ad-button" href="/oauth/register" target="_blank" rel="noopener noreferrer">
             Register client <ExternalLink size={12} />
-          </Link>
+          </a>
         }
       >
         {loading && !clients.length ? (
@@ -216,7 +226,7 @@ export function McpConnectionsPage() {
             children={
               <>
                 Register a client to issue tokens for AI agents.
-                <a href="/oauth/register" target="_blank" rel="noopener" className="ad-text-link">
+                <a href="/oauth/register" target="_blank" rel="noopener noreferrer" className="ad-text-link">
                   Register a client
                 </a>
               </>
@@ -497,32 +507,29 @@ export function McpConnectionsPage() {
         </Link>
       </footer>
 
-      {deleteTokenId && createPortal(
-        <div className="modal-overlay" onClick={() => setDeleteTokenId(null)}>
-          <div className="modal-content modal-md" onClick={e => e.stopPropagation()} role="alertdialog" aria-modal="true" aria-labelledby="revoke-title" aria-describedby="revoke-message" tabIndex={-1}>
-            <div className="modal-header">
-              <h2 id="revoke-title" className="modal-title">Revoke access token</h2>
-              <button className="modal-close" onClick={() => setDeleteTokenId(null)} aria-label="Close"><X size={16} /></button>
-            </div>
-            <div className="modal-body">
-              <p id="revoke-message">This will immediately revoke the access token. The token can no longer be used to authenticate MCP requests. This action cannot be undone.</p>
-            </div>
-            <div className="modal-footer">
-              <button className="ad-button" onClick={() => setDeleteTokenId(null)}>Cancel</button>
-              <button className="ad-button ad-button-danger" onClick={async () => {
-                try {
-                  await api.delete(`/mcp/tokens/${deleteTokenId}`);
-                  success('Access token revoked');
-                  fetchAll();
-                } catch (e: any) {
-                  toastError(e.message || 'Failed to revoke token');
-                }
-                setDeleteTokenId(null);
-              }}>Revoke</button>
-            </div>
-          </div>
-        </div>, document.body
-      )}
+      <ConfirmDialog
+        isOpen={Boolean(deleteTokenId)}
+        onClose={() => { if (!revokeLoading) setDeleteTokenId(null); }}
+        onConfirm={async () => {
+          if (!deleteTokenId || revokeLoading) return;
+          setRevokeLoading(true);
+          try {
+            await api.delete(`/mcp/tokens/${encodeURIComponent(deleteTokenId)}`);
+            success('Access token revoked');
+            setDeleteTokenId(null);
+            fetchAll();
+          } catch (e: any) {
+            toastError(e.message || 'Failed to revoke token');
+          } finally {
+            setRevokeLoading(false);
+          }
+        }}
+        title="Revoke access token"
+        message="This will immediately revoke the access token. The token can no longer be used to authenticate MCP requests. This action cannot be undone."
+        confirmText="Revoke"
+        variant="danger"
+        loading={revokeLoading}
+      />
       {genOpen && createPortal(
         <div className="modal-overlay" onClick={closeKeyDialog}>
           <div ref={keyDialogRef} className="modal-content modal-md mcp-key-modal" onClick={e => e.stopPropagation()} onKeyDown={event => {
@@ -541,10 +548,10 @@ export function McpConnectionsPage() {
             </div>
             {genKey ? (
               <div className="modal-body">
-                <p className="text-sm text-neutral-600 dark:text-neutral-400 mb-4">Key created successfully. Copy it now — you won't see it again.</p>
+                <p className="text-sm text-neutral-600 mb-4">Key created successfully. Copy it now — you won't see it again.</p>
                 <div className="flex gap-2 mb-4 mt-4">
                   <code className="mcp-key-value">{genKey}</code>
-                  <button onClick={() => navigator.clipboard.writeText(genKey)} className="ad-button ad-button-primary"><Copy size={14} />Copy</button>
+                  <button type="button" onClick={() => void copyToClipboard(genKey)} className="ad-button ad-button-primary"><Copy size={14} />Copy</button>
                 </div>
                 <button className="ad-button ad-button-primary mcp-key-done" onClick={() => { setGenOpen(false); setGenKey(null); setGenError(null); }}>Done</button>
               </div>

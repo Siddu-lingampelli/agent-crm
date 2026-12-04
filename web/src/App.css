@@ -96,11 +96,11 @@
 }
 
 .modal-content {
-  @apply bg-white dark:bg-neutral-900 rounded-xl shadow-xl max-w-lg w-full max-h-[90vh] overflow-y-auto;
+  @apply bg-white rounded-xl shadow-xl max-w-lg w-full max-h-[90vh] overflow-y-auto;
 }
 
 .modal-header {
-  @apply flex items-center justify-between px-6 py-4 border-b border-neutral-200 dark:border-neutral-800;
+  @apply flex items-center justify-between px-6 py-4 border-b border-neutral-200;
 }
 
 .modal-title {

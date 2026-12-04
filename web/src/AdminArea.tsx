@@ -3,6 +3,7 @@ import { Link, useLocation } from 'react-router-dom';
 import { ArrowUpRight, CircleAlert, Loader2 } from 'lucide-react';
 import { adminSections } from './admin-navigation';
 import './Administration.css';
+import './SaasUnified.css';
 
 export function AdminArea({ children }: { children: ReactNode }) {
   const { pathname } = useLocation();

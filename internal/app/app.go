@@ -323,6 +323,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	}
 	app.oauthSvc = oauth.New(oauthRepo, oauthIssuer, oauthSecret)
 	app.oauthHandler = httpserver.NewOAuthHandler(app.oauthSvc, database)
+	app.oauthHandler.SetSessionCookieConfig(cfg.Security.SessionCookieName, cfg.Security.SessionCookieSecure)
 
 	// Add security middleware (applies to all routes including public)
 	app.srv.MiddlewareNoAuth(metricsReg.Middleware)
@@ -837,6 +838,11 @@ func (a *App) handleReady(w http.ResponseWriter, r *http.Request) {
 func (a *App) handleStatus(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		jsonutil.Error(w, http.StatusMethodNotAllowed, "method_not_allowed", "method not allowed")
+		return
+	}
+	actor := auth.GetAuth(r)
+	if err := permissions.Authorize(actor, "admin:read"); err != nil {
+		jsonutil.Error(w, http.StatusForbidden, "forbidden", "insufficient permissions")
 		return
 	}
 	jsonutil.Write(w, http.StatusOK, a.statusPayload())

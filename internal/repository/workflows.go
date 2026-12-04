@@ -211,6 +211,10 @@ func (r *WorkflowRepository) ListExecutions(ctx context.Context, workspaceID, wo
 		args = append(args, workflowID)
 	}
 
+	limit = ClampLimit(limit)
+	if offset < 0 {
+		offset = 0
+	}
 	sqlText += ` ORDER BY created_at DESC LIMIT ? OFFSET ?`
 	args = append(args, limit, offset)
 

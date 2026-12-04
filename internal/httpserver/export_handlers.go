@@ -16,7 +16,9 @@ import (
 	"unicode"
 
 	"crm.local/internal/jsonutil"
+	"crm.local/internal/model"
 	"crm.local/internal/permissions"
+	"crm.local/internal/repository"
 	"crm.local/internal/service/calendar"
 	"crm.local/internal/service/companies"
 	"crm.local/internal/service/contacts"
@@ -57,7 +59,7 @@ func (h *ExportHandler) ExportCSV(w http.ResponseWriter, r *http.Request) {
 	}
 	rows, err := h.listFn(r.Context(), actor)
 	if err != nil {
-		jsonutil.Error(w, http.StatusInternalServerError, "internal_error", err.Error())
+		jsonutil.Error(w, http.StatusInternalServerError, "internal_error", "failed to export records")
 		return
 	}
 	w.Header().Set("Content-Type", "text/csv")
@@ -78,6 +80,10 @@ func (h *ExportHandler) ExportCSV(w http.ResponseWriter, r *http.Request) {
 		record := make([]string, len(h.fields))
 		for i, field := range h.fields {
 			v := m[field]
+			if v == nil {
+				record[i] = ""
+				continue
+			}
 			record[i] = spreadsheetSafeCSVCell(fmt.Sprintf("%v", v))
 		}
 		if err := cw.Write(record); err != nil {
@@ -199,7 +205,7 @@ func (h *ExportHandler) ImportCSV(w http.ResponseWriter, r *http.Request) {
 		imported++
 	}
 	if lastErr != nil {
-		jsonutil.Error(w, http.StatusInternalServerError, "import_failed", fmt.Sprintf("imported %d, skipped %d: %v", imported, skipped, lastErr))
+		jsonutil.Error(w, http.StatusUnprocessableEntity, "import_failed", fmt.Sprintf("imported %d, skipped %d: %v", imported, skipped, lastErr))
 		return
 	}
 	jsonutil.Write(w, http.StatusOK, map[string]any{
@@ -221,21 +227,37 @@ func structToMap(s any) (map[string]any, error) {
 	return m, nil
 }
 
+func collectExportPages[T any](fetch func(limit, offset int) (repository.Page[T], error)) ([]any, error) {
+	const maxExportRows = 100000
+	var out []any
+	for offset := 0; offset < maxExportRows; {
+		page, err := fetch(repository.MaxLimit, offset)
+		if err != nil {
+			return nil, err
+		}
+		if len(page.Items) == 0 {
+			break
+		}
+		for _, v := range page.Items {
+			out = append(out, v)
+		}
+		offset += len(page.Items)
+		if offset >= page.Total {
+			break
+		}
+	}
+	return out, nil
+}
+
 // --- Constructors for each entity ---
 
 func NewCompaniesExportHandler(companySvc *companies.Service) *ExportHandler {
 	return NewExportHandler(
 		"companies",
 		func(ctx context.Context, actor permissions.AuthContext) ([]any, error) {
-			page, err := companySvc.List(ctx, actor, companies.ListInput{WorkspaceID: actor.WorkspaceID, Limit: 100000})
-			if err != nil {
-				return nil, err
-			}
-			out := make([]any, len(page.Items))
-			for i, v := range page.Items {
-				out[i] = v
-			}
-			return out, nil
+			return collectExportPages(func(limit, offset int) (repository.Page[model.Company], error) {
+				return companySvc.List(ctx, actor, companies.ListInput{WorkspaceID: actor.WorkspaceID, Limit: limit, Offset: offset})
+			})
 		},
 		func(ctx context.Context, actor permissions.AuthContext, row map[string]any) error {
 			_, err := companySvc.Create(ctx, actor, companies.CreateInput{
@@ -263,15 +285,9 @@ func NewContactsExportHandler(contactSvc *contacts.Service) *ExportHandler {
 	return NewExportHandler(
 		"contacts",
 		func(ctx context.Context, actor permissions.AuthContext) ([]any, error) {
-			page, err := contactSvc.List(ctx, actor, contacts.ListInput{WorkspaceID: actor.WorkspaceID, Limit: 100000})
-			if err != nil {
-				return nil, err
-			}
-			out := make([]any, len(page.Items))
-			for i, v := range page.Items {
-				out[i] = v
-			}
-			return out, nil
+			return collectExportPages(func(limit, offset int) (repository.Page[model.Contact], error) {
+				return contactSvc.List(ctx, actor, contacts.ListInput{WorkspaceID: actor.WorkspaceID, Limit: limit, Offset: offset})
+			})
 		},
 		func(ctx context.Context, actor permissions.AuthContext, row map[string]any) error {
 			_, err := contactSvc.Create(ctx, actor, contacts.CreateInput{
@@ -296,15 +312,9 @@ func NewLeadsExportHandler(leadSvc *leads.Service) *ExportHandler {
 	return NewExportHandler(
 		"leads",
 		func(ctx context.Context, actor permissions.AuthContext) ([]any, error) {
-			page, err := leadSvc.List(ctx, actor, leads.ListInput{WorkspaceID: actor.WorkspaceID, Limit: 100000})
-			if err != nil {
-				return nil, err
-			}
-			out := make([]any, len(page.Items))
-			for i, v := range page.Items {
-				out[i] = v
-			}
-			return out, nil
+			return collectExportPages(func(limit, offset int) (repository.Page[model.Lead], error) {
+				return leadSvc.List(ctx, actor, leads.ListInput{WorkspaceID: actor.WorkspaceID, Limit: limit, Offset: offset})
+			})
 		},
 		func(ctx context.Context, actor permissions.AuthContext, row map[string]any) error {
 			_, err := leadSvc.Create(ctx, actor, leads.CreateInput{
@@ -338,15 +348,9 @@ func NewDealsExportHandler(dealSvc *deals.Service) *ExportHandler {
 	return NewExportHandler(
 		"deals",
 		func(ctx context.Context, actor permissions.AuthContext) ([]any, error) {
-			page, err := dealSvc.List(ctx, actor, deals.ListInput{WorkspaceID: actor.WorkspaceID, Limit: 100000})
-			if err != nil {
-				return nil, err
-			}
-			out := make([]any, len(page.Items))
-			for i, v := range page.Items {
-				out[i] = v
-			}
-			return out, nil
+			return collectExportPages(func(limit, offset int) (repository.Page[model.Deal], error) {
+				return dealSvc.List(ctx, actor, deals.ListInput{WorkspaceID: actor.WorkspaceID, Limit: limit, Offset: offset})
+			})
 		},
 		func(ctx context.Context, actor permissions.AuthContext, row map[string]any) error {
 			_, err := dealSvc.Create(ctx, actor, deals.CreateInput{
@@ -374,15 +378,9 @@ func NewTasksExportHandler(taskSvc *tasks.Service) *ExportHandler {
 	return NewExportHandler(
 		"tasks",
 		func(ctx context.Context, actor permissions.AuthContext) ([]any, error) {
-			page, err := taskSvc.List(ctx, actor, tasks.ListInput{WorkspaceID: actor.WorkspaceID, Limit: 100000})
-			if err != nil {
-				return nil, err
-			}
-			out := make([]any, len(page.Items))
-			for i, v := range page.Items {
-				out[i] = v
-			}
-			return out, nil
+			return collectExportPages(func(limit, offset int) (repository.Page[model.Task], error) {
+				return taskSvc.List(ctx, actor, tasks.ListInput{WorkspaceID: actor.WorkspaceID, Limit: limit, Offset: offset})
+			})
 		},
 		func(ctx context.Context, actor permissions.AuthContext, row map[string]any) error {
 			_, err := taskSvc.Create(ctx, actor, tasks.CreateInput{
@@ -407,15 +405,9 @@ func NewProjectsExportHandler(projectSvc *projects.Service) *ExportHandler {
 	return NewExportHandler(
 		"projects",
 		func(ctx context.Context, actor permissions.AuthContext) ([]any, error) {
-			page, err := projectSvc.List(ctx, actor, projects.ListInput{WorkspaceID: actor.WorkspaceID, Limit: 100000})
-			if err != nil {
-				return nil, err
-			}
-			out := make([]any, len(page.Items))
-			for i, v := range page.Items {
-				out[i] = v
-			}
-			return out, nil
+			return collectExportPages(func(limit, offset int) (repository.Page[model.Project], error) {
+				return projectSvc.List(ctx, actor, projects.ListInput{WorkspaceID: actor.WorkspaceID, Limit: limit, Offset: offset})
+			})
 		},
 		func(ctx context.Context, actor permissions.AuthContext, row map[string]any) error {
 			_, err := projectSvc.Create(ctx, actor, projects.CreateInput{
@@ -439,15 +431,9 @@ func NewCalendarExportHandler(calendarSvc *calendar.Service) *ExportHandler {
 	return NewExportHandler(
 		"calendar",
 		func(ctx context.Context, actor permissions.AuthContext) ([]any, error) {
-			page, err := calendarSvc.List(ctx, actor, calendar.ListInput{WorkspaceID: actor.WorkspaceID, Limit: 100000})
-			if err != nil {
-				return nil, err
-			}
-			out := make([]any, len(page.Items))
-			for i, v := range page.Items {
-				out[i] = v
-			}
-			return out, nil
+			return collectExportPages(func(limit, offset int) (repository.Page[model.CalendarEvent], error) {
+				return calendarSvc.List(ctx, actor, calendar.ListInput{WorkspaceID: actor.WorkspaceID, Limit: limit, Offset: offset})
+			})
 		},
 		func(ctx context.Context, actor permissions.AuthContext, row map[string]any) error {
 			_, err := calendarSvc.Create(ctx, actor, calendar.CreateInput{
@@ -490,7 +476,7 @@ func normalizeCSVField(name string) string {
 
 // Helper functions for extracting values from row maps.
 func getString(row map[string]any, field string) string {
-	if v, ok := row[field]; ok {
+	if v, ok := row[field]; ok && v != nil {
 		return fmt.Sprintf("%v", v)
 	}
 	return ""

@@ -210,7 +210,7 @@ func (h *AuthHandler) Register(w http.ResponseWriter, r *http.Request) {
 	result, err := auth.Register(r.Context(), h.db, in.Name, in.Email, in.Password)
 	if err != nil {
 		log.Printf("register error: %v", err)
-		jsonutil.Error(w, http.StatusInternalServerError, "internal_error", err.Error())
+		jsonutil.Error(w, http.StatusInternalServerError, "internal_error", "registration failed")
 		return
 	}
 	if !result.Success {

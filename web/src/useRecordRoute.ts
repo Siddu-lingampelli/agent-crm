@@ -3,7 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 
 /** Open existing record editors from dashboard/search links without adding duplicate forms. */
 export function useRecordRoute<T>({ getRecord, onCreate, onRecord, onError }: {
-  getRecord: (id: string) => Promise<T>;
+  getRecord: (id: string, signal?: AbortSignal) => Promise<T>;
   onCreate: () => void;
   onRecord: (record: T) => void;
   onError: (message: string) => void;
@@ -24,7 +24,7 @@ export function useRecordRoute<T>({ getRecord, onCreate, onRecord, onError }: {
     }, { replace: true });
     if (create === '1') { openCreate(); consume(); }
     else if (record) {
-      getRecord(record).then(data => {
+      getRecord(record, controller.signal).then(data => {
         if (!controller.signal.aborted) { openRecord(data); consume(); }
       }).catch(error => {
         if (!controller.signal.aborted) { reportError(error instanceof Error ? error.message : 'Could not open this record.'); consume(); }

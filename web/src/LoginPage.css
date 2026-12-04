@@ -661,7 +661,7 @@
   border-radius: 3px;
   clip-path: polygon(0 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%);
   background: var(--tl-orange);
-  color: var(--tl-white) !important;
+  color: var(--tl-black) !important;
   font-family: var(--font-mono);
   font-size: 12px;
   font-weight: 600;

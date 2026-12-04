@@ -109,7 +109,7 @@
   pointer-events: none;
 }
 
-.tq-scroll-progress > span {
+.tq-scroll-progress>span {
   display: block;
   width: 100%;
   height: 100%;
@@ -227,7 +227,7 @@
   letter-spacing: -0.05em;
 }
 
-.tq-brand > svg {
+.tq-brand>svg {
   width: 22px;
   height: 22px;
   color: var(--color-orange);
@@ -348,7 +348,7 @@
   --btn-fill: var(--color-orange);
   --btn-stroke: var(--color-orange);
   --btn-hover-fill: var(--color-black);
-  --btn-label: var(--color-white);
+  --btn-label: var(--color-black);
   --btn-label-hover: var(--color-white);
 }
 
@@ -356,7 +356,7 @@
   --btn-fill: var(--color-orange);
   --btn-stroke: var(--color-orange);
   --btn-hover-fill: var(--color-white);
-  --btn-label: var(--color-white);
+  --btn-label: var(--color-black);
   --btn-label-hover: var(--color-black);
 }
 
@@ -387,7 +387,7 @@
   overflow: hidden;
 }
 
-.tq-btn-hover-layer > span {
+.tq-btn-hover-layer>span {
   position: absolute;
   inset: 0;
   background-color: var(--btn-hover-fill);
@@ -395,7 +395,7 @@
   transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.tq-btn:hover .tq-btn-hover-layer > span {
+.tq-btn:hover .tq-btn-hover-layer>span {
   transform: translateX(0);
 }
 
@@ -466,7 +466,7 @@
 }
 
 /* Section 1: Hero */
-.tq-hero-stage > .tq-container {
+.tq-hero-stage>.tq-container {
   position: relative;
   z-index: 1;
 }
@@ -477,26 +477,20 @@
   z-index: 0;
   pointer-events: none;
   background-image:
-    radial-gradient(
-      480px circle at var(--hero-mx, 50%) var(--hero-my, 28%),
+    radial-gradient(480px circle at var(--hero-mx, 50%) var(--hero-my, 28%),
       rgba(74, 56, 245, 0.16),
       rgba(105, 91, 232, 0.07) 46%,
-      transparent 74%
-    ),
+      transparent 74%),
     radial-gradient(circle, rgba(74, 56, 245, 0.34) 1.15px, transparent 1.4px);
   background-size: 100% 100%, 24px 24px;
-  -webkit-mask-image: radial-gradient(
-    440px circle at var(--hero-mx, 50%) var(--hero-my, 28%),
-    rgba(0, 0, 0, 0.96) 0%,
-    rgba(0, 0, 0, 0.48) 52%,
-    transparent 82%
-  );
-  mask-image: radial-gradient(
-    440px circle at var(--hero-mx, 50%) var(--hero-my, 28%),
-    rgba(0, 0, 0, 0.96) 0%,
-    rgba(0, 0, 0, 0.48) 52%,
-    transparent 82%
-  );
+  -webkit-mask-image: radial-gradient(440px circle at var(--hero-mx, 50%) var(--hero-my, 28%),
+      rgba(0, 0, 0, 0.96) 0%,
+      rgba(0, 0, 0, 0.48) 52%,
+      transparent 82%);
+  mask-image: radial-gradient(440px circle at var(--hero-mx, 50%) var(--hero-my, 28%),
+      rgba(0, 0, 0, 0.96) 0%,
+      rgba(0, 0, 0, 0.48) 52%,
+      transparent 82%);
   opacity: 0.78;
   animation: tq-hero-ambient 7.5s ease-in-out infinite alternate;
   transition: opacity 0.3s ease;
@@ -511,6 +505,7 @@
   0% {
     opacity: 0.68;
   }
+
   100% {
     opacity: 0.96;
   }
@@ -546,9 +541,17 @@
 }
 
 @keyframes tq-pulse-ring {
-  0% { box-shadow: 0 0 0 0 rgba(255, 90, 31, 0.55); }
-  70% { box-shadow: 0 0 0 7px rgba(255, 90, 31, 0); }
-  100% { box-shadow: 0 0 0 0 rgba(255, 90, 31, 0); }
+  0% {
+    box-shadow: 0 0 0 0 rgba(255, 90, 31, 0.55);
+  }
+
+  70% {
+    box-shadow: 0 0 0 7px rgba(255, 90, 31, 0);
+  }
+
+  100% {
+    box-shadow: 0 0 0 0 rgba(255, 90, 31, 0);
+  }
 }
 
 .tq-hero-header h1 {
@@ -1232,7 +1235,7 @@
   gap: 12px;
 }
 
-.tq-slab-metrics > div {
+.tq-slab-metrics>div {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -2034,7 +2037,7 @@
   font-weight: 600;
 }
 
-.tq-mockup-head > span {
+.tq-mockup-head>span {
   display: inline-flex;
   align-items: center;
   gap: 7px;
@@ -2375,7 +2378,7 @@
   align-items: stretch;
 }
 
-.tq-cases-grid > div {
+.tq-cases-grid>div {
   display: flex;
 }
 
@@ -2674,7 +2677,7 @@
   visibility: visible;
 }
 
-.tq-faq-panel > div {
+.tq-faq-panel>div {
   overflow: hidden;
 }
 
@@ -2776,13 +2779,27 @@
 }
 
 @keyframes tq-table-header {
-  0% { opacity: 0; transform: translateY(-2px); }
-  to { opacity: 1; transform: translateY(0); }
+  0% {
+    opacity: 0;
+    transform: translateY(-2px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 @keyframes tq-table-row {
-  0% { opacity: 0; transform: translateY(4px); }
-  to { opacity: 1; transform: translateY(0); }
+  0% {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 @keyframes tq-sidebar-flash {
@@ -2791,11 +2808,13 @@
     opacity: 0;
     transform: translate(-18px, -4px) scale(0.92);
   }
+
   30% {
     background: rgba(var(--color-orange-flash), 0.16);
     opacity: 1;
     transform: translate(0, 0) scale(1);
   }
+
   to {
     background: transparent;
     opacity: 1;
@@ -2803,25 +2822,63 @@
 }
 
 @keyframes tq-object-icon {
-  0% { transform: scale(0.35) rotate(-18deg); }
-  35% { transform: scale(1.32) rotate(8deg); }
-  65% { transform: scale(0.92) rotate(-4deg); }
-  to { transform: scale(1) rotate(0); }
+  0% {
+    transform: scale(0.35) rotate(-18deg);
+  }
+
+  35% {
+    transform: scale(1.32) rotate(8deg);
+  }
+
+  65% {
+    transform: scale(0.92) rotate(-4deg);
+  }
+
+  to {
+    transform: scale(1) rotate(0);
+  }
 }
 
 @keyframes tq-prompt-swap {
-  0% { opacity: 0; filter: blur(2px); transform: translateY(4px); }
-  to { opacity: 1; filter: blur(0); transform: translateY(0); }
+  0% {
+    opacity: 0;
+    filter: blur(2px);
+    transform: translateY(4px);
+  }
+
+  to {
+    opacity: 1;
+    filter: blur(0);
+    transform: translateY(0);
+  }
 }
 
 @keyframes tq-caret-blink {
-  0%, 50% { opacity: 0.7; }
-  51%, to { opacity: 0; }
+
+  0%,
+  50% {
+    opacity: 0.7;
+  }
+
+  51%,
+  to {
+    opacity: 0;
+  }
 }
 
 @keyframes tq-thinking-bounce {
-  0%, 65%, to { opacity: 0.3; transform: translateY(0); }
-  30% { opacity: 1; transform: translateY(-3px); }
+
+  0%,
+  65%,
+  to {
+    opacity: 0.3;
+    transform: translateY(0);
+  }
+
+  30% {
+    opacity: 1;
+    transform: translateY(-3px);
+  }
 }
 
 /* Floating Purple Agent Cursor inside Hero Preview */
@@ -2874,46 +2931,69 @@
     opacity: 0;
     transform: translate3d(760px, 112px, 0) scale(0.95);
   }
-  8%, 26% {
+
+  8%,
+  26% {
     opacity: 1;
     transform: translate3d(520px, 210px, 0) scale(1);
   }
+
   16% {
     opacity: 1;
     transform: translate3d(520px, 210px, 0) scale(0.86);
   }
-  34%, 56% {
+
+  34%,
+  56% {
     opacity: 1;
     transform: translate3d(134px, 248px, 0) scale(1);
   }
+
   42% {
     opacity: 1;
     transform: translate3d(134px, 248px, 0) scale(0.86);
   }
-  64%, 88% {
+
+  64%,
+  88% {
     opacity: 1;
     transform: translate3d(680px, 438px, 0) scale(1);
   }
+
   72% {
     opacity: 1;
     transform: translate3d(680px, 438px, 0) scale(0.86);
   }
-  96%, 100% {
+
+  96%,
+  100% {
     opacity: 0;
     transform: translate3d(760px, 112px, 0) scale(0.95);
   }
 }
 
 @keyframes tq-cursor-ring {
-  0%, 12%, 38%, 68%, 92%, 100% {
+
+  0%,
+  12%,
+  38%,
+  68%,
+  92%,
+  100% {
     opacity: 0;
     transform: scale(0.5);
   }
-  16%, 42%, 72% {
+
+  16%,
+  42%,
+  72% {
     opacity: 0.85;
     transform: scale(0.95);
   }
-  26%, 52%, 82% {
+
+  26%,
+  52%,
+  82% {
     opacity: 0;
     transform: scale(2.55);
   }
@@ -2933,11 +3013,11 @@
 .tq-app-main,
 .tq-floating-copilot,
 .tq-shoulder-stack,
-.tq-shoulder-stack > div,
+.tq-shoulder-stack>div,
 .tq-chamfer-card,
 .tq-notch-frame,
 .tq-problem-grid,
-.tq-cases-grid > div,
+.tq-cases-grid>div,
 .tq-gtm-card,
 .tq-gtm-mockup,
 .tq-arch-col,
@@ -3038,7 +3118,7 @@
     display: flex;
   }
 
-  .tq-mobile-nav > a {
+  .tq-mobile-nav>a {
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -3094,7 +3174,7 @@
 
   .tq-sidebar-ws,
   .tq-sidebar-label,
-  .tq-sidebar-group + .tq-sidebar-group {
+  .tq-sidebar-group+.tq-sidebar-group {
     display: none;
   }
 
@@ -3335,7 +3415,7 @@
     font-size: 15px;
   }
 
-  .tq-slab-metrics > div {
+  .tq-slab-metrics>div {
     flex-direction: column;
     align-items: flex-start;
     gap: 6px;
@@ -3460,6 +3540,7 @@
 }
 
 @media (pointer: coarse) {
+
   .tq-filter-chip,
   .tq-new-record-btn,
   .tq-reset-btn,
@@ -3471,6 +3552,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+
   .torq-home *,
   .torq-home *::before,
   .torq-home *::after {

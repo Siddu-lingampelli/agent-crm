@@ -27,6 +27,20 @@ export default defineConfig({
           });
         },
       },
+      '/oauth': {
+        target: 'http://127.0.0.1:8080',
+        changeOrigin: true,
+        cookieDomainRewrite: { '127.0.0.1': 'localhost' },
+      },
+      '/mcp': {
+        target: 'http://127.0.0.1:8080',
+        changeOrigin: true,
+        cookieDomainRewrite: { '127.0.0.1': 'localhost' },
+      },
+      '/.well-known': {
+        target: 'http://127.0.0.1:8080',
+        changeOrigin: true,
+      },
       // Proxy production-style /assets/* paths to the backend's built dist, so a
       // stale built index.html loaded through the dev server still gets real JS
       // instead of Vite's SPA index.html fallback (which breaks with a MIME error).

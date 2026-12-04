@@ -1,4 +1,4 @@
-import { useRef, useSyncExternalStore, type ReactNode } from 'react';
+import { useEffect, useRef, useSyncExternalStore, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowLeft, ArrowUpRight, Check, Database, Layers, ShieldCheck, Terminal } from 'lucide-react';
 import { AsciiTorusBgCanvas } from './AsciiHalftone';
@@ -41,6 +41,10 @@ export function AuthShell({
   const mainRef = useRef<HTMLElement>(null);
   const rafRef = useRef<number>(0);
   const reduce = useSyncExternalStore(subscribeMotionPreference, getReducedMotionSnapshot, () => false);
+
+  useEffect(() => () => {
+    if (rafRef.current) window.cancelAnimationFrame(rafRef.current);
+  }, []);
 
   const handlePointerMove = (e: React.PointerEvent<HTMLElement>) => {
     if (reduce || e.pointerType !== 'mouse' || !mainRef.current) return;

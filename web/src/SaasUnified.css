@@ -1,0 +1,617 @@
+/* Unified TORQ 4-Color SaaS Polish for Admin, Automation & Calendar Pages
+   Orange (#ff5a1f), Black/Charcoal (#1c1c1c/#262626), White/Beige (#ffffff/#f7f5f2), Purple (#4a38f5). */
+
+.admin-area,
+.automation-area:not(.hs-crm-page) {
+  --saas-orange: #ff5a1f;
+  --saas-orange-hover: #e64d1a;
+  --saas-orange-soft: #fff3ee;
+  --saas-black: #1c1c1c;
+  --saas-charcoal: #262626;
+  --saas-white: #ffffff;
+  --saas-beige: #f7f5f2;
+  --saas-beige-2: #efece6;
+  --saas-purple: #4a38f5;
+  --saas-purple-ink: #3728c9;
+  --saas-purple-soft: #f1efff;
+  --saas-purple-line: #d6d1fe;
+  --saas-muted: #6b6560;
+  --saas-line: #e5e1d8;
+
+  color: var(--saas-black);
+}
+
+/* ---------- Navigation & Section Tabs ---------- */
+.admin-area .ad-navigation,
+.automation-area:not(.hs-crm-page) .au-section-nav,
+.automation-area:not(.hs-crm-page) .au-tabs,
+.admin-area .ad-local-tabs {
+  gap: 6px;
+  border-bottom: 1px solid var(--saas-line);
+  margin-bottom: 18px;
+}
+
+.admin-area .ad-navigation > a,
+.automation-area:not(.hs-crm-page) .au-section-nav a,
+.automation-area:not(.hs-crm-page) .au-tabs button,
+.admin-area .ad-local-tabs button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 38px;
+  padding: 0 14px;
+  border-radius: 8px 8px 0 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--saas-muted) !important;
+  font-size: 13px;
+  font-weight: 500;
+  text-decoration: none;
+  transition: color 0.14s ease, background-color 0.14s ease;
+}
+
+.admin-area .ad-navigation > a > span,
+.automation-area:not(.hs-crm-page) .au-section-nav a > span {
+  background: transparent !important;
+}
+
+.admin-area .ad-navigation > a:hover,
+.automation-area:not(.hs-crm-page) .au-section-nav a:hover,
+.automation-area:not(.hs-crm-page) .au-tabs button:hover,
+.admin-area .ad-local-tabs button:hover {
+  background: var(--saas-beige);
+  color: var(--saas-black) !important;
+}
+
+.admin-area .ad-navigation > a.is-active,
+.automation-area:not(.hs-crm-page) .au-section-nav a[aria-current='page'],
+.automation-area:not(.hs-crm-page) .au-tabs button.is-active,
+.admin-area .ad-local-tabs button.is-active {
+  background: var(--saas-beige);
+  border-bottom-color: var(--saas-orange) !important;
+  color: var(--saas-black) !important;
+  font-weight: 700;
+}
+
+.admin-area .ad-navigation > a.is-active svg,
+.automation-area:not(.hs-crm-page) .au-section-nav a[aria-current='page'] svg,
+.automation-area:not(.hs-crm-page) .au-tabs button.is-active svg {
+  color: var(--saas-orange);
+}
+
+/* ---------- Page Headers ---------- */
+.admin-area .ad-page-header,
+.automation-area:not(.hs-crm-page) .au-header {
+  padding-bottom: 14px;
+  margin-bottom: 18px;
+  border-bottom: 1px solid var(--saas-line);
+}
+
+.admin-area .ad-title h1,
+.automation-area:not(.hs-crm-page) .au-header h1 {
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  color: var(--saas-black);
+}
+
+.admin-area .ad-title p,
+.automation-area:not(.hs-crm-page) .au-header p {
+  font-size: 13px;
+  color: var(--saas-muted);
+  margin-top: 4px;
+}
+
+/* ---------- Buttons ---------- */
+.admin-area .ad-button,
+.automation-area:not(.hs-crm-page) .au-button {
+  height: 36px;
+  min-height: 36px;
+  padding: 0 15px;
+  border: 1px solid var(--saas-line);
+  border-radius: 999px;
+  background: var(--saas-white);
+  color: var(--saas-black) !important;
+  font-size: 13px;
+  font-weight: 600;
+  transition: background-color 0.14s ease, border-color 0.14s ease;
+}
+
+.admin-area .ad-button:hover:not(:disabled),
+.automation-area:not(.hs-crm-page) .au-button:hover:not(:disabled) {
+  background: var(--saas-beige);
+  border-color: var(--saas-black);
+}
+
+.admin-area .ad-button-primary,
+.automation-area:not(.hs-crm-page) .au-button.au-button-primary {
+  background: var(--saas-orange) !important;
+  border-color: var(--saas-orange) !important;
+  color: #000000 !important;
+}
+
+.admin-area .ad-button-primary:hover:not(:disabled),
+.automation-area:not(.hs-crm-page) .au-button.au-button-primary:hover:not(:disabled) {
+  background: var(--saas-orange-hover) !important;
+  border-color: var(--saas-orange-hover) !important;
+}
+
+/* ---------- Panels & Cards ---------- */
+.admin-area .ad-panel,
+.automation-area:not(.hs-crm-page) .au-panel,
+.admin-area .ad-schema-catalog,
+.admin-area .ad-metadata {
+  background: var(--saas-white);
+  border: 1px solid var(--saas-line);
+  border-radius: 12px;
+  box-shadow: 0 1px 2px rgb(28 28 28 / 0.04);
+}
+
+.admin-area .ad-panel-header,
+.automation-area:not(.hs-crm-page) .au-panel-heading {
+  padding: 15px 20px;
+  border-bottom: 1px solid var(--saas-line);
+}
+
+.admin-area .ad-panel-header h2,
+.automation-area:not(.hs-crm-page) .au-panel-heading :is(h2, h3) {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--saas-black);
+}
+
+.admin-area .ad-panel-header p,
+.automation-area:not(.hs-crm-page) .au-panel-heading p {
+  font-size: 12.5px;
+  color: var(--saas-muted);
+  margin-top: 3px;
+}
+
+.admin-area .ad-panel-footer {
+  padding: 10px 20px;
+  background: var(--saas-beige);
+  border-top: 1px solid var(--saas-line);
+  font-size: 12px;
+  color: var(--saas-muted);
+}
+
+/* ---------- Overview Metrics & Integration Summary ---------- */
+.admin-area .ad-overview-metrics,
+.automation-area:not(.hs-crm-page) .au-integration-summary {
+  border: 1px solid var(--saas-line);
+  border-radius: 12px;
+  background: var(--saas-white);
+  overflow: hidden;
+  margin-bottom: 18px;
+}
+
+.admin-area .ad-overview-stat,
+.automation-area:not(.hs-crm-page) .au-integration-summary > div {
+  padding: 16px 18px;
+  border-color: var(--saas-line);
+}
+
+.admin-area .ad-overview-stat > div,
+.automation-area:not(.hs-crm-page) .au-integration-summary > div > span {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--saas-muted);
+}
+
+.admin-area .ad-overview-stat > strong,
+.automation-area:not(.hs-crm-page) .au-integration-summary strong {
+  font-size: 24px;
+  font-weight: 700;
+  color: var(--saas-black);
+  letter-spacing: -0.025em;
+}
+
+.admin-area .ad-overview-stat > span,
+.automation-area:not(.hs-crm-page) .au-integration-summary small {
+  font-size: 12px;
+  color: var(--saas-muted);
+}
+
+/* ---------- Toolbars, Search & Filter Controls ---------- */
+.admin-area .ad-filter-bar,
+.automation-area:not(.hs-crm-page) .au-toolbar {
+  padding: 12px 16px;
+  background: var(--saas-white);
+  border: 1px solid var(--saas-line);
+  border-radius: 10px;
+  margin-bottom: 14px;
+}
+
+.automation-area:not(.hs-crm-page) .au-search,
+.admin-area .ad-filter-bar input {
+  background: var(--saas-beige);
+  border: 1px solid transparent;
+  border-radius: 999px;
+  min-height: 36px;
+  font-size: 13px;
+  color: var(--saas-black);
+}
+
+.automation-area:not(.hs-crm-page) .au-search:focus-within,
+.admin-area .ad-filter-bar input:focus {
+  background: var(--saas-white);
+  border-color: var(--saas-line);
+  outline: 2px solid var(--saas-purple);
+  outline-offset: 1px;
+}
+
+.admin-area .ad-filter-bar select,
+.automation-area:not(.hs-crm-page) .au-select-label select {
+  min-height: 34px;
+  border: 1px solid var(--saas-line);
+  border-radius: 999px;
+  background: var(--saas-white);
+  color: var(--saas-black);
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: 0 26px 0 12px;
+}
+
+/* ---------- Tables ---------- */
+.admin-area .ad-table,
+.automation-area:not(.hs-crm-page) .au-table {
+  font-size: 13px;
+}
+
+.admin-area .ad-table th,
+.automation-area:not(.hs-crm-page) .au-table th {
+  background: #faf9f7;
+  color: var(--saas-muted);
+  font-size: 12px;
+  font-weight: 600;
+  padding: 11px 16px;
+  border-bottom: 1px solid var(--saas-line);
+}
+
+.admin-area .ad-table td,
+.automation-area:not(.hs-crm-page) .au-table td {
+  padding: 12px 16px;
+  border-bottom: 1px solid #f0ede6;
+  color: var(--saas-black);
+  font-size: 13px;
+}
+
+.admin-area .ad-table tbody tr:hover td,
+.automation-area:not(.hs-crm-page) .au-table tbody tr:hover td {
+  background: #faf8f5;
+}
+
+/* ---------- Status Pills & Purple Links ---------- */
+.admin-area .ad-status,
+.automation-area:not(.hs-crm-page) .au-status {
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--saas-beige);
+  border: 1px solid var(--saas-line);
+  color: var(--saas-black);
+}
+
+.admin-area .ad-text-link,
+.automation-area:not(.hs-crm-page) .au-text-link {
+  color: var(--saas-purple-ink) !important;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+/* ---------- Workflows & Integrations Cards ---------- */
+.automation-area:not(.hs-crm-page) .au-workflow-row {
+  padding: 4px 12px;
+  border-bottom: 1px solid #f0ede6;
+}
+
+.automation-area:not(.hs-crm-page) .au-workflow-row.is-selected {
+  background: var(--saas-orange-soft);
+  box-shadow: inset 3px 0 var(--saas-orange);
+}
+
+.automation-area:not(.hs-crm-page) .au-workflow-text > strong {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--saas-black);
+}
+
+.automation-area:not(.hs-crm-page) .au-workflow-text > span {
+  font-size: 12.5px;
+  color: var(--saas-muted);
+}
+
+.automation-area:not(.hs-crm-page) .au-workflow-text > small {
+  font-size: 11.5px;
+  color: var(--saas-muted);
+}
+
+.automation-area:not(.hs-crm-page) .au-connection-grid {
+  gap: 16px;
+}
+
+.automation-area:not(.hs-crm-page) .au-connection-card {
+  border: 1px solid var(--saas-line);
+  border-radius: 12px;
+  background: var(--saas-white);
+  padding: 18px;
+}
+
+.automation-area:not(.hs-crm-page) .au-provider-mark {
+  background: var(--saas-purple-soft);
+  color: var(--saas-purple-ink);
+  border: 1px solid var(--saas-purple-line);
+}
+
+.automation-area:not(.hs-crm-page) .au-detail-values > div {
+  font-size: 12.5px;
+}
+
+/* ---------- Calendar Page Polish ---------- */
+.communications-area .cm-calendar-navigation h2 {
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--saas-black);
+}
+
+.communications-area .cm-view-controls {
+  background: var(--saas-beige);
+  border: 1px solid var(--saas-line);
+  border-radius: 999px;
+  padding: 3px;
+}
+
+.communications-area .cm-view-controls button {
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--saas-muted);
+}
+
+.communications-area .cm-view-controls button.is-active {
+  background: var(--saas-white);
+  color: var(--saas-black);
+  box-shadow: 0 1px 3px rgb(28 28 28 / 0.1);
+}
+
+.communications-area .cm-weekdays {
+  background: var(--saas-beige);
+  border-bottom: 1px solid var(--saas-line);
+}
+
+.communications-area .cm-weekdays span {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--saas-muted);
+}
+
+.communications-area .cm-month-cell {
+  border-color: #f0ede6;
+}
+
+.communications-area .cm-month-cell.is-selected {
+  box-shadow: inset 0 0 0 2px var(--saas-purple);
+  background: #fdfcff;
+}
+
+.communications-area .cm-date-button {
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.communications-area .cm-date-button.is-today {
+  background: var(--saas-orange);
+  color: #000000;
+  font-weight: 700;
+}
+
+.communications-area .cm-event-chip > span {
+  font-size: 11.5px;
+  font-weight: 500;
+}
+
+.communications-area .cm-event-card {
+  border-left: 3px solid var(--saas-orange);
+  border-bottom-color: #f0ede6;
+}
+
+.communications-area .cm-event-card:hover {
+  background: var(--saas-beige);
+}
+
+.communications-area .cm-calendar-footer {
+  background: var(--saas-beige);
+  border-top: 1px solid var(--saas-line);
+  font-size: 12px;
+  color: var(--saas-muted);
+}
+
+/* ---------- Unified Dialogs (.au-dialog) ---------- */
+.au-dialog {
+  border: 1px solid #e5e1d8;
+  border-radius: 14px;
+  background: #ffffff;
+  color: #1c1c1c;
+  box-shadow: 0 20px 50px rgb(28 28 28 / 0.18);
+}
+
+.au-dialog-heading {
+  padding: 18px 22px;
+  border-bottom: 1px solid #e5e1d8;
+  background: #ffffff;
+}
+
+.au-dialog-heading h2 {
+  font-size: 18px;
+  font-weight: 700;
+  color: #1c1c1c;
+}
+
+.au-dialog-heading p {
+  font-size: 12.5px;
+  color: #6b6560;
+}
+
+.au-dialog-body {
+  padding: 20px 22px;
+}
+
+.au-dialog-footer {
+  padding: 14px 22px;
+  border-top: 1px solid #e5e1d8;
+  background: #ffffff;
+}
+
+.au-dialog :is(.form-input, .form-textarea, .form-select) {
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  font-size: 13.5px;
+}
+
+.au-dialog :is(.form-input, .form-textarea, .form-select):focus {
+  border-color: #4a38f5;
+  box-shadow: 0 0 0 2px rgb(74 56 245 / 0.18);
+  outline: none;
+}
+
+/* ---------- Pagination ---------- */
+.admin-area .ad-pagination,
+.automation-area:not(.hs-crm-page) .au-pagination {
+  padding: 12px 16px;
+  border-top: 1px solid var(--saas-line);
+  font-size: 12px;
+  color: var(--saas-muted);
+}
+
+
+/* ---------- Workflows & Integrations Deep Polish ---------- */
+.automation-area:not(.hs-crm-page) .au-summary-illustration > span {
+  border-radius: 12px;
+  border-color: var(--saas-line);
+  background: var(--saas-beige);
+  color: var(--saas-black);
+}
+
+.automation-area:not(.hs-crm-page) .au-summary-illustration > span:first-child {
+  background: var(--saas-orange);
+  border-color: var(--saas-orange);
+  color: #000000;
+}
+
+.automation-area:not(.hs-crm-page) .au-summary-illustration > span:last-child {
+  background: var(--saas-purple-soft);
+  border-color: var(--saas-purple-line);
+  color: var(--saas-purple-ink);
+}
+
+.automation-area:not(.hs-crm-page) .au-summary-illustration > i {
+  background: var(--saas-line);
+}
+
+.automation-area:not(.hs-crm-page) .au-panel .au-toolbar {
+  border: 0;
+  border-bottom: 1px solid var(--saas-line);
+  border-radius: 0;
+  margin-bottom: 0;
+  padding: 12px 18px;
+}
+
+.automation-area:not(.hs-crm-page) .au-empty {
+  flex-direction: column;
+  justify-content: center;
+  text-align: center;
+  padding: 42px 24px;
+  border-bottom: 0;
+  gap: 8px;
+}
+
+.automation-area:not(.hs-crm-page) .au-empty h3 {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--saas-black);
+}
+
+.automation-area:not(.hs-crm-page) .au-empty p {
+  font-size: 13px;
+  color: var(--saas-muted);
+  max-width: 420px;
+}
+
+.automation-area:not(.hs-crm-page) .au-empty .au-button {
+  margin: 8px 0 0;
+}
+
+.automation-area:not(.hs-crm-page) .au-connection-grid {
+  padding: 18px;
+}
+
+.automation-area:not(.hs-crm-page) .au-connection-actions {
+  border-top-color: #f0ede6;
+  padding-top: 12px;
+}
+
+.automation-area:not(.hs-crm-page) .au-connection-actions button {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--saas-black);
+}
+
+.automation-area:not(.hs-crm-page) .au-connection-actions button:hover {
+  color: var(--saas-purple-ink);
+}
+
+.automation-area:not(.hs-crm-page) .au-switch {
+  border-color: var(--saas-line);
+  background: var(--saas-beige-2);
+}
+
+.automation-area:not(.hs-crm-page) .au-switch > span {
+  background: var(--saas-black);
+}
+
+.automation-area:not(.hs-crm-page) .au-switch[aria-checked='true'] {
+  background: var(--saas-orange);
+  border-color: var(--saas-orange);
+}
+
+.automation-area:not(.hs-crm-page) .au-switch[aria-checked='true'] > span {
+  background: #ffffff;
+}
+
+.automation-area:not(.hs-crm-page) .au-mini-stats span {
+  font-size: 11.5px;
+  color: var(--saas-muted);
+}
+
+.automation-area:not(.hs-crm-page) .au-mini-stats strong {
+  font-size: 22px;
+  font-weight: 700;
+  color: var(--saas-black);
+}
+
+.automation-area:not(.hs-crm-page) .au-flow-node {
+  border-bottom-color: #f0ede6;
+}
+
+.automation-area:not(.hs-crm-page) .au-flow-trigger > span {
+  background: var(--saas-orange-soft);
+  color: var(--saas-orange);
+}
+
+.automation-area:not(.hs-crm-page) .au-flow-node > div strong {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--saas-black);
+}
+
+.automation-area:not(.hs-crm-page) .au-row-footer {
+  font-size: 12px;
+  color: var(--saas-muted);
+}
+
+.automation-area:not(.hs-crm-page) .au-row-footer button {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--saas-purple-ink);
+}

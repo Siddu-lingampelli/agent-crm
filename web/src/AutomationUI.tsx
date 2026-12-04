@@ -1,7 +1,8 @@
-﻿import { useEffect, useId, useRef, type ReactNode, type ButtonHTMLAttributes } from 'react';
+import { useEffect, useId, useRef, type ReactNode, type ButtonHTMLAttributes } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, ChevronLeft, ChevronRight, CircleAlert, GitBranch, Loader2, Plug, RefreshCw, Search, X } from 'lucide-react';
 import './Automation.css';
+import './SaasUnified.css';
 
 export function AutomationHeader({ section, description, children }: { section: 'Workflows' | 'Integrations'; description: string; children?: ReactNode }) {
   return <><nav className="au-section-nav" aria-label="Automation pages"><Link to="/workflows" aria-current={section === 'Workflows' ? 'page' : undefined}><GitBranch size={15} />Workflows</Link><Link to="/integrations" aria-current={section === 'Integrations' ? 'page' : undefined}><Plug size={15} />Integrations</Link></nav><header className="au-header"><div><h1>{section}</h1><p>{description}</p></div><div className="au-header-actions">{children}</div></header></>;
@@ -30,7 +31,15 @@ export function AutomationPagination({ page, size, total, onPage, onSize }: { pa
 export function AutomationDialog({ title, description, onClose, busy = false, children, wide = false }: { title: string; description?: string; onClose: () => void; busy?: boolean; children: ReactNode; wide?: boolean }) {
   const ref = useRef<HTMLDialogElement>(null);
   const id = useId();
-  useEffect(() => { const dialog = ref.current; dialog?.showModal(); return () => dialog?.close(); }, []);
-  return <dialog ref={ref} className={`au-dialog${wide ? ' au-dialog-wide' : ''}`} aria-labelledby={id} onCancel={event => { event.preventDefault(); if (!busy) onClose(); }}><div className="au-dialog-heading"><div><h2 id={id}>{title}</h2>{description && <p>{description}</p>}</div><button onClick={onClose} disabled={busy} aria-label="Close dialog"><X size={19} /></button></div>{children}</dialog>;
+  useEffect(() => {
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const dialog = ref.current;
+    if (dialog && !dialog.open) dialog.showModal();
+    return () => {
+      dialog?.close();
+      opener?.focus();
+    };
+  }, []);
+  return <dialog ref={ref} className={`au-dialog${wide ? ' au-dialog-wide' : ''}`} aria-labelledby={id} onCancel={event => { event.preventDefault(); if (!busy) onClose(); }}><div className="au-dialog-heading"><div><h2 id={id}>{title}</h2>{description && <p>{description}</p>}</div><button type="button" onClick={onClose} disabled={busy} aria-label="Close dialog"><X size={19} /></button></div>{children}</dialog>;
 }
 export function AutomationLink({ to, children }: { to: string; children: ReactNode }) { return <Link className="au-text-link" to={to}>{children}<ArrowRight size={14} /></Link>; }

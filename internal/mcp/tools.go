@@ -1135,15 +1135,16 @@ func (t *CRMTools) syncMail(ctx context.Context, req *mcp.CallToolRequest, args 
 	// let an authenticated client pile up concurrent polls of every enabled
 	// connection. If one is already running, report that instead of starting
 	// a second.
-	if !t.startPoll() {
+	wsID := mcpAuthContext(ctx).WorkspaceID
+	if !t.startPoll(wsID) {
 		return &mcp.CallToolResult{StructuredContent: map[string]any{"ok": true, "started": false}}, map[string]any{"ok": true, "started": false}, nil
 	}
 	// Detached context: a cancelled MCP request must not abort an in-flight poll.
 	go func() {
-		defer t.finishPoll()
+		defer t.finishPoll(wsID)
 		// Poll only the actor's workspace, matching the REST path: a manual sync
 		// must not reach other tenants' mailboxes or their stored credentials.
-		t.mailSvc.PollWorkspace(context.Background(), mcpAuthContext(ctx).WorkspaceID)
+		t.mailSvc.PollWorkspace(context.Background(), wsID)
 	}()
 	return &mcp.CallToolResult{StructuredContent: map[string]any{"ok": true, "started": true}}, map[string]any{"ok": true, "started": true}, nil
 }

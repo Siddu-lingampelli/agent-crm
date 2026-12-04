@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, useCallback, useMemo, ReactNode } from 'react';
+import { createContext, useContext, useState, useCallback, useMemo, useRef, useEffect, ReactNode } from 'react';
 import { Check, X, AlertTriangle, Info } from 'lucide-react';
 import { createPortal } from 'react-dom';
 
@@ -24,6 +24,12 @@ let toastIdCounter = 0;
 
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
+  const timersRef = useRef<Map<number, number>>(new Map());
+
+  useEffect(() => () => {
+    timersRef.current.forEach((timerId) => window.clearTimeout(timerId));
+    timersRef.current.clear();
+  }, []);
 
   const addToast = useCallback((toast: Omit<Toast, 'id'>) => {
     const id = ++toastIdCounter;
@@ -33,17 +39,26 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     // Auto-remove after duration
     const duration = toast.duration ?? 5000;
     if (duration > 0) {
-      setTimeout(() => {
+      const timerId = window.setTimeout(() => {
+        timersRef.current.delete(id);
         setToasts((prev) => prev.filter((t) => t.id !== id));
       }, duration);
+      timersRef.current.set(id, timerId);
     }
   }, []);
 
   const removeToast = useCallback((id: number) => {
+    const timerId = timersRef.current.get(id);
+    if (timerId !== undefined) {
+      window.clearTimeout(timerId);
+      timersRef.current.delete(id);
+    }
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
 
   const clearToasts = useCallback(() => {
+    timersRef.current.forEach((timerId) => window.clearTimeout(timerId));
+    timersRef.current.clear();
     setToasts([]);
   }, []);
 
@@ -93,8 +108,6 @@ export function useToastActions() {
 export function ToastContainer() {
   const { toasts, removeToast } = useToast();
 
-  if (toasts.length === 0) return null;
-
   return createPortal(
     <div className="toast-container" aria-live="polite" aria-label="Notifications">
       {toasts.map((toast) => (
@@ -118,7 +131,7 @@ export function ToastContainer() {
                 {toast.action.label}
               </button>
             )}
-            <button onClick={() => removeToast(toast.id)} className="toast-close">
+            <button type="button" aria-label="Dismiss notification" onClick={() => removeToast(toast.id)} className="toast-close">
               <X className="w-4 h-4" />
             </button>
           </div>

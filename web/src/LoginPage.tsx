@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { AlertCircle, ArrowRight, Eye, EyeOff, Loader2 } from 'lucide-react';
-import { api, ApiError } from './api';
+import { api, ApiError, safeInternalPath } from './api';
 import { AuthShell } from './AuthShell';
 import './LoginPage.css';
 
@@ -18,14 +18,7 @@ export function LoginPage() {
     typeof location.state?.from === 'string'
       ? location.state.from
       : location.state?.from?.pathname;
-  const from =
-    typeof requestedPath === 'string' &&
-    requestedPath.startsWith('/') &&
-    !requestedPath.startsWith('//') &&
-    !requestedPath.includes('\\') &&
-    requestedPath !== '/login'
-      ? requestedPath
-      : '/dashboard';
+  const from = safeInternalPath(requestedPath, '/dashboard');
 
   useEffect(() => {
     const previousTitle = document.title;

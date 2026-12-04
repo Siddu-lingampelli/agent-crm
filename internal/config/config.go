@@ -299,6 +299,9 @@ func (c Config) Validate() error {
 		// anyone who can guess that path. Fail closed instead.
 		return fmt.Errorf("production requires security.oauth_secret (set CRM_OAUTH_SECRET)")
 	}
+	if strings.EqualFold(c.Server.Env, "production") && strings.TrimSpace(c.Security.AdminEmails) == "" {
+		return fmt.Errorf("production requires security.admin_emails (set CRM_SECURITY_ADMIN_EMAILS)")
+	}
 	for _, origin := range c.Security.CORSAllowedOrigins {
 		if origin == "*" {
 			if c.Security.CORSAllowCredentials {

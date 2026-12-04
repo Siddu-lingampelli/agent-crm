@@ -7,24 +7,35 @@ import (
 	"crm.local/internal/model"
 	"crm.local/internal/permissions"
 	"crm.local/internal/service/oauth"
+	"crypto/rand"
 	"crypto/subtle"
 	"encoding/base64"
+	"encoding/hex"
+	"html/template"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
 )
 
-// OAuthHandler serves the OAuth 2.1 endpoints for the MCP resource:
-// discovery metadata (RFC 8414/9728), dynamic client registration,
-// authorization (with mandatory PKCE), token, and revocation.
 type OAuthHandler struct {
-	svc *oauth.Service
-	db  *db.DB
+	svc               *oauth.Service
+	db                *db.DB
+	sessionCookieName string
+	cookieSecure      bool
 }
 
 func NewOAuthHandler(svc *oauth.Service, database *db.DB) *OAuthHandler {
-	return &OAuthHandler{svc: svc, db: database}
+	return &OAuthHandler{svc: svc, db: database, sessionCookieName: auth.CookieName}
+}
+
+// SetSessionCookieConfig configures the session cookie name and Secure flag
+// used by the interactive OAuth consent endpoint.
+func (h *OAuthHandler) SetSessionCookieConfig(name string, secure bool) {
+	if strings.TrimSpace(name) != "" {
+		h.sessionCookieName = strings.TrimSpace(name)
+	}
+	h.cookieSecure = secure
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) { jsonutil.Write(w, status, v) }
@@ -96,46 +107,171 @@ func (h *OAuthHandler) Register(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, reg)
 }
 
-// Authorize handles GET/POST /oauth/authorize — validates the request and, for a
-// logged-in owner, issues a code and 302-redirects back to the client.
+var oauthConsentTmpl = template.Must(template.New("consent").Parse(`<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Authorize client — TORQ</title>
+<style>body{font-family:system-ui,-apple-system,sans-serif;background:#f4f4f4;color:#1c1c1c;margin:0;padding:24px;display:grid;min-height:100vh;place-items:center}
+.card{max-width:460px;width:100%;background:#fff;border:1px solid rgba(28,28,28,.16);border-radius:6px;padding:28px}
+h1{font-size:22px;margin:0 0 8px}p{font-size:14px;color:rgba(28,28,28,.7);line-height:1.5}
+ul{margin:12px 0 20px;padding-left:18px;font-family:monospace;font-size:12px}
+.actions{display:flex;gap:10px;margin-top:20px}
+button{flex:1;height:42px;border-radius:4px;font-weight:600;font-size:13px;cursor:pointer;border:1px solid rgba(28,28,28,.2)}
+.approve{background:#ff5a1f;border-color:#ff5a1f;color:#fff}.deny{background:#fff;color:#1c1c1c}</style></head>
+<body><div class="card"><h1>Authorize {{.ClientName}}</h1>
+<p>This client is requesting access to your TORQ workspace (redirecting to <code>{{.RedirectURI}}</code>):</p>
+<ul>{{range .Scopes}}<li>{{.}}</li>{{else}}<li>Default workspace access</li>{{end}}</ul>
+<form method="POST" action="/oauth/authorize">
+<input type="hidden" name="consent_token" value="{{.ConsentToken}}">
+<input type="hidden" name="client_id" value="{{.ClientID}}">
+<input type="hidden" name="redirect_uri" value="{{.RedirectURI}}">
+<input type="hidden" name="response_type" value="{{.ResponseType}}">
+<input type="hidden" name="scope" value="{{.Scope}}">
+<input type="hidden" name="state" value="{{.State}}">
+<input type="hidden" name="code_challenge" value="{{.CodeChallenge}}">
+<input type="hidden" name="code_challenge_method" value="{{.CodeChallengeMethod}}">
+<div class="actions">
+<button type="submit" name="decision" value="deny" class="deny">Deny</button>
+<button type="submit" name="decision" value="approve" class="approve">Approve access</button>
+</div></form></div></body></html>`))
+
+func (h *OAuthHandler) resolveSessionActor(r *http.Request) permissions.AuthContext {
+	actor := auth.GetAuth(r)
+	if actor.ActorID != "" {
+		return actor
+	}
+	cookieName := h.sessionCookieName
+	if cookieName == "" {
+		cookieName = auth.CookieName
+	}
+	c, err := r.Cookie(cookieName)
+	if err != nil || c.Value == "" {
+		return actor
+	}
+	userID, verr := auth.ValidateSession(r.Context(), h.db, c.Value)
+	if verr != nil || userID == "" {
+		return actor
+	}
+	var wsID string
+	if qerr := h.db.SQL().QueryRowContext(r.Context(),
+		`SELECT workspace_id FROM users WHERE id = ?`, userID).Scan(&wsID); qerr != nil {
+		return actor
+	}
+	return permissions.AuthContext{ActorType: "user", ActorID: userID, WorkspaceID: wsID, Scopes: auth.OwnerScopes()}
+}
+
+// Authorize handles GET/POST /oauth/authorize — renders an explicit consent
+// screen on GET and issues an authorization code only on CSRF-verified POST.
 func (h *OAuthHandler) Authorize(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet && r.Method != http.MethodPost {
 		jsonutil.Error(w, http.StatusMethodNotAllowed, "method_not_allowed", "method not allowed")
 		return
 	}
-	q := r.URL.Query()
-	actor := auth.GetAuth(r)
-	// /oauth/authorize is a public (NoAuth) route, so the session middleware never
-	// ran — validate the session cookie directly here.
-	if actor.ActorID == "" && h.svc != nil {
-		if c, err := r.Cookie("crm_session"); err == nil && c.Value != "" {
-			userID, verr := auth.ValidateSession(r.Context(), h.db, c.Value)
-			if verr == nil && userID != "" {
-				var wsID string
-				if qerr := h.db.SQL().QueryRowContext(r.Context(),
-					`SELECT workspace_id FROM users WHERE id = ?`, userID).Scan(&wsID); qerr == nil {
-					actor = permissions.AuthContext{ActorType: "user", ActorID: userID, WorkspaceID: wsID, Scopes: auth.OwnerScopes()}
-				}
-			}
-		}
-	}
+	actor := h.resolveSessionActor(r)
 	if actor.ActorType != "user" || actor.ActorID == "" {
-		// not logged in: send to the SPA login page with a return URL
 		loginURL := "/login?next=" + url.QueryEscape(r.URL.RequestURI())
 		http.Redirect(w, r, loginURL, http.StatusFound)
 		return
 	}
-	redirect, err := h.svc.Authorize(r.Context(), oauth.AuthorizeInput{
-		ClientID:            q.Get("client_id"),
-		RedirectURI:         q.Get("redirect_uri"),
-		ResponseType:        q.Get("response_type"),
-		Scope:               q.Get("scope"),
-		State:               q.Get("state"),
-		CodeChallenge:       q.Get("code_challenge"),
-		CodeChallengeMethod: q.Get("code_challenge_method"),
+
+	if r.Method == http.MethodGet {
+		q := r.URL.Query()
+		in := oauth.AuthorizeInput{
+			ClientID:            q.Get("client_id"),
+			RedirectURI:         q.Get("redirect_uri"),
+			ResponseType:        q.Get("response_type"),
+			Scope:               q.Get("scope"),
+			State:               q.Get("state"),
+			CodeChallenge:       q.Get("code_challenge"),
+			CodeChallengeMethod: q.Get("code_challenge_method"),
+			WorkspaceID:         actor.WorkspaceID,
+			UserID:              actor.ActorID,
+		}
+		client, granted, err := h.svc.ValidateAuthorize(r.Context(), in)
+		if err != nil {
+			oauthError(w, http.StatusBadRequest, "invalid_request", err.Error())
+			return
+		}
+		var raw [32]byte
+		if _, err := rand.Read(raw[:]); err != nil {
+			oauthError(w, http.StatusInternalServerError, "server_error", "unable to initialize consent")
+			return
+		}
+		consentToken := hex.EncodeToString(raw[:])
+		http.SetCookie(w, &http.Cookie{
+			Name:     "oauth_consent",
+			Value:    consentToken,
+			Path:     "/oauth/authorize",
+			MaxAge:   600,
+			HttpOnly: true,
+			Secure:   h.cookieSecure,
+			SameSite: http.SameSiteLaxMode,
+		})
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		_ = oauthConsentTmpl.Execute(w, map[string]any{
+			"ClientName":          client.Name,
+			"Scopes":              granted,
+			"ConsentToken":        consentToken,
+			"ClientID":            in.ClientID,
+			"RedirectURI":         in.RedirectURI,
+			"ResponseType":        in.ResponseType,
+			"Scope":               in.Scope,
+			"State":               in.State,
+			"CodeChallenge":       in.CodeChallenge,
+			"CodeChallengeMethod": in.CodeChallengeMethod,
+		})
+		return
+	}
+
+	if err := r.ParseForm(); err != nil {
+		oauthError(w, http.StatusBadRequest, "invalid_request", "invalid form submission")
+		return
+	}
+	consentCookie, err := r.Cookie("oauth_consent")
+	formToken := r.PostForm.Get("consent_token")
+	if err != nil || consentCookie.Value == "" || len(consentCookie.Value) != len(formToken) ||
+		subtle.ConstantTimeCompare([]byte(consentCookie.Value), []byte(formToken)) != 1 {
+		oauthError(w, http.StatusForbidden, "access_denied", "invalid or expired consent token")
+		return
+	}
+	http.SetCookie(w, &http.Cookie{
+		Name:     "oauth_consent",
+		Value:    "",
+		Path:     "/oauth/authorize",
+		MaxAge:   -1,
+		HttpOnly: true,
+		Secure:   h.cookieSecure,
+		SameSite: http.SameSiteLaxMode,
+	})
+
+	in := oauth.AuthorizeInput{
+		ClientID:            r.PostForm.Get("client_id"),
+		RedirectURI:         r.PostForm.Get("redirect_uri"),
+		ResponseType:        r.PostForm.Get("response_type"),
+		Scope:               r.PostForm.Get("scope"),
+		State:               r.PostForm.Get("state"),
+		CodeChallenge:       r.PostForm.Get("code_challenge"),
+		CodeChallengeMethod: r.PostForm.Get("code_challenge_method"),
 		WorkspaceID:         actor.WorkspaceID,
 		UserID:              actor.ActorID,
-	})
+	}
+	if r.PostForm.Get("decision") != "approve" {
+		if _, _, err := h.svc.ValidateAuthorize(r.Context(), in); err != nil {
+			oauthError(w, http.StatusBadRequest, "invalid_request", err.Error())
+			return
+		}
+		sep := "?"
+		if strings.Contains(in.RedirectURI, "?") {
+			sep = "&"
+		}
+		denyURL := in.RedirectURI + sep + "error=access_denied"
+		if in.State != "" {
+			denyURL += "&state=" + url.QueryEscape(in.State)
+		}
+		http.Redirect(w, r, denyURL, http.StatusFound)
+		return
+	}
+
+	redirect, err := h.svc.Authorize(r.Context(), in)
 	if err != nil {
 		oauthError(w, http.StatusBadRequest, "invalid_request", err.Error())
 		return
@@ -207,7 +343,7 @@ func (h *OAuthHandler) ListClients(w http.ResponseWriter, r *http.Request) {
 	}
 	out, err := h.svc.ListClients(r.Context(), actor.WorkspaceID, limit)
 	if err != nil {
-		jsonutil.Error(w, http.StatusInternalServerError, "internal_error", err.Error())
+		jsonutil.Error(w, http.StatusInternalServerError, "internal_error", "failed to list clients")
 		return
 	}
 	if out == nil {
@@ -232,7 +368,7 @@ func (h *OAuthHandler) ListAccessTokens(w http.ResponseWriter, r *http.Request) 
 	}
 	out, err := h.svc.ListAccessTokens(r.Context(), actor.WorkspaceID, limit)
 	if err != nil {
-		jsonutil.Error(w, http.StatusInternalServerError, "internal_error", err.Error())
+		jsonutil.Error(w, http.StatusInternalServerError, "internal_error", "failed to list access tokens")
 		return
 	}
 	if out == nil {

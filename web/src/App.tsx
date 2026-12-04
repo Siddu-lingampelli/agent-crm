@@ -1,4 +1,4 @@
-import { createBrowserRouter, RouterProvider, Navigate, useRouteError, useLocation } from 'react-router-dom'
+import { createBrowserRouter, RouterProvider, Navigate, Outlet, useRouteError, useLocation } from 'react-router-dom'
 import { lazy, Suspense, useState, useEffect } from 'react'
 import { api } from './api'
 import { LayoutDashboard, Users, DollarSign, Contact, Building2, CheckSquare, FolderKanban, Mail, Send, Calendar as CalendarIcon, Bot, GitBranch, Plug, Key, ClipboardList, Monitor, Settings, Zap, Loader2 } from 'lucide-react'
@@ -64,29 +64,32 @@ function LegacyActivityRedirect() {
   return <Navigate to={{ pathname: '/audit', search: location.search, hash: location.hash }} replace />;
 }
 
-function DashboardLayout({ children }: { children: React.ReactNode }) {
+function DashboardLayout({ children }: { children?: React.ReactNode }) {
   const { pathname } = useLocation()
-  return <WorkspaceShell navigation={navigation} adminNavigation={adminNavigation}><Suspense fallback={<div className="ws-route-loading" role="status"><Loader2 className="loading-spinner" size={20} />Loading workspace...</div>}>{isAdminPath(pathname) ? <AdminArea>{children}</AdminArea> : children}</Suspense></WorkspaceShell>
+  const content = children ?? <Outlet />
+  return <WorkspaceShell navigation={navigation} adminNavigation={adminNavigation}><Suspense fallback={<div className="ws-route-loading" role="status"><Loader2 className="loading-spinner" size={20} />Loading workspace...</div>}>{isAdminPath(pathname) ? <AdminArea>{content}</AdminArea> : content}</Suspense></WorkspaceShell>
 }
 
 // Protected route wrapper - checks if user is authenticated
-function ProtectedRoute({ children }: { children: React.ReactNode }) {
+function ProtectedRoute({ children }: { children?: React.ReactNode }) {
   const [authChecked, setAuthChecked] = useState(false);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
 
   useEffect(() => {
+    let active = true;
     // Check authentication status by trying to fetch a protected endpoint
     async function checkAuth() {
       try {
         await api.get('/auth/me');
-        setIsAuthenticated(true);
+        if (active) setIsAuthenticated(true);
       } catch {
-        setIsAuthenticated(false);
+        if (active) setIsAuthenticated(false);
       } finally {
-        setAuthChecked(true);
+        if (active) setAuthChecked(true);
       }
     }
     checkAuth();
+    return () => { active = false; };
   }, []);
 
   if (!authChecked) {
@@ -98,219 +101,47 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
   }
 
   if (!isAuthenticated) {
-    return <Navigate to="/login" replace state={{ from: window.location.pathname + window.location.search }} />;
+    return <Navigate to="/login" replace state={{ from: window.location.pathname + window.location.search + window.location.hash }} />;
   }
 
-  return <>{children}</>;
+  return <>{children ?? <Outlet />}</>;
 }
 
 const routes = [
-  { path: '/admin', element: <DashboardLayout><ProtectedRoute><AdministrationPage /></ProtectedRoute></DashboardLayout> },
-  { path: '/administration', element: <Navigate to="/admin" replace /> },
   {
     path: '/',
     element: <HomePage />,
   },
-  {
-    path: '/dashboard',
-    element: (
-      <DashboardLayout>
-        <ProtectedRoute>
-          <DashboardPage />
-        </ProtectedRoute>
-      </DashboardLayout>
-    ),
-  },
-  {
-    path: '/leads',
-    element: (
-      <DashboardLayout>
-        <ProtectedRoute>
-          <LeadsPage />
-        </ProtectedRoute>
-      </DashboardLayout>
-    ),
-  },
-  {
-    path: '/deals',
-    element: (
-      <DashboardLayout>
-        <ProtectedRoute>
-          <DealsPage />
-        </ProtectedRoute>
-      </DashboardLayout>
-    ),
-  },
-  {
-    path: '/contacts',
-    element: (
-      <DashboardLayout>
-        <ProtectedRoute>
-          <ContactsPage />
-        </ProtectedRoute>
-      </DashboardLayout>
-    ),
-  },
-  {
-    path: '/companies',
-    element: (
-      <DashboardLayout>
-        <ProtectedRoute>
-          <CompaniesPage />
-        </ProtectedRoute>
-      </DashboardLayout>
-    ),
-  },
-  {
-    path: '/tasks',
-    element: (
-      <DashboardLayout>
-        <ProtectedRoute>
-          <TasksPage />
-        </ProtectedRoute>
-      </DashboardLayout>
-    ),
-  },
-  {
-    path: '/projects',
-    element: (
-      <DashboardLayout>
-        <ProtectedRoute>
-          <ProjectsPage />
-        </ProtectedRoute>
-      </DashboardLayout>
-    ),
-  },
-  {
-    path: '/inbox',
-    element: (
-      <DashboardLayout>
-        <ProtectedRoute>
-          <MailInboxPage />
-        </ProtectedRoute>
-      </DashboardLayout>
-    ),
-  },
-  {
-    path: '/outbox',
-    element: (
-      <DashboardLayout>
-        <ProtectedRoute>
-          <EmailsPage />
-        </ProtectedRoute>
-      </DashboardLayout>
-    ),
-  },
-  {
-    path: '/calendar',
-    element: (
-      <DashboardLayout>
-        <ProtectedRoute>
-          <CalendarPage />
-        </ProtectedRoute>
-      </DashboardLayout>
-    ),
-  },
-  {
-    path: '/agent-console',
-    element: (
-      <DashboardLayout>
-        <ProtectedRoute>
-          <AgentConsolePage />
-        </ProtectedRoute>
-      </DashboardLayout>
-    ),
-  },
-  {
-    path: '/workflows',
-    element: (
-      <DashboardLayout>
-        <ProtectedRoute>
-          <WorkflowsPage />
-        </ProtectedRoute>
-      </DashboardLayout>
-    ),
-  },
-  {
-    path: '/integrations',
-    element: (
-      <DashboardLayout>
-        <ProtectedRoute>
-          <IntegrationsPage />
-        </ProtectedRoute>
-      </DashboardLayout>
-    ),
-  },
-  {
-    path: '/webhooks',
-    element: (
-      <DashboardLayout>
-        <ProtectedRoute>
-          <WebhooksPage />
-        </ProtectedRoute>
-      </DashboardLayout>
-    ),
-  },
-  {
-    path: '/agents',
-    element: (
-      <DashboardLayout>
-        <ProtectedRoute>
-          <AgentsPage />
-        </ProtectedRoute>
-      </DashboardLayout>
-    ),
-  },
-  {
-    path: '/mcp-connections',
-    element: (
-      <DashboardLayout>
-        <ProtectedRoute>
-          <McpConnectionsPage />
-        </ProtectedRoute>
-      </DashboardLayout>
-    ),
-  },
-  {
-    path: '/audit',
-    element: (
-      <DashboardLayout>
-        <ProtectedRoute>
-          <AuditPage />
-        </ProtectedRoute>
-      </DashboardLayout>
-    ),
-  },
-  {
-    path: '/system',
-    element: (
-      <DashboardLayout>
-        <ProtectedRoute>
-          <SystemPage />
-        </ProtectedRoute>
-      </DashboardLayout>
-    ),
-  },
-  {
-    path: '/settings',
-    element: (
-      <DashboardLayout>
-        <ProtectedRoute>
-          <SettingsPage />
-        </ProtectedRoute>
-      </DashboardLayout>
-    ),
-  },
+  { path: '/administration', element: <Navigate to="/admin" replace /> },
   { path: '/activity', element: <LegacyActivityRedirect /> },
+  { path: '/login', element: <LoginPage /> },
+  { path: '/signup', element: <SignupPage /> },
+  {
+    element: <ProtectedRoute><DashboardLayout /></ProtectedRoute>,
+    children: [
+      { path: '/admin', element: <AdministrationPage /> },
+      { path: '/dashboard', element: <DashboardPage /> },
+      { path: '/leads', element: <LeadsPage /> },
+      { path: '/deals', element: <DealsPage /> },
+      { path: '/contacts', element: <ContactsPage /> },
+      { path: '/companies', element: <CompaniesPage /> },
+      { path: '/tasks', element: <TasksPage /> },
+      { path: '/projects', element: <ProjectsPage /> },
+      { path: '/inbox', element: <MailInboxPage /> },
+      { path: '/outbox', element: <EmailsPage /> },
+      { path: '/calendar', element: <CalendarPage /> },
+      { path: '/agent-console', element: <AgentConsolePage /> },
+      { path: '/workflows', element: <WorkflowsPage /> },
+      { path: '/integrations', element: <IntegrationsPage /> },
+      { path: '/webhooks', element: <WebhooksPage /> },
+      { path: '/agents', element: <AgentsPage /> },
+      { path: '/mcp-connections', element: <McpConnectionsPage /> },
+      { path: '/audit', element: <AuditPage /> },
+      { path: '/system', element: <SystemPage /> },
+      { path: '/settings', element: <SettingsPage /> },
+    ],
+  },
   { path: '*', element: <NotFoundPage /> },
-  {
-    path: '/login',
-    element: <LoginPage />,
-  },
-  {
-    path: '/signup',
-    element: <SignupPage />,
-  },
 ]
 
 function RouteError() {

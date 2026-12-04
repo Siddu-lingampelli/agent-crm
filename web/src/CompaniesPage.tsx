@@ -1,14 +1,34 @@
 import { crmActivityLabel, exportCrmPage } from './crm-data';
-import { CrmCompanyCards, CrmHeader, CrmState, CrmPagination, CrmViewTabs, CrmDialog as Modal } from './CrmUI';
-import { workBatch, workDate } from './work-data';
+import { CrmCompanyCards, CrmState, CrmDialog as Modal } from './CrmUI';
+import { workBatch } from './work-data';
 import { useRecordRoute } from './useRecordRoute';
-import { useState, useEffect, useCallback, useRef } from 'react';
-import { Grid, Table as TableIcon } from 'lucide-react';
-import { api, Company, CompanyCreateInput } from './api';
-import { Table, FormField, Input, Textarea, Select, Badge, ConfirmDialog, getStatusBadge, Button, DataTableToolbar, Avatar } from './components';
+import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
+import {
+  ArrowDownToLine,
+  ArrowUpFromLine,
+  ArrowUpDown,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  ExternalLink,
+  Filter,
+  Grid,
+  Loader2,
+  Pencil,
+  Plus,
+  RefreshCw,
+  Search,
+  Table as TableIcon,
+  Trash2,
+  X,
+} from 'lucide-react';
+import { api, ApiError, Company, CompanyCreateInput } from './api';
+import { FormField, Input, Textarea, Select, Badge, ConfirmDialog, getStatusBadge, Button, Avatar } from './components';
 import { useToastActions } from './ToastContext';
 
 const DEFAULT_PAGE_SIZE = 25;
+
+type CompanySortKey = 'created_desc' | 'name_asc' | 'industry_asc';
 
 const sizeBandOptions = [
   { value: '', label: 'Not specified' },
@@ -39,8 +59,14 @@ const statusOptions = [
   { value: 'inactive', label: 'Inactive' },
 ];
 
+const sortOptions: { value: CompanySortKey; label: string }[] = [
+  { value: 'created_desc', label: 'Recently created' },
+  { value: 'name_asc', label: 'Name (A–Z)' },
+  { value: 'industry_asc', label: 'Industry (A–Z)' },
+];
+
 export function CompaniesPage() {
-  const { success, error } = useToastActions();
+  const { success, error: toastError } = useToastActions();
   const [companies, setCompanies] = useState<Company[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
@@ -48,9 +74,16 @@ export function CompaniesPage() {
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [isClientFilter, setIsClientFilter] = useState('');
+  const [sortBy, setSortBy] = useState<CompanySortKey>('created_desc');
+  const [filtersOpen, setFiltersOpen] = useState(true);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const requestSequence = useRef(0);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [importFile, setImportFile] = useState<File | null>(null);
+  const [importing, setImporting] = useState(false);
+
   const [modalOpen, setModalOpen] = useState(false);
   const [editingCompany, setEditingCompany] = useState<Company | null>(null);
   const [formData, setFormData] = useState<CompanyCreateInput>({
@@ -65,6 +98,18 @@ export function CompaniesPage() {
   const [viewMode, setViewMode] = useState<'table' | 'cards'>('table');
 
   useEffect(() => { setSelectedIds(new Set()); }, [query, statusFilter, isClientFilter, page, pageSize]);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== '/' || event.metaKey || event.ctrlKey || event.altKey) return;
+      const target = event.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable)) return;
+      event.preventDefault();
+      searchInputRef.current?.focus();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   const fetchCompanies = useCallback(async () => {
     const sequence = ++requestSequence.current;
@@ -94,6 +139,16 @@ export function CompaniesPage() {
   }, [query, statusFilter, isClientFilter, page, pageSize]);
 
   useEffect(() => { fetchCompanies(); }, [fetchCompanies]);
+
+  const sortedCompanies = useMemo(() => {
+    const items = [...companies];
+    if (sortBy === 'name_asc') {
+      items.sort((a, b) => a.name.localeCompare(b.name));
+    } else if (sortBy === 'industry_asc') {
+      items.sort((a, b) => (a.industry || '').localeCompare(b.industry || ''));
+    }
+    return items;
+  }, [companies, sortBy]);
 
   const handleCreate = () => {
     setEditingCompany(null);
@@ -130,13 +185,14 @@ export function CompaniesPage() {
       const result = await workBatch([...selectedIds], api.companies.archive);
       setSelectedIds(new Set(result.failed));
       if (result.failed.length) {
-        error(result.succeeded.length + ' archived; ' + result.failed.length + ' failed. Retry the selected records.');
+        toastError(result.succeeded.length + ' archived; ' + result.failed.length + ' failed. Retry the selected records.');
       } else {
         success(result.succeeded.length + ' archived successfully');
       }
       await fetchCompanies();
     } finally { setSubmitLoading(false); }
   };
+
   const confirmDelete = async () => {
     if (!deleteConfirm) return;
     setSubmitLoading(true);
@@ -145,10 +201,26 @@ export function CompaniesPage() {
       success('Company archived successfully');
       fetchCompanies();
     } catch {
-      error('Failed to archive company');
+      toastError('Failed to archive company');
     } finally {
       setSubmitLoading(false);
       setDeleteConfirm(null);
+    }
+  };
+
+  const handleImportUpload = async () => {
+    if (!importFile || importing) return;
+    setImporting(true);
+    try {
+      await api.upload('/companies/import', importFile);
+      success('Companies imported successfully');
+      setImportFile(null);
+      if (fileInputRef.current) fileInputRef.current.value = '';
+      await fetchCompanies();
+    } catch (error) {
+      toastError(error instanceof Error ? error.message : 'Import failed');
+    } finally {
+      setImporting(false);
     }
   };
 
@@ -161,183 +233,539 @@ export function CompaniesPage() {
     return Object.keys(errors).length === 0;
   };
 
-  const handleSubmit = async () => {
+  const resetCompanyForm = () => {
+    setFormData({
+      name: '', domain: '', industry: '', size_band: '', website: '',
+      phone: '', email: '', address: '', is_client: false,
+      status: 'active', owner_id: '', tags: [], custom_fields: {}, notes: '',
+    });
+    setFormErrors({});
+  };
+
+  const handleSubmit = async (addAnother = false) => {
     if (!validateForm()) return;
     setSubmitLoading(true);
     try {
       if (editingCompany) {
         await api.companies.update(editingCompany.id, formData);
         success('Company updated successfully');
+        setModalOpen(false);
       } else {
         await api.companies.create(formData);
         success('Company created successfully');
+        if (addAnother) resetCompanyForm();
+        else setModalOpen(false);
       }
-      setModalOpen(false);
       fetchCompanies();
-    } catch (error: any) {
-      if (error.status === 400) error(error.message);
-      else error('Failed to save company');
+    } catch (err: unknown) {
+      if (err instanceof ApiError && err.status === 400) toastError(err.message);
+      else toastError('Failed to save company');
     } finally {
       setSubmitLoading(false);
     }
   };
 
-  const columns = [
-    { key: 'name', header: 'Name', render: (c: Company) => (
-      <div className="flex items-center gap-3">
-        <Avatar name={c.name} size="sm" />
-        <div>
-          <button className="crm-table-name" onClick={e => { e.stopPropagation(); handleEdit(c); }}>{c.name}</button>
-          {c.domain && <p className="text-xs text-tertiary">{c.domain}</p>}
-        </div>
-      </div>
-    )},
-    { key: 'industry', header: 'Industry' },
-    { key: 'size_band', header: 'Company size', render: (c: Company) => c.size_band || <span className="crm-table-muted">—</span> },
-    { key: 'is_client', header: 'Client', render: (c: Company) => <Badge variant={c.is_client ? 'success' : 'neutral'} size="sm" dot>{c.is_client ? 'Yes' : 'No'}</Badge> },
-    { key: 'status', header: 'Status', render: (c: Company) => <Badge variant={getStatusBadge(c.status)} size="sm" dot>{c.status}</Badge> },
-    { key: 'updated_at', header: 'Last activity', render: (c: Company) => <time dateTime={c.updated_at}>{crmActivityLabel(c.updated_at)}</time> },
-  ];
-
-  const filters = [
-    { label: 'Client', value: 'is_client', options: [{ value: '', label: 'All' }, { value: 'true', label: 'Yes' }, { value: 'false', label: 'No' }] },
-  ];
-
-  const filterValues = { is_client: isClientFilter };
   const hasActiveFilters = !!statusFilter || !!isClientFilter;
+  const activeFilterCount = Number(!!statusFilter) + Number(!!isClientFilter);
 
-  const handleFilterChange = (key: string, value: string) => {
-    if (key === 'status') setStatusFilter(value);
-    if (key === 'is_client') setIsClientFilter(value);
+  const clearFilters = () => {
+    setStatusFilter('');
+    setIsClientFilter('');
+    setQuery('');
     setPage(1);
   };
 
-  const clearFilters = () => {
-    setStatusFilter(''); setIsClientFilter(''); setPage(1);
+  const allVisibleSelected = sortedCompanies.length > 0 && sortedCompanies.every((c) => selectedIds.has(c.id));
+  const toggleSelectAll = () => {
+    if (allVisibleSelected) setSelectedIds(new Set());
+    else setSelectedIds(new Set(sortedCompanies.map((c) => c.id)));
+  };
+  const toggleRowSelection = (id: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
   };
 
-  const handleSelectionChange = (ids: Set<string>) => setSelectedIds(ids);
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
 
-
-  useRecordRoute({ getRecord: api.companies.get, onCreate: handleCreate, onRecord: handleEdit, onError: message => error(message) });
+  useRecordRoute({ getRecord: api.companies.get, onCreate: handleCreate, onRecord: handleEdit, onError: message => toastError(message) });
 
   return (
-    <div className="crm-area crm-companies">
-      <CrmHeader title="Companies" recordCount={total} description="Every account, with the context to grow it." onCreate={handleCreate} busy={loading || !!loadError} onExport={() => exportCrmPage('companies', companies, [{ key: 'name', label: 'name' }, { key: 'domain', label: 'domain' }, { key: 'industry', label: 'industry' }, { key: 'status', label: 'status' }, { key: 'is_client', label: 'is client' }, { key: 'email', label: 'email' }])} onImport={async (file) => {
-        await api.upload('/companies/import', file);
-        await fetchCompanies();
-      }} />
-      <CrmViewTabs label="Company views" current={statusFilter} onChange={value => { setStatusFilter(value); setPage(1); }} items={[{ value: '', label: 'All companies' }, ...statusOptions.map(option => ({ value: option.value, label: option.label }))]} />
-      <section className="crm-index" aria-label="companies records">
-
-      <DataTableToolbar
-        searchProps={{ query, onChange: (value: string) => { setQuery(value); setPage(1); }, placeholder: 'Search companies by name, domain, industry...' }}
-        filterProps={{ filters, values: filterValues, onChange: handleFilterChange, onClear: clearFilters, hasActiveFilters }}
-        viewOptions={{
-          currentView: viewMode,
-          showLabels: false,
-          views: [
-            { id: 'table', label: 'Table', icon: <TableIcon className="w-4 h-4" /> },
-            { id: 'cards', label: 'Cards', icon: <Grid className="w-4 h-4" /> },
-          ],
-          onChange: (view: string) => setViewMode(view as 'table' | 'cards')
-        }}
-        bulkActions={selectedIds.size > 0 && !submitLoading ? {
-          selectedCount: selectedIds.size,
-          actions: [
-            { label: 'Archive', onClick: handleBulkArchive, variant: 'danger' },
-            { label: 'Clear selection', onClick: () => setSelectedIds(new Set()) },
-          ]
-        } : undefined}
+    <div className="crm-area crm-companies hs-crm-page">
+      <input
+        type="file"
+        ref={fileInputRef}
+        accept=".csv"
+        className="sr-only"
+        tabIndex={-1}
+        aria-hidden="true"
+        onChange={(event) => setImportFile(event.target.files?.[0] || null)}
+        disabled={importing}
       />
-      <CrmState loading={loading} error={loadError} empty={!companies.length} onRetry={fetchCompanies} onCreate={handleCreate} noun="companies" filtered={!!query || hasActiveFilters}>
-      {viewMode === 'table' ? (
-        <>
-          <Table
-            items={companies}
-            columns={columns}
-            onEdit={handleEdit}
-            onDelete={handleDelete}
-            onRowClick={(company) => handleEdit(company)}
-            loading={loading}
-            emptyMessage="No companies found. Create your first company to get started."
-            selectable
-            selectedIds={selectedIds}
-            onSelectionChange={handleSelectionChange}
-          />
-        </>
-      ) : (
-        <CrmCompanyCards items={companies} selected={selectedIds} onSelect={setSelectedIds} onEdit={handleEdit} onArchive={handleDelete} />
-      )}
 
-      </CrmState>
-      {!loadError && <CrmPagination page={page} pageSize={pageSize} total={total} onPage={setPage} onSize={size => { setPageSize(size); setPage(1); }} busy={loading || submitLoading} />}
+      <header className="hs-header">
+        <div className="hs-title-group">
+          <h1 className="hs-title">Companies</h1>
+          <span className="hs-title-count">{total.toLocaleString()}</span>
+        </div>
 
+        <div className="hs-header-actions">
+          {importFile && (
+            <div className="hs-import-chip">
+              <span className="truncate">{importFile.name}</span>
+              <button type="button" className="hs-import-upload" onClick={handleImportUpload} disabled={importing}>
+                {importing ? <Loader2 size={12} className="loading-spinner" /> : 'Upload CSV'}
+              </button>
+              <button type="button" className="hs-icon-dismiss" aria-label="Cancel file" onClick={() => setImportFile(null)}>
+                <X size={13} />
+              </button>
+            </div>
+          )}
+          <button
+            type="button"
+            className="hs-circle-btn"
+            title="Import CSV"
+            aria-label="Import companies CSV"
+            onClick={() => fileInputRef.current?.click()}
+            disabled={loading || !!loadError || importing}
+          >
+            <ArrowUpFromLine size={15} />
+          </button>
+          <button
+            type="button"
+            className="hs-circle-btn"
+            title="Refresh companies"
+            aria-label="Refresh companies"
+            onClick={() => { void fetchCompanies(); }}
+            disabled={loading}
+          >
+            <RefreshCw size={15} />
+          </button>
+          <button
+            type="button"
+            className="hs-primary-cta"
+            onClick={handleCreate}
+            disabled={loading || !!loadError}
+          >
+            <Plus size={15} />
+            Add company
+          </button>
+        </div>
+      </header>
+
+      <nav className="hs-view-tabs" aria-label="Company views">
+        {[
+          { value: '', label: 'All companies' },
+          ...statusOptions,
+        ].map((tab) => {
+          const active = statusFilter === tab.value;
+          return (
+            <button
+              key={tab.value || 'all'}
+              type="button"
+              className={active ? 'is-active' : undefined}
+              aria-pressed={active}
+              onClick={() => { setStatusFilter(tab.value); setPage(1); }}
+            >
+              <TableIcon size={13} />
+              <span>{tab.label}</span>
+            </button>
+          );
+        })}
+      </nav>
+
+      <section className="hs-workspace" aria-label="companies records">
+        <div className="hs-toolbar">
+          <div className="hs-toolbar-primary">
+            <div className="hs-toolbar-left">
+              <div className="hs-search-box">
+                <Search size={14} className="hs-search-icon" />
+                <input
+                  ref={searchInputRef}
+                  type="search"
+                  value={query}
+                  onChange={(e) => { setQuery(e.target.value); setPage(1); }}
+                  placeholder="Search ( / )"
+                  aria-label="Search companies"
+                />
+              </div>
+
+              <button
+                type="button"
+                className={`hs-pill-btn${filtersOpen || activeFilterCount > 0 ? ' is-active' : ''}`}
+                onClick={() => setFiltersOpen((open) => !open)}
+                aria-expanded={filtersOpen}
+              >
+                <Filter size={13} />
+                <span>Filter</span>
+                {activeFilterCount > 0 && <span className="hs-filter-badge">{activeFilterCount}</span>}
+              </button>
+
+              <label className="hs-sort-pill">
+                <ArrowUpDown size={13} />
+                <span>Sort by</span>
+                <select
+                  value={sortBy}
+                  onChange={(e) => setSortBy(e.target.value as CompanySortKey)}
+                  aria-label="Sort companies by"
+                >
+                  {sortOptions.map((opt) => (
+                    <option key={opt.value} value={opt.value}>{opt.label}</option>
+                  ))}
+                </select>
+                <ChevronDown size={13} className="hs-sort-chevron" />
+              </label>
+            </div>
+
+            <div className="hs-toolbar-right">
+              <div className="hs-view-switch" role="group" aria-label="View mode">
+                <button
+                  type="button"
+                  className={viewMode === 'table' ? 'is-active' : undefined}
+                  onClick={() => setViewMode('table')}
+                  title="Table view"
+                  aria-label="Table view"
+                  aria-pressed={viewMode === 'table'}
+                >
+                  <TableIcon size={14} />
+                </button>
+                <button
+                  type="button"
+                  className={viewMode === 'cards' ? 'is-active' : undefined}
+                  onClick={() => setViewMode('cards')}
+                  title="Cards view"
+                  aria-label="Cards view"
+                  aria-pressed={viewMode === 'cards'}
+                >
+                  <Grid size={14} />
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {filtersOpen && (
+            <div className="hs-filter-bar">
+              <label className="hs-inline-filter">
+                <select
+                  value={statusFilter}
+                  onChange={(e) => { setStatusFilter(e.target.value); setPage(1); }}
+                  aria-label="Filter by status"
+                >
+                  <option value="">Status</option>
+                  {statusOptions.map((opt) => (
+                    <option key={opt.value} value={opt.value}>{opt.label}</option>
+                  ))}
+                </select>
+                <ChevronDown size={13} />
+              </label>
+
+              <label className="hs-inline-filter">
+                <select
+                  value={isClientFilter}
+                  onChange={(e) => { setIsClientFilter(e.target.value); setPage(1); }}
+                  aria-label="Filter by account type"
+                >
+                  <option value="">Account type</option>
+                  <option value="true">Client</option>
+                  <option value="false">Prospect</option>
+                </select>
+                <ChevronDown size={13} />
+              </label>
+
+              {(hasActiveFilters || query) && (
+                <button type="button" className="hs-clear-filters" onClick={clearFilters}>
+                  Clear filters
+                </button>
+              )}
+
+              {selectedIds.size > 0 && !submitLoading && (
+                <div className="hs-bulk-bar">
+                  <span className="hs-bulk-count">{selectedIds.size} selected</span>
+                  <button type="button" className="hs-bulk-danger" onClick={handleBulkArchive}>
+                    Archive
+                  </button>
+                  <button type="button" className="hs-bulk-clear" onClick={() => setSelectedIds(new Set())}>
+                    Clear
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
+        <CrmState loading={loading} error={loadError} empty={!sortedCompanies.length} onRetry={fetchCompanies} onCreate={handleCreate} noun="companies" filtered={!!query || hasActiveFilters}>
+          {viewMode === 'table' ? (
+            <div className="hs-table-wrap">
+              <table className="hs-table">
+                <thead>
+                  <tr>
+                    <th className="hs-col-check">
+                      <input
+                        type="checkbox"
+                        checked={allVisibleSelected}
+                        onChange={toggleSelectAll}
+                        aria-label="Select all companies on this page"
+                      />
+                    </th>
+                    <th>Company name</th>
+                    <th>Domain</th>
+                    <th>Industry</th>
+                    <th>Size</th>
+                    <th>Account type</th>
+                    <th>Status</th>
+                    <th>Last activity</th>
+                    <th className="hs-col-actions" aria-label="Actions" />
+                  </tr>
+                </thead>
+                <tbody>
+                  {sortedCompanies.map((company) => {
+                    const checked = selectedIds.has(company.id);
+                    return (
+                      <tr
+                        key={company.id}
+                        className={checked ? 'is-selected' : undefined}
+                        onClick={() => handleEdit(company)}
+                      >
+                        <td className="hs-col-check" onClick={(e) => e.stopPropagation()}>
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => toggleRowSelection(company.id)}
+                            aria-label={`Select ${company.name}`}
+                          />
+                        </td>
+                        <td>
+                          <div className="hs-name-cell">
+                            <span className="hs-row-chevron" aria-hidden="true">
+                              <ChevronRight size={14} />
+                            </span>
+                            <Avatar name={company.name} size="sm" />
+                            <div className="hs-name-stack">
+                              <button
+                                type="button"
+                                className="hs-record-link"
+                                onClick={(e) => { e.stopPropagation(); handleEdit(company); }}
+                              >
+                                {company.name}
+                              </button>
+                            </div>
+                          </div>
+                        </td>
+                        <td onClick={(e) => e.stopPropagation()}>
+                          {company.domain ? (
+                            <a
+                              href={company.website || `https://${company.domain}`}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="hs-email-link"
+                            >
+                              <span className="truncate">{company.domain}</span>
+                              <ExternalLink size={12} />
+                            </a>
+                          ) : (
+                            <span className="hs-muted">--</span>
+                          )}
+                        </td>
+                        <td>{company.industry || <span className="hs-muted">--</span>}</td>
+                        <td>{company.size_band || <span className="hs-muted">--</span>}</td>
+                        <td>
+                          <span className={company.is_client ? 'crm-purple-pill' : 'crm-beige-pill'}>
+                            {company.is_client ? 'Client' : 'Prospect'}
+                          </span>
+                        </td>
+                        <td>
+                          <Badge variant={getStatusBadge(company.status)} size="sm" dot>
+                            {company.status}
+                          </Badge>
+                        </td>
+                        <td>
+                          <time dateTime={company.updated_at} className="hs-activity-time">
+                            {crmActivityLabel(company.updated_at)}
+                          </time>
+                        </td>
+                        <td className="hs-col-actions" onClick={(e) => e.stopPropagation()}>
+                          <div className="hs-row-actions">
+                            <button
+                              type="button"
+                              title="Edit company"
+                              aria-label={`Edit ${company.name}`}
+                              onClick={() => handleEdit(company)}
+                            >
+                              <Pencil size={13} />
+                            </button>
+                            <button
+                              type="button"
+                              className="is-danger"
+                              title="Archive company"
+                              aria-label={`Archive ${company.name}`}
+                              onClick={() => handleDelete(company)}
+                            >
+                              <Trash2 size={13} />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <CrmCompanyCards items={sortedCompanies} selected={selectedIds} onSelect={setSelectedIds} onEdit={handleEdit} onArchive={handleDelete} />
+          )}
+        </CrmState>
+
+        {!loadError && (
+          <footer className="hs-footer">
+            <div className="hs-footer-left">
+              <span className="hs-total-pill">
+                {total.toLocaleString()} {total === 1 ? 'company' : 'companies'}
+              </span>
+              {total > 0 && (
+                <div className="hs-pager">
+                  <button
+                    type="button"
+                    onClick={() => setPage(page - 1)}
+                    disabled={loading || submitLoading || page <= 1}
+                    aria-label="Previous page"
+                  >
+                    <ChevronLeft size={14} />
+                  </button>
+                  <span>Page {page} of {totalPages}</span>
+                  <button
+                    type="button"
+                    onClick={() => setPage(page + 1)}
+                    disabled={loading || submitLoading || page >= totalPages}
+                    aria-label="Next page"
+                  >
+                    <ChevronRight size={14} />
+                  </button>
+                  <select
+                    value={pageSize}
+                    onChange={(e) => { setPageSize(Number(e.target.value)); setPage(1); }}
+                    disabled={loading || submitLoading}
+                    aria-label="Companies per page"
+                  >
+                    {[25, 50, 100].map((size) => (
+                      <option key={size} value={size}>{size} per page</option>
+                    ))}
+                  </select>
+                </div>
+              )}
+            </div>
+
+            <div className="hs-footer-right">
+              <button
+                type="button"
+                className="hs-footer-icon-btn"
+                title="Refresh"
+                aria-label="Refresh companies"
+                onClick={() => { void fetchCompanies(); }}
+                disabled={loading}
+              >
+                <RefreshCw size={14} />
+              </button>
+              <button
+                type="button"
+                className="hs-footer-pill-btn"
+                onClick={() => exportCrmPage('companies', sortedCompanies, [
+                  { key: 'name', label: 'name' },
+                  { key: 'domain', label: 'domain' },
+                  { key: 'industry', label: 'industry' },
+                  { key: 'status', label: 'status' },
+                  { key: 'is_client', label: 'is client' },
+                  { key: 'email', label: 'email' },
+                ])}
+                disabled={loading || !sortedCompanies.length}
+              >
+                <ArrowDownToLine size={14} />
+                Export
+              </button>
+              <button
+                type="button"
+                className="hs-footer-pill-btn"
+                onClick={() => fileInputRef.current?.click()}
+                disabled={loading || importing}
+              >
+                <ArrowUpFromLine size={14} />
+                Import
+              </button>
+            </div>
+          </footer>
+        )}
       </section>
 
-      <Modal busy={submitLoading} isOpen={modalOpen} onClose={() => setModalOpen(false)} title={editingCompany ? 'Edit Company' : 'Create Company'} size="lg">
-        <div className="company-dialog-form">
-          <section className="company-dialog-section" aria-label="Company information">
-            <div className="company-dialog-section-heading"><h3>Company</h3></div>
-          <FormField label="Name" error={formErrors.name} required>
-            <Input value={formData.name} onChange={(e) => setFormData({ ...formData, name: e.target.value })} placeholder="Company name" />
-          </FormField>
-          <FormField label="Domain" error={formErrors.domain} required>
-            <Input value={formData.domain} onChange={(e) => setFormData({ ...formData, domain: e.target.value })} placeholder="example.com" />
-          </FormField>
-          <FormField label="Industry" error={formErrors.industry} required>
-            <Select value={formData.industry} onChange={(e) => setFormData({ ...formData, industry: e.target.value })}>
-              {industryOptions.map((opt) => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
-            </Select>
-          </FormField>
-          <FormField label="Size Band">
-            <Select value={formData.size_band} onChange={(e) => setFormData({ ...formData, size_band: e.target.value })}>
-              {sizeBandOptions.map((opt) => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
-            </Select>
-          </FormField>
-          </section>
-          <section className="company-dialog-section" aria-label="Contact information">
-            <div className="company-dialog-section-heading"><h3>Contact information</h3></div>
-          <FormField label="Website">
-            <Input type="url" value={formData.website} onChange={(e) => setFormData({ ...formData, website: e.target.value })} placeholder="https://example.com" />
-          </FormField>
-          <div className="form-row-2">
-            <FormField label="Phone">
-              <Input value={formData.phone} onChange={(e) => setFormData({ ...formData, phone: e.target.value })} placeholder="+1 (555) 123-4567" />
+      <Modal busy={submitLoading} isOpen={modalOpen} onClose={() => setModalOpen(false)} title={editingCompany ? 'Edit Company' : 'Create Company'} size="lg" variant="drawer">
+        <div className="hs-drawer-form">
+          <div className="hs-drawer-body">
+            <FormField label="Company domain name" error={formErrors.domain} required>
+              <Input value={formData.domain} onChange={(e) => setFormData({ ...formData, domain: e.target.value })} placeholder="acme.com" />
             </FormField>
-            <FormField label="Email">
-              <Input type="email" value={formData.email} onChange={(e) => setFormData({ ...formData, email: e.target.value })} placeholder="contact@example.com" />
+            <FormField label="Company name" error={formErrors.name} required>
+              <Input value={formData.name} onChange={(e) => setFormData({ ...formData, name: e.target.value })} placeholder="Acme Inc." />
             </FormField>
-          </div>
-          <FormField label="Address">
-            <Textarea value={formData.address} onChange={(e) => setFormData({ ...formData, address: e.target.value })} placeholder="Company address" rows={2} />
-          </FormField>
-          </section>
-          <section className="company-dialog-section company-dialog-notes" aria-label="Relationship details">
-            <div className="company-dialog-section-heading"><h3>Relationship</h3></div>
-          <div className="form-row-2">
+            <FormField label="Industry" error={formErrors.industry} required>
+              <Select value={formData.industry} onChange={(e) => setFormData({ ...formData, industry: e.target.value })}>
+                {industryOptions.map((opt) => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
+              </Select>
+            </FormField>
+            <FormField label="Company size">
+              <Select value={formData.size_band} onChange={(e) => setFormData({ ...formData, size_band: e.target.value })}>
+                {sizeBandOptions.map((opt) => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
+              </Select>
+            </FormField>
             <FormField label="Status">
               <Select value={formData.status} onChange={(e) => setFormData({ ...formData, status: e.target.value })}>
                 {statusOptions.map((opt) => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
               </Select>
             </FormField>
-            <FormField label="Is Client">
-              <label className="flex items-center gap-2 cursor-pointer">
-                <input type="checkbox" checked={formData.is_client} onChange={(e) => setFormData({ ...formData, is_client: e.target.checked })} className="w-4 h-4 text-black border-border-primary rounded focus:ring-black" />
-                <span className="text-sm">Mark as client</span>
+            <FormField label="Account type">
+              <label className="flex items-center gap-2 cursor-pointer" style={{ minHeight: '36px' }}>
+                <input type="checkbox" checked={formData.is_client} onChange={(e) => setFormData({ ...formData, is_client: e.target.checked })} className="w-4 h-4 accent-[#ff5a1f]" />
+                <span className="text-sm font-medium">Mark as active client</span>
               </label>
             </FormField>
+
+            <details
+              className="hs-drawer-more"
+              open={Boolean(editingCompany && (formData.website || formData.phone || formData.email || formData.address || formData.notes)) || undefined}
+            >
+              <summary>Website, contact info &amp; notes</summary>
+              <div className="hs-drawer-more-fields">
+                <FormField label="Website">
+                  <Input type="url" value={formData.website} onChange={(e) => setFormData({ ...formData, website: e.target.value })} placeholder="https://acme.com" />
+                </FormField>
+                <FormField label="Phone number">
+                  <Input value={formData.phone} onChange={(e) => setFormData({ ...formData, phone: e.target.value })} placeholder="+1 (555) 123-4567" />
+                </FormField>
+                <FormField label="Email">
+                  <Input type="email" value={formData.email} onChange={(e) => setFormData({ ...formData, email: e.target.value })} placeholder="hello@acme.com" />
+                </FormField>
+                <FormField label="Address">
+                  <Textarea value={formData.address} onChange={(e) => setFormData({ ...formData, address: e.target.value })} placeholder="Company address" rows={2} />
+                </FormField>
+                <FormField label="Notes">
+                  <Textarea value={formData.notes} onChange={(e) => setFormData({ ...formData, notes: e.target.value })} placeholder="Internal notes..." rows={2} />
+                </FormField>
+              </div>
+            </details>
           </div>
-          <FormField label="Notes">
-            <Textarea value={formData.notes} onChange={(e) => setFormData({ ...formData, notes: e.target.value })} placeholder="Internal notes" rows={3} />
-          </FormField>
-          </section>
-        </div>
-        <div className="modal-footer">
-          <Button variant="secondary" onClick={() => setModalOpen(false)} disabled={submitLoading}>Cancel</Button>
-          <Button variant="primary" onClick={handleSubmit} disabled={submitLoading} loading={submitLoading}>
-            {editingCompany ? 'Update' : 'Create'}
-          </Button>
+          <div className="hs-drawer-footer">
+            <button type="button" className="hs-btn-create" onClick={() => void handleSubmit(false)} disabled={submitLoading}>
+              {submitLoading ? 'Saving...' : editingCompany ? 'Save' : 'Create'}
+            </button>
+            {!editingCompany && (
+              <button type="button" className="hs-btn-secondary" onClick={() => void handleSubmit(true)} disabled={submitLoading}>
+                Create and add another
+              </button>
+            )}
+            <button type="button" className="hs-btn-secondary" onClick={() => setModalOpen(false)} disabled={submitLoading}>
+              Cancel
+            </button>
+          </div>
         </div>
       </Modal>
 
@@ -354,4 +782,3 @@ export function CompaniesPage() {
     </div>
   );
 }
-

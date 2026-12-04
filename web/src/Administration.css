@@ -247,8 +247,9 @@ a.ad-overview-stat:hover { background:#f8fafc; }
 .ad-backup-row .ad-warning-icon { display: inline-block; vertical-align: -2px; margin-right: 4px; color: #b8562e; }
 .ad-divider { height: 0; border-top: 1px solid #f1f5f9; }
 .ad-import-controls { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-.ad-file-input { display: inline-flex; align-items: center; gap: 6px; min-height: 38px; padding: 0 12px; border: 1px solid #f1f5f9; border-radius: 5px; background: #fff; font-size: 11px; color: #33475b; cursor: pointer; }
+.ad-file-input { position: relative; display: inline-flex; align-items: center; gap: 6px; min-height: 38px; padding: 0 12px; border: 1px solid #f1f5f9; border-radius: 5px; background: #fff; font-size: 11px; color: #33475b; cursor: pointer; }
 .ad-file-input:hover { background: #f8fafc; }
+.ad-file-input:focus-within { outline: 2px solid #0b6ef9; outline-offset: 2px; }
 .ad-file-name { font-size: 10px; color: var(--color-gray-500); max-width: 190px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width:560px) { .ad-backup-section { padding: 0 16px 18px; } .ad-backup-row { flex-direction: column; gap: 14px; } .ad-backup-row .ad-button { width: 100%; } .ad-import-controls { width: 100%; } }
 
@@ -286,8 +287,8 @@ a.ad-overview-stat:hover { background:#f8fafc; }
 .admin-area .ad-header-actions { gap:8px; }
 .admin-area .ad-button { min-height:37px; padding:0 12px; border-color:#cbd4de; border-radius:6px; color:#40566b !important; font-size:12px; font-weight:600; }
 .admin-area .ad-button:hover:not(:disabled) { border-color:#aab9c7; background:#f8fafb; }
-.admin-area .ad-button-primary { border-color:var(--color-orange); background:var(--color-orange); color:#fff !important; }
-.admin-area .ad-button-primary:hover:not(:disabled) { border-color:var(--color-orange-hover); background:var(--color-orange-hover); color:#fff !important; }
+.admin-area .ad-button-primary { border-color:var(--color-orange); background:var(--color-orange); color:#000 !important; }
+.admin-area .ad-button-primary:hover:not(:disabled) { border-color:var(--color-orange-hover); background:var(--color-orange-hover); color:#000 !important; }
 .admin-area .ad-panel { border-top-color:#dce3ea; }
 .admin-area .ad-panel-header { min-height:49px; padding:11px 0; border-bottom-color:#e5eaef; }
 .admin-area .ad-panel-header h2 { color:#344b61; font-size:14px; font-weight:650; }
@@ -325,14 +326,14 @@ a.ad-overview-stat:hover { background:#f8fafc; }
 /* Agents, API keys, and webhook pages use the same sharp CRM hierarchy. */
 .admin-area :is(.ad-access-page,.ad-webhooks-page) .ad-page-header { margin-bottom:14px; padding-bottom:13px; border-bottom:2px solid #d5dde6; }
 .admin-area .ad-access-page > .border-b { border-color:#d5dde6; border-bottom-width:2px; }
-.admin-area .ad-access-page nav[aria-label='Tabs'] { gap:24px; padding:0; }
-.admin-area .ad-access-page nav[aria-label='Tabs'] button { min-height:42px; padding:8px 1px 9px; border:0; border-bottom:3px solid transparent; border-radius:0; background:transparent; color:#687c90; font-size:13px; font-weight:500; }
-.admin-area .ad-access-page nav[aria-label='Tabs'] button[aria-pressed='true'] { border-bottom-color:#e45a2c; background:transparent; color:#a53b17; font-weight:650; }
+.admin-area .ad-access-page [role='tablist'] { gap:24px; padding:0; }
+.admin-area .ad-access-page [role='tablist'] button { min-height:42px; padding:8px 1px 9px; border:0; border-bottom:3px solid transparent; border-radius:0; background:transparent; color:#687c90; font-size:13px; font-weight:500; }
+.admin-area .ad-access-page [role='tablist'] button[aria-selected='true'] { border-bottom-color:#e45a2c; background:transparent; color:#a53b17; font-weight:650; }
 .admin-area :is(.ad-access-page,.ad-webhooks-page) .search-filter-bar { gap:9px; padding:11px 0; border:0; border-bottom:2px solid #d5dde6; border-radius:0; background:transparent; }
 .admin-area :is(.ad-access-page,.ad-webhooks-page) .search-input-wrapper { min-height:40px; border:1px solid #c5d0db; border-radius:7px; background:#fff; }
 .admin-area :is(.ad-access-page,.ad-webhooks-page) .search-input { min-height:38px; color:#33475b; font-size:13px; }
 .admin-area :is(.ad-access-page,.ad-webhooks-page) .filter-select { min-height:38px; border:1px solid #c5d0db; border-radius:6px; background:#fff; color:#40566b; font-size:12px; }
-.admin-area :is(.ad-access-page,.ad-webhooks-page) .table-container { border:1px solid #d5dde6; border-radius:7px; overflow:hidden; }
+.admin-area :is(.ad-access-page,.ad-webhooks-page) .table-container { border:1px solid #d5dde6; border-radius:7px; overflow-x:auto; }
 .admin-area :is(.ad-access-page,.ad-webhooks-page) .table th { height:43px; border-bottom:2px solid #cbd5df; background:#f6f8fa; color:#40566b; font-size:12px; font-weight:650; }
 .admin-area :is(.ad-access-page,.ad-webhooks-page) .table td { min-height:48px; border-bottom:1px solid #e1e6ec; color:#33475b; font-size:13px; }
 .admin-area :is(.ad-access-page,.ad-webhooks-page) .table tbody tr:hover { background:#f7f9fb; }
@@ -351,7 +352,7 @@ a.ad-overview-stat:hover { background:#f8fafc; }
 .ad-admin-dialog-fields :is(.form-input,.form-select,.form-textarea):focus { border-color:#7c98b3; outline:3px solid #607b9518; outline-offset:0; }
 .modal-body:has(.ad-admin-dialog-fields) > .modal-footer { min-height:57px; margin:0; padding:10px 22px; border-top:1px solid #dfe5eb; border-radius:0; background:#fff; }
 .modal-content:has(.ad-admin-dialog-fields) .modal-footer > button { min-height:36px; padding:0 14px; border-radius:6px; font-size:13px; font-weight:600; }
-.modal-content:has(.ad-admin-dialog-fields) .modal-footer > .btn-primary { border-color:var(--color-orange); background:var(--color-orange); color:#fff; }
+.modal-content:has(.ad-admin-dialog-fields) .modal-footer > .btn-primary { border-color:var(--color-orange); background:var(--color-orange); color:#000; }
 /* Keep these admin forms readable even when the workspace is in dark mode. */
 .modal-overlay:has(.ad-admin-dialog-fields) .modal-content,
 .modal-overlay:has(.ad-admin-dialog-fields) .modal-body,
