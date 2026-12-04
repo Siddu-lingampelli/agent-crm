@@ -9,6 +9,7 @@ A self-hosted, single-binary, modular-monolith CRM built with **Go**, **React + 
 ## Table of Contents
 
 - [Features](#features)
+- [Screenshots](#screenshots)
 - [Architecture](#architecture)
 - [Tech Stack](#tech-stack)
 - [Quick Start](#quick-start)
@@ -43,6 +44,16 @@ A self-hosted, single-binary, modular-monolith CRM built with **Go**, **React + 
   - Session cookies + CSRF double-submit (`X-CSRF-Token`), CORS, token-bucket rate limiting, SSRF private-IP blocking, and audit logging.
   - Operator allowlist (`CRM_SECURITY_ADMIN_EMAILS`) for privileged `/api/v1/admin/*` endpoints.
   - Built-in `/health`, `/ready`, and Prometheus `/metrics` endpoints with Grafana dashboards in `monitoring/`.
+
+---
+
+## Screenshots
+
+### CRM Dashboard
+![TORQ CRM Dashboard](docs/images/dashboard.png)
+
+### Leads Management
+![TORQ CRM Leads](docs/images/leads.png)
 
 ---
 
@@ -179,6 +190,8 @@ Key optional/operational variables:
 TORQ CRM exposes an embedded **MCP Streamable HTTP** server at:
 
 - `POST /mcp` (and `/api/v1/mcp`)
+
+![TORQ CRM MCP Connections](docs/images/mcp-connections.png)
 
 Supported authentication methods:
 1. **OAuth 2.1 + PKCE** (with RFC 8414 / RFC 9728 metadata discovery and Dynamic Client Registration)
