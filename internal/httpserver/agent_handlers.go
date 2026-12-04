@@ -131,6 +131,24 @@ func (h *AgentHandler) Archive(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+func (h *AgentHandler) Delete(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodDelete {
+		jsonutil.Error(w, http.StatusMethodNotAllowed, "method_not_allowed", "method not allowed")
+		return
+	}
+	actor := getAuth(r)
+	id := r.PathValue("id")
+	if id == "" {
+		jsonutil.Error(w, http.StatusBadRequest, "missing_id", "id required")
+		return
+	}
+	if err := h.svc.DeleteAgent(r.Context(), actor, id); err != nil {
+		h.handleError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func (h *AgentHandler) Restore(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPatch {
 		jsonutil.Error(w, http.StatusMethodNotAllowed, "method_not_allowed", "method not allowed")

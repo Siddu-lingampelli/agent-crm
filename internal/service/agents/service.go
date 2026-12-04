@@ -213,6 +213,24 @@ func (s *Service) ArchiveAgent(ctx context.Context, actor permissions.AuthContex
 	return nil
 }
 
+func (s *Service) DeleteAgent(ctx context.Context, actor permissions.AuthContext, id string) error {
+	if err := permissions.Authorize(actor, "agents:write"); err != nil {
+		return err
+	}
+	a, err := s.agentRepo.Get(ctx, id)
+	if err != nil {
+		return err
+	}
+	if a == nil || a.WorkspaceID != actor.WorkspaceID {
+		return fmt.Errorf("not found")
+	}
+	if err := s.agentRepo.Delete(ctx, id); err != nil {
+		return fmt.Errorf("delete agent: %w", err)
+	}
+	s.log.Info("agent deleted", "id", id, "actor", actor.ActorID)
+	return nil
+}
+
 func (s *Service) RestoreAgent(ctx context.Context, actor permissions.AuthContext, id string) error {
 	if err := permissions.Authorize(actor, "agents:write"); err != nil {
 		return err

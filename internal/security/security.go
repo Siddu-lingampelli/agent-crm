@@ -527,6 +527,12 @@ func CSRFMiddleware(config CSRFConfig) func(http.Handler) http.Handler {
 				next.ServeHTTP(w, r)
 				return
 			}
+			// Unauthenticated MCP discovery requests (no cookies at all) must reach
+			// handleMCP to receive the RFC 9728 WWW-Authenticate 401 challenge.
+			if (r.URL.Path == "/mcp" || r.URL.Path == "/api/v1/mcp") && r.Header.Get("Cookie") == "" {
+				next.ServeHTTP(w, r)
+				return
+			}
 			// Paths that must work before any CSRF cookie exists (initial login).
 			for _, p := range config.ExemptPaths {
 				if r.URL.Path == p {

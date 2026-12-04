@@ -160,6 +160,17 @@ func (r *AgentRepository) Restore(ctx context.Context, id string) error {
 	return nil
 }
 
+// Delete permanently deletes an agent and its API keys.
+func (r *AgentRepository) Delete(ctx context.Context, id string) error {
+	if _, err := r.db.ExecContext(ctx, "DELETE FROM api_keys WHERE agent_id = ?", id); err != nil {
+		return fmt.Errorf("delete agent api keys: %w", err)
+	}
+	if _, err := r.db.ExecContext(ctx, "DELETE FROM agents WHERE id = ?", id); err != nil {
+		return fmt.Errorf("delete agent: %w", err)
+	}
+	return nil
+}
+
 // ApiKeyRepository persists API keys.
 type ApiKeyRepository struct {
 	db *sql.DB

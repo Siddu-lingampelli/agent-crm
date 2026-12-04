@@ -225,9 +225,10 @@ export function AgentsPage() {
     setModalOpen(true);
   };
 
-  const handleDelete = (item: ApiKey | Agent, type: 'key' | 'agent') => {
+  const handleDelete = (item: ApiKey | Agent, type: 'key' | 'agent', permanent = false) => {
     setDeleteConfirm(item);
     setDeleteType(type);
+    setPermanentDelete(permanent);
   };
 
   const handleRestoreAgent = async (a: Agent) => {
@@ -255,8 +256,13 @@ export function AgentsPage() {
         }
         void fetchApiKeys();
       } else {
-        await api.delete(`/agents/${encodeURIComponent(deleteConfirm.id)}`);
-        success('Agent disabled — its API keys are revoked');
+        if (permanentDelete) {
+          await api.delete(`/agents/${encodeURIComponent(deleteConfirm.id)}?action=delete`);
+          success('Agent permanently deleted');
+        } else {
+          await api.delete(`/agents/${encodeURIComponent(deleteConfirm.id)}`);
+          success('Agent disabled — its API keys are revoked');
+        }
         void fetchAgents();
         void fetchAvailableAgents();
       }
@@ -574,13 +580,17 @@ export function AgentsPage() {
                       <td><span className="hs-activity-time">{a.last_used_at ? new Date(a.last_used_at).toLocaleString() : 'Never'}</span></td>
                       <td className="hs-col-actions" onClick={(e) => e.stopPropagation()}>
                         <div className="hs-row-actions">
-                          {!a.enabled && (
+                          {!a.enabled ? (
                             <button type="button" title="Restore agent" aria-label="Restore agent" onClick={() => void handleRestoreAgent(a)}>
                               <RefreshCw size={13} />
                             </button>
+                          ) : (
+                            <button type="button" title="Disable agent" aria-label="Disable agent" onClick={() => handleDelete(a, 'agent', false)}>
+                              <X size={13} />
+                            </button>
                           )}
                           <button type="button" title="Edit agent" aria-label="Edit agent" onClick={() => handleEditAgent(a)}><Pencil size={13} /></button>
-                          <button type="button" className="is-danger" title="Disable agent" aria-label="Disable agent" onClick={() => handleDelete(a, 'agent')}><Trash2 size={13} /></button>
+                          <button type="button" className="is-danger" title="Delete agent permanently" aria-label="Delete agent permanently" onClick={() => handleDelete(a, 'agent', true)}><Trash2 size={13} /></button>
                         </div>
                       </td>
                     </tr>
@@ -713,15 +723,25 @@ export function AgentsPage() {
         isOpen={!!deleteConfirm}
         onClose={() => { setDeleteConfirm(null); setDeleteType(null); setPermanentDelete(false); }}
         onConfirm={confirmDelete}
-        title={deleteType === 'key' ? (permanentDelete ? 'Delete API key permanently' : 'Revoke API key') : 'Disable agent'}
+        title={
+          deleteType === 'key'
+            ? permanentDelete ? 'Delete API key permanently' : 'Revoke API key'
+            : permanentDelete ? 'Delete agent permanently' : 'Disable agent'
+        }
         message={
           deleteType === 'key'
             ? permanentDelete
               ? `Permanently delete "${deleteConfirm?.name}"?`
               : `Revoke "${deleteConfirm?.name}"? It stops working immediately.`
-            : `Disable "${deleteConfirm?.name}"? Its API keys will stop working until restored.`
+            : permanentDelete
+              ? `Permanently delete "${deleteConfirm?.name}" and all of its API keys? This cannot be undone.`
+              : `Disable "${deleteConfirm?.name}"? Its API keys will stop working until restored.`
         }
-        confirmText={deleteType === 'key' ? (permanentDelete ? 'Delete permanently' : 'Revoke key') : 'Disable agent'}
+        confirmText={
+          deleteType === 'key'
+            ? permanentDelete ? 'Delete permanently' : 'Revoke key'
+            : permanentDelete ? 'Delete permanently' : 'Disable agent'
+        }
         variant="danger"
         loading={submitLoading}
       />

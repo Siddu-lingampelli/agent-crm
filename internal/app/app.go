@@ -659,6 +659,10 @@ func (a *App) handleProject(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) handleAgent(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodDelete && r.URL.Query().Get("action") == "delete" {
+		a.agentHandler.Delete(w, r)
+		return
+	}
 	switch r.Method {
 	case http.MethodGet:
 		a.agentHandler.Get(w, r)
