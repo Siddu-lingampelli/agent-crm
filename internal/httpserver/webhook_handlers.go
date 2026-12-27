@@ -65,6 +65,7 @@ func (h *WebhookHandler) List(w http.ResponseWriter, r *http.Request) {
 	}
 	actor := getAuth(r)
 	in := webhooks.ListInput{
+		Query:  r.URL.Query().Get("q"),
 		Status: r.URL.Query().Get("status"),
 	}
 	if v := r.URL.Query().Get("limit"); v != "" {

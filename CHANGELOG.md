@@ -29,7 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Level 3: Frontend SPA (React 19, TypeScript, Vite, Tailwind, PWA)
 - Level 4: Authentication & Authorization (Argon2id, session cookies, CSRF, RBAC, API keys)
 - Level 5: Background Jobs & Async (worker pool, priority queue, retry/backoff, DLQ)
-- Level 6: Integrations & Extensibility (Webhooks, MCP, Email IMAP/SMTP, CalDAV)
+- Level 6: Integrations & Extensibility (Webhooks, MCP, Email IMAP/SMTP)
 - Level 7: Observability (Prometheus metrics, health endpoints, structured logging)
 - Level 8: Security Hardening (SSRF protection, rate limiting, secure HTTP client, crypto)
 - Level 9: Memory & Performance (MemoryTracker, budget tiers, GOMEMLIMIT, leak detection)

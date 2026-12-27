@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { Link } from 'react-router-dom';
 import {
   ArrowDownToLine,
   ArrowUpFromLine,
@@ -463,10 +464,10 @@ export function CrmContactCards({
                 </a>
               )}
               {contact.company_id ? (
-                <a href={`/companies?record=${encodeURIComponent(contact.company_id)}`}>
+                <Link to={`/companies?record=${encodeURIComponent(contact.company_id)}`}>
                   <Building2 />
                   {company?.name || 'View linked company'}
-                </a>
+                </Link>
               ) : (
                 <span>
                   <Building2 />

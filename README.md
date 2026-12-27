@@ -8,9 +8,9 @@
 ![MCP](https://img.shields.io/badge/MCP-Streamable%20HTTP-6E56CF)
 ![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)
 
-A self-hosted, single-binary, modular-monolith CRM built with **Go**, **React + TypeScript**, and **SQLite (FTS5)** — designed for both human teams and AI agents via an embedded **Model Context Protocol (MCP)** server with **OAuth 2.1 + PKCE**.
+A self-hosted, modular-monolith CRM built with **Go**, **React + TypeScript**, and **SQLite (FTS5)** — designed for both human teams and AI agents via an integrated **Model Context Protocol (MCP)** server with **OAuth 2.1 + PKCE**.
 
-> **Core principle:** Single binary, single database, zero external runtime dependencies.
+> **Core principle:** Single process, single database, zero external runtime dependencies (serves built `web/dist` assets from disk).
 
 ---
 
@@ -74,7 +74,7 @@ One Go process (`cmd/crm`) serves everything:
 ┌─────────────────────────────────────────────────────────────┐
 │                        TORQ CRM (Go)                        │
 │                                                             │
-│  ├── Embedded React SPA (web/dist)                          │
+│  ├── Built React SPA (web/dist, served from disk)           │
 │  ├── REST API (/api/v1/*)                                   │
 │  ├── MCP Streamable HTTP (/mcp, /api/v1/mcp)                │
 │  ├── OAuth 2.1 Server (/oauth/*, /.well-known/*)            │
@@ -88,8 +88,8 @@ One Go process (`cmd/crm`) serves everything:
 
 ## Tech Stack
 
-- **Backend:** Go (`1.27+`), `modernc.org/sqlite` (pure-Go SQLite with WAL & FTS5), `pressly/goose/v3` (migrations), `modelcontextprotocol/go-sdk`, `emersion/go-imap` & `emersion/go-message`, `golang.org/x/time`
-- **Frontend:** React 19, TypeScript, Vite 8, Tailwind CSS, StyleX / `@astryxdesign/core`, Framer Motion, Anime.js, Lucide Icons, `oxlint`
+- **Backend:** Go (`1.27.5`), `modernc.org/sqlite` (pure-Go SQLite with WAL & FTS5), `pressly/goose/v3` (migrations), `modelcontextprotocol/go-sdk`, `emersion/go-imap` & `emersion/go-message`, `golang.org/x/time`
+- **Frontend:** React 19, TypeScript, Vite 8, Tailwind CSS, Anime.js, Lucide Icons, `oxlint`
 - **Infrastructure:** Docker multi-stage build, Nginx reverse proxy, Prometheus & Grafana, Kubernetes manifests (`k8s/`)
 
 ---
@@ -98,7 +98,7 @@ One Go process (`cmd/crm`) serves everything:
 
 ### Prerequisites
 
-- **Go** (1.26+ / `go.mod` targets `1.27.4`)
+- **Go** (`1.27.5` as declared in `go.mod`)
 - **Node.js** (v24+ recommended) and **npm**
 - **Make** (optional, for convenience targets)
 
@@ -124,7 +124,7 @@ One Go process (`cmd/crm`) serves everything:
 
 ### Single-Binary Production Build
 
-Build the frontend and embed it into the Go binary:
+Build the frontend and Go binary (`bin/crm` serves `web/dist` from disk):
 
 ```sh
 make build
@@ -174,12 +174,13 @@ Kubernetes manifests and Kustomize configuration are provided in `k8s/`. See [k8
 
 See [`.env.example`](.env.example) for all supported environment variables and defaults.
 
-When `CRM_ENV=production`, the server enforces strict startup checks and **refuses to boot** unless all of the following are set:
+When `CRM_ENV` is set to `production` or any non-local environment (anything other than `development`, `local`, or `test`), the server enforces strict startup checks and **refuses to boot** unless all of the following are set:
 
-- `CRM_ENV=production`
-- `CRM_OAUTH_SECRET` (HMAC key for JWT access tokens)
+- `CRM_OAUTH_SECRET` (at least 32 characters; HMAC key for JWT access tokens)
+- `CRM_SECURITY_ADMIN_EMAILS` (comma-separated operator allowlist)
 - `CRM_SECURITY_SESSION_COOKIE_SECURE=true`
 - `CRM_SECURITY_CSRF_ENABLED=true`
+- `CRM_SECURITY_CORS_ORIGINS` (non-localhost HTTPS origins when credentials are allowed)
 
 Key optional/operational variables:
 
@@ -291,7 +292,6 @@ make migrate     # Apply migrations to a scratch DB and run PRAGMA integrity_che
 ## Documentation
 
 - [Product Requirements (PRD)](PRD.md)
-- [Design System](DESIGN.md)
 - [Implementation Plan](Implementaion_Plan.md)
 - [OpenAPI Specification](api/openapi/openapi.yaml)
 - [Developer Guide](docs/developer-guide.md)

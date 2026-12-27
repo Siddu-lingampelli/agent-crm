@@ -105,8 +105,8 @@ func TestAuditLogsRecordCreatedResourceID(t *testing.T) {
 	if id != wantID {
 		t.Fatalf("resource_id = %q, want %q", id, wantID)
 	}
-	if action != "post" || resource != "deals" {
-		t.Fatalf("action/resource = %q/%q, want post/deals", action, resource)
+	if action != "create" || resource != "deals" {
+		t.Fatalf("action/resource = %q/%q, want create/deals", action, resource)
 	}
 }
 

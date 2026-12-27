@@ -8,7 +8,9 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"runtime/debug"
 	"strings"
+	"sync"
 	"time"
 
 	"crm.local/internal/jsonutil"
@@ -26,6 +28,8 @@ type Server struct {
 	middlewares       []func(http.Handler) http.Handler
 	publicMiddlewares []func(http.Handler) http.Handler
 	staticHandler     http.Handler
+	rootMu            sync.Mutex
+	staticRoot        *os.Root
 }
 
 // Config holds server-level settings.
@@ -92,10 +96,32 @@ func (s *Server) HandleFuncNoAuth(pattern string, h http.HandlerFunc) {
 	s.publicMux.HandleFunc(pattern, h)
 }
 
-// ServeStatic registers a static file handler. In production this serves the
-// embedded React assets. In dev it serves from disk so a Vite rebuild can be
-// observed without restarting the Go process.
+// Close releases cached OS handles held by the server (e.g. static os.Root).
+func (s *Server) Close() {
+	s.rootMu.Lock()
+	defer s.rootMu.Unlock()
+	if s.staticRoot != nil {
+		_ = s.staticRoot.Close()
+		s.staticRoot = nil
+	}
+}
+
+// ServeStatic registers a disk-backed static file handler for the built React
+// SPA under fsPath (cached via os.OpenRoot to avoid reopening on every request).
 func (s *Server) ServeStatic(prefix, fsPath string) {
+	getRoot := func() (*os.Root, error) {
+		s.rootMu.Lock()
+		defer s.rootMu.Unlock()
+		if s.staticRoot != nil {
+			return s.staticRoot, nil
+		}
+		root, err := os.OpenRoot(fsPath)
+		if err != nil {
+			return nil, err
+		}
+		s.staticRoot = root
+		return root, nil
+	}
 	s.staticHandler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// First check if this is an API path that should not be served as static
 		// This MUST be checked BEFORE method validation so API methods (DELETE, POST, etc.) work
@@ -105,8 +131,6 @@ func (s *Server) ServeStatic(prefix, fsPath string) {
 			strings.HasPrefix(r.URL.Path, "/t/")
 
 		if isAPIPath {
-			// API prefixes that no route matched: answer with the canonical JSON
-			// error envelope so API clients parse failures uniformly.
 			jsonutil.Error(w, http.StatusNotFound, "not_found", "resource not found")
 			return
 		}
@@ -115,12 +139,11 @@ func (s *Server) ServeStatic(prefix, fsPath string) {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
-		root, err := os.OpenRoot(fsPath)
+		root, err := getRoot()
 		if err != nil {
 			http.NotFound(w, r)
 			return
 		}
-		defer root.Close()
 		name := strings.TrimPrefix(r.URL.Path, "/")
 		if name == "" {
 			name = "."
@@ -140,34 +163,48 @@ func (s *Server) ServeStatic(prefix, fsPath string) {
 			http.ServeFileFS(w, r, root.FS(), "index.html")
 			return
 		}
+		if name == "index.html" {
+			w.Header().Set("Cache-Control", "no-cache")
+		}
 		http.FileServerFS(root.FS()).ServeHTTP(w, r)
 	})
 }
 
-// middleware chains all middlewares and adds request IDs, timeouts and structured logging.
+func redactLogPath(path string) string {
+	switch {
+	case strings.HasPrefix(path, "/t/o/"):
+		return "/t/o/[redacted]"
+	case strings.HasPrefix(path, "/t/c/"):
+		return "/t/c/[redacted]"
+	case strings.HasPrefix(path, "/api/v1/mcp/tokens/"):
+		return "/api/v1/mcp/tokens/[redacted]"
+	default:
+		return path
+	}
+}
+
+// middleware chains all protected middlewares (logging runs once in publicMiddleware).
 func (s *Server) middleware(next http.Handler) http.Handler {
-	// Chain middlewares in reverse order (last added wraps first)
 	for i := len(s.middlewares) - 1; i >= 0; i-- {
 		next = s.middlewares[i](next)
 	}
-
-	// Add base logging middleware
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		s.log.Info("incoming request", "method", r.Method, "path", r.URL.Path)
-		next.ServeHTTP(w, r)
-	})
+	return next
 }
 
-// publicMiddleware chains public middlewares and adds base logging.
+// publicMiddleware chains public middlewares, panic recovery, and request logging.
 func (s *Server) publicMiddleware(next http.Handler) http.Handler {
-	// Chain public middlewares in reverse order (last added wraps first)
 	for i := len(s.publicMiddlewares) - 1; i >= 0; i-- {
 		next = s.publicMiddlewares[i](next)
 	}
 
-	// Add base logging middleware
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		s.log.Info("incoming request", "method", r.Method, "path", r.URL.Path)
+		defer func() {
+			if rec := recover(); rec != nil {
+				s.log.Error("panic recovered", "error", rec, "path", redactLogPath(r.URL.Path), "stack", string(debug.Stack()))
+				jsonutil.Error(w, http.StatusInternalServerError, "internal_error", "internal server error")
+			}
+		}()
+		s.log.Info("incoming request", "method", r.Method, "path", redactLogPath(r.URL.Path))
 		next.ServeHTTP(w, r)
 	})
 }

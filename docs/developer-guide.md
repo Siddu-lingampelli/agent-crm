@@ -6,10 +6,10 @@ This guide covers setting up a development environment, project structure, codin
 
 ## Prerequisites
 
-- **Go**: 1.23+
-- **Node.js**: 20+
+- **Go**: 1.27.5 (`go.mod`)
+- **Node.js**: 24+ (20+ compatible)
 - **npm**: 10+
-- **SQLite**: 3.45+ (with FTS5)
+- **SQLite**: Pure-Go `modernc.org/sqlite` bundled (no system SQLite library needed)
 - **Git**: 2.40+
 - **Docker**: 24+ (optional, for containerized dev)
 - **Make**: 4.4+ (optional)
@@ -27,11 +27,7 @@ go mod download
 # Install frontend dependencies
 cd web && npm ci && cd ..
 
-# Create development config
-cp config.example.yaml config.yaml  # if exists, or use env vars
-
-# Run database migrations
-go run ./cmd/crm migrate
+# Migrations run automatically on startup; no separate migrate subcommand exists.
 
 # Start development servers (two terminals)
 
@@ -218,16 +214,9 @@ All handlers are wrapped with security middleware in `internal/app/app.go`:
 Jobs are processed by a worker pool in `internal/jobs/jobs.go`:
 
 ```go
-// Submit job
-jobPool.Submit(ctx, jobs.Job{
-    Type: "send_email",
-    Payload: map[string]any{"to": "user@example.com", "template": "welcome"},
-    Priority: jobs.PriorityNormal,
-})
-
-// Register handler
-jobPool.RegisterHandler("send_email", func(ctx context.Context, payload map[string]any) error {
-    // Process job
+# Enqueue background work
+jobPool.EnqueueErr(ctx, "send_email", func(ctx context.Context) error {
+    // Process job; returned errors increment crm_jobs_failed_total
     return nil
 })
 ```

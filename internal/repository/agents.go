@@ -268,30 +268,33 @@ func (r *ApiKeyRepository) List(ctx context.Context, opts ApiKeyListOptions) (Pa
 	return NewPage(items, total, limit, offset), nil
 }
 
-// Update modifies an API key.
+// Update modifies mutable metadata on an unrevoked API key within its workspace.
+// Never overwrites revoked_at or key_sealed so concurrent revokes/rotations cannot be undone.
 func (r *ApiKeyRepository) Update(ctx context.Context, k *model.APIKey) error {
 	scopes := jsonOrDefault(k.Scopes)
-	var keySealed any
-	if k.KeySealed != "" {
-		keySealed = k.KeySealed
-	}
-	_, err := r.db.ExecContext(ctx, `
+	res, err := r.db.ExecContext(ctx, `
         UPDATE api_keys SET
-            name = ?, scopes = ?, rate_limit = ?, expires_at = ?, revoked_at = ?, key_sealed = ?
-        WHERE id = ?`,
-		k.Name, scopes, k.RateLimit, k.ExpiresAt, k.RevokedAt, keySealed, k.ID)
+            name = ?, scopes = ?, rate_limit = ?, expires_at = ?
+        WHERE id = ? AND workspace_id = ? AND revoked_at IS NULL`,
+		k.Name, scopes, k.RateLimit, k.ExpiresAt, k.ID, k.WorkspaceID)
 	if err != nil {
 		return fmt.Errorf("update api key: %w", err)
+	}
+	if n, err := res.RowsAffected(); err == nil && n == 0 {
+		return fmt.Errorf("api key unavailable or revoked")
 	}
 	return nil
 }
 
-// UpdateKeySealed stores new sealed key material (key rotation).
+// UpdateKeySealed stores new sealed key material (key rotation) only while unrevoked.
 func (r *ApiKeyRepository) UpdateKeySealed(ctx context.Context, id, sealed, prefix, hash string) error {
-	_, err := r.db.ExecContext(ctx,
-		"UPDATE api_keys SET key_sealed = ?, prefix = ?, hash = ? WHERE id = ?", sealed, prefix, hash, id)
+	res, err := r.db.ExecContext(ctx,
+		"UPDATE api_keys SET key_sealed = ?, prefix = ?, hash = ? WHERE id = ? AND revoked_at IS NULL", sealed, prefix, hash, id)
 	if err != nil {
 		return fmt.Errorf("update key sealed: %w", err)
+	}
+	if n, err := res.RowsAffected(); err == nil && n == 0 {
+		return fmt.Errorf("api key unavailable or revoked")
 	}
 	return nil
 }

@@ -418,7 +418,16 @@ export function IntegrationsPage() {
                         <span />
                       </button>
                     </td>
-                    <td><span className="hs-activity-time">{integration.last_sync_at ? automationDate(integration.last_sync_at) : 'Never'}</span></td>
+                    <td>
+                      <div className="flex flex-col">
+                        <span className="hs-activity-time">{integration.last_sync_at ? automationDate(integration.last_sync_at) : 'Never'}</span>
+                        {integration.last_error && (
+                          <span className="text-xs text-red-600 max-w-[200px] truncate" title={integration.last_error}>
+                            {integration.last_error}
+                          </span>
+                        )}
+                      </div>
+                    </td>
                     <td><span className="hs-activity-time">{automationDate(integration.updated_at)}</span></td>
                     <td className="hs-col-actions" onClick={(e) => e.stopPropagation()}>
                       <div className="hs-row-actions">

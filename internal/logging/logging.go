@@ -16,12 +16,16 @@ const Redacted = "[REDACTED]"
 // sensitiveKeys are key fragments that trigger value redaction.
 var sensitiveKeys = []string{
 	"password", "passwd", "secret", "token", "apikey", "api_key",
-	"authorization", "cookie", "session", "credential", "key",
+	"authorization", "cookie", "session", "credential", "private_key", "encryption_key",
 }
 
 // New builds a slog logger writing to stdout at the given format and level.
 func New(format, level string) *slog.Logger {
-	opts := &slog.HandlerOptions{Level: parseLevel(level), AddSource: true}
+	opts := &slog.HandlerOptions{
+		Level:       parseLevel(level),
+		AddSource:   true,
+		ReplaceAttr: func(_ []string, a slog.Attr) slog.Attr { return RedactAttr(a) },
+	}
 
 	var w io.Writer = os.Stdout
 	var handler slog.Handler
@@ -58,29 +62,35 @@ func Redact(s string) string {
 	// Collapse obvious bearer/basic credentials.
 	out = bearerRe.ReplaceAllString(out, "Bearer "+Redacted)
 	out = basicRe.ReplaceAllString(out, "Basic "+Redacted)
+	out = crmAPIKeyRe.ReplaceAllString(out, "crm_"+Redacted)
+	out = querySecretRe.ReplaceAllString(out, "${1}="+Redacted)
 	return out
 }
 
 var (
-	bearerRe = regexp.MustCompile(`(?i)bearer\s+[A-Za-z0-9\-._~+/]+=*`)
-	basicRe  = regexp.MustCompile(`(?i)basic\s+[A-Za-z0-9+/]+=*`)
+	bearerRe      = regexp.MustCompile(`(?i)bearer\s+[A-Za-z0-9\-._~+/]+=*`)
+	basicRe       = regexp.MustCompile(`(?i)basic\s+[A-Za-z0-9+/]+=*`)
+	crmAPIKeyRe   = regexp.MustCompile(`crm_[0-9a-fA-F]{32,}`)
+	querySecretRe = regexp.MustCompile(`(?i)\b(token|password|passwd|secret|code|api_key|apikey)=[^&\s]+`)
 )
 
 // RedactAttr drops or masks attribute values whose key looks sensitive.
 func RedactAttr(a slog.Attr) slog.Attr {
-	if a.Value.Kind() != slog.KindString {
-		return a
-	}
 	k := strings.ToLower(a.Key)
-	for _, frag := range sensitiveKeys {
-		if strings.Contains(k, frag) {
+	if a.Value.Kind() == slog.KindString {
+		if k == "key" || strings.HasSuffix(k, "_key") {
 			return slog.String(a.Key, Redacted)
 		}
-	}
-	// Mask embedded credentials inside otherwise ordinary strings.
-	v := a.Value.String()
-	if red := Redact(v); red != v {
-		a.Value = slog.StringValue(red)
+		for _, frag := range sensitiveKeys {
+			if strings.Contains(k, frag) {
+				return slog.String(a.Key, Redacted)
+			}
+		}
+		v := a.Value.String()
+		if red := Redact(v); red != v {
+			a.Value = slog.StringValue(red)
+		}
+		return a
 	}
 	return a
 }

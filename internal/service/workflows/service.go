@@ -216,9 +216,14 @@ func (s *Service) Execute(ctx context.Context, actor permissions.AuthContext, id
 	// Workers own a copy; returning the same pointer would race JSON encoding.
 	work := *exec
 	if s.jobPool == nil {
+		exec.Status = "failed"
+		exec.ErrorMessage = "workflow worker pool unavailable"
+		now := time.Now().UTC()
+		exec.CompletedAt = &now
+		_ = s.repo.UpdateExecution(ctx, exec)
 		return nil, fmt.Errorf("workflow worker pool unavailable")
 	}
-	if err := s.jobPool.Enqueue(ctx, "workflow_execution", func(jobCtx context.Context) { s.runWorkflow(jobCtx, &work, w) }); err != nil {
+	if err := s.jobPool.EnqueueErr(ctx, "workflow_execution", func(jobCtx context.Context) error { return s.runWorkflow(jobCtx, &work, w) }); err != nil {
 		exec.Status = "failed"
 		exec.ErrorMessage = err.Error()
 		now := time.Now().UTC()
@@ -232,11 +237,10 @@ func (s *Service) Execute(ctx context.Context, actor permissions.AuthContext, id
 }
 
 // runWorkflow executes the workflow steps.
-func (s *Service) runWorkflow(ctx context.Context, exec *model.Execution, w *model.Workflow) {
+func (s *Service) runWorkflow(ctx context.Context, exec *model.Execution, w *model.Workflow) error {
 	for i, step := range w.Steps {
-		// Check if cancelled
-		if exec.Status == "cancelled" {
-			return
+		if latest, err := s.repo.GetExecution(ctx, exec.ID); err == nil && latest != nil && latest.Status == "cancelled" {
+			return nil
 		}
 
 		exec.StepsRun = i
@@ -254,7 +258,7 @@ func (s *Service) runWorkflow(ctx context.Context, exec *model.Execution, w *mod
 				s.log.Error("failed to update failed execution", "error", err)
 			}
 			s.updateWorkflowStats(ctx, w, false)
-			return
+			return err
 		}
 	}
 
@@ -268,6 +272,7 @@ func (s *Service) runWorkflow(ctx context.Context, exec *model.Execution, w *mod
 	}
 	s.updateWorkflowStats(ctx, w, true)
 	s.log.Info("workflow execution completed", "execution_id", exec.ID)
+	return nil
 }
 
 // executeStep executes a single workflow step.
@@ -361,8 +366,9 @@ func (s *Service) executeDelay(ctx context.Context, exec *model.Execution, w *mo
 		return fmt.Errorf("invalid duration: %w", err)
 	}
 	s.log.Info("delay step", "execution_id", exec.ID, "duration", duration)
-	if duration < 0 || duration > 24*time.Hour {
-		return fmt.Errorf("delay duration must be between zero and 24 hours")
+	// Cap in-worker sleeps to 30s so callers cannot starve the shared job pool.
+	if duration < 0 || duration > 30*time.Second {
+		return fmt.Errorf("delay duration must be between zero and 30s")
 	}
 	timer := time.NewTimer(duration)
 	defer timer.Stop()
@@ -406,11 +412,11 @@ func (s *Service) GetExecution(ctx context.Context, actor permissions.AuthContex
 }
 
 // ListExecutions returns a page of workflow executions.
-func (s *Service) ListExecutions(ctx context.Context, actor permissions.AuthContext, workflowID string, limit, offset int) ([]model.Execution, error) {
+func (s *Service) ListExecutions(ctx context.Context, actor permissions.AuthContext, workflowID, status string, limit, offset int) ([]model.Execution, error) {
 	if err := permissions.Authorize(actor, "workflows:read"); err != nil {
 		return nil, err
 	}
-	return s.repo.ListExecutions(ctx, actor.WorkspaceID, workflowID, limit, offset)
+	return s.repo.ListExecutions(ctx, actor.WorkspaceID, workflowID, status, limit, offset)
 }
 
 func applyUpdate(w *model.Workflow, in UpdateInput) {

@@ -632,7 +632,7 @@ func (t *CRMTools) archiveEmail(ctx context.Context, req *mcp.CallToolRequest, a
 	if err := t.emailSvc.Delete(ctx, actor, args.ID); err != nil {
 		return handleError(err), nil, err
 	}
-	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "Email archived"}}}, map[string]any{}, nil
+	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "Email deleted"}}}, map[string]any{}, nil
 }
 
 func (t *CRMTools) approveEmail(ctx context.Context, req *mcp.CallToolRequest, args getEntityArgs) (*mcp.CallToolResult, map[string]any, error) {
@@ -707,7 +707,7 @@ func (t *CRMTools) archiveEmailTemplate(ctx context.Context, req *mcp.CallToolRe
 	if err := t.emailSvc.ArchiveTemplate(ctx, actor, args.ID); err != nil {
 		return handleError(err), nil, err
 	}
-	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "Email template archived"}}}, map[string]any{}, nil
+	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "Email template deleted"}}}, map[string]any{}, nil
 }
 
 func (t *CRMTools) applyEmailTemplate(ctx context.Context, req *mcp.CallToolRequest, args struct {
@@ -833,7 +833,7 @@ func (t *CRMTools) archiveWorkflow(ctx context.Context, req *mcp.CallToolRequest
 
 func (t *CRMTools) executeWorkflow(ctx context.Context, req *mcp.CallToolRequest, args struct {
 	getEntityArgs
-	TriggerData map[string]any `json:"trigger_data"`
+	TriggerData map[string]any `json:"trigger_data,omitempty"`
 }) (*mcp.CallToolResult, map[string]any, error) {
 	actor := mcpAuthContext(ctx)
 	execution, err := t.workflowSvc.Execute(ctx, actor, args.ID, args.TriggerData)
@@ -845,7 +845,7 @@ func (t *CRMTools) executeWorkflow(ctx context.Context, req *mcp.CallToolRequest
 
 func (t *CRMTools) listWorkflowExecutions(ctx context.Context, req *mcp.CallToolRequest, args listWorkflowExecutionsArgs) (*mcp.CallToolResult, map[string]any, error) {
 	actor := mcpAuthContext(ctx)
-	executions, err := t.workflowSvc.ListExecutions(ctx, actor, args.WorkflowID, args.Limit, args.Offset)
+	executions, err := t.workflowSvc.ListExecutions(ctx, actor, args.WorkflowID, args.Status, args.Limit, args.Offset)
 	if err != nil {
 		return handleError(err), nil, err
 	}
@@ -866,6 +866,7 @@ func (t *CRMTools) listIntegrations(ctx context.Context, req *mcp.CallToolReques
 	actor := mcpAuthContext(ctx)
 	in := integrations.ListInput{
 		WorkspaceID: actor.WorkspaceID,
+		Query:       args.Query,
 		Provider:    args.Provider,
 		Status:      args.Status,
 		Limit:       args.Limit,
@@ -931,6 +932,7 @@ func (t *CRMTools) listWebhooks(ctx context.Context, req *mcp.CallToolRequest, a
 	actor := mcpAuthContext(ctx)
 	in := webhooks.ListInput{
 		WorkspaceID: actor.WorkspaceID,
+		Query:       args.Query,
 		Status:      args.Status,
 		Limit:       args.Limit,
 		Offset:      args.Offset,
@@ -993,6 +995,9 @@ func (t *CRMTools) testWebhook(ctx context.Context, req *mcp.CallToolRequest, ar
 // Admin implementations
 func (t *CRMTools) listAuditLogs(ctx context.Context, req *mcp.CallToolRequest, args listAuditLogsArgs) (*mcp.CallToolResult, map[string]any, error) {
 	actor := mcpAuthContext(ctx)
+	if err := t.requireOperator(ctx, actor, "admin:read"); err != nil {
+		return handleError(err), nil, err
+	}
 	in := admin.ListAuditLogsInput{
 		WorkspaceID:  actor.WorkspaceID,
 		ActorType:    args.ActorType,
@@ -1016,6 +1021,9 @@ func (t *CRMTools) getSettings(ctx context.Context, req *mcp.CallToolRequest, ar
 	Category string `json:"category,omitempty"`
 }) (*mcp.CallToolResult, map[string]any, error) {
 	actor := mcpAuthContext(ctx)
+	if err := t.requireOperator(ctx, actor, "admin:read"); err != nil {
+		return handleError(err), nil, err
+	}
 	settings, err := t.adminSvc.ListSettings(ctx, actor, args.Category)
 	if err != nil {
 		return handleError(err), nil, err
@@ -1025,6 +1033,9 @@ func (t *CRMTools) getSettings(ctx context.Context, req *mcp.CallToolRequest, ar
 
 func (t *CRMTools) setSettings(ctx context.Context, req *mcp.CallToolRequest, args admin.SetSettingInput) (*mcp.CallToolResult, map[string]any, error) {
 	actor := mcpAuthContext(ctx)
+	if err := t.requireOperator(ctx, actor, "admin:write"); err != nil {
+		return handleError(err), nil, err
+	}
 	_, err := t.adminSvc.SetSetting(ctx, actor, args)
 	if err != nil {
 		return handleError(err), nil, err
@@ -1034,6 +1045,9 @@ func (t *CRMTools) setSettings(ctx context.Context, req *mcp.CallToolRequest, ar
 
 func (t *CRMTools) getSchema(ctx context.Context, req *mcp.CallToolRequest, args struct{}) (*mcp.CallToolResult, map[string]any, error) {
 	actor := mcpAuthContext(ctx)
+	if err := t.requireOperator(ctx, actor, "admin:read"); err != nil {
+		return handleError(err), nil, err
+	}
 	schema, err := t.adminSvc.GetSchemaTables(ctx, actor)
 	if err != nil {
 		return handleError(err), nil, err
@@ -1043,6 +1057,9 @@ func (t *CRMTools) getSchema(ctx context.Context, req *mcp.CallToolRequest, args
 
 func (t *CRMTools) getStats(ctx context.Context, req *mcp.CallToolRequest, args struct{}) (*mcp.CallToolResult, map[string]any, error) {
 	actor := mcpAuthContext(ctx)
+	if err := t.requireOperator(ctx, actor, "admin:read"); err != nil {
+		return handleError(err), nil, err
+	}
 	workflowStats, err := t.adminSvc.GetWorkflowStats(ctx, actor)
 	if err != nil {
 		return handleError(err), nil, err
@@ -1068,21 +1085,33 @@ func (t *CRMTools) listMailConnections(ctx context.Context, req *mcp.CallToolReq
 	return &mcp.CallToolResult{StructuredContent: map[string]any{"connections": items}}, map[string]any{"connections": items}, nil
 }
 
-type mailConnectionArgs struct {
-	ID               string `json:"id"`
+type mailConnectionCreateArgs struct {
 	Name             string `json:"name"`
 	EmailAddress     string `json:"email_address"`
 	IMAPHost         string `json:"imap_host"`
-	IMAPPort         int    `json:"imap_port"`
-	UseTLS           bool   `json:"use_tls"`
-	Username         string `json:"username"`
+	IMAPPort         int    `json:"imap_port,omitempty"`
+	UseTLS           bool   `json:"use_tls,omitempty"`
+	Username         string `json:"username,omitempty"`
 	Password         string `json:"password"`
-	Mailbox          string `json:"mailbox"`
-	Enabled          *bool  `json:"enabled"`
-	PollIntervalSecs *int   `json:"poll_interval_seconds"`
+	Mailbox          string `json:"mailbox,omitempty"`
+	PollIntervalSecs *int   `json:"poll_interval_seconds,omitempty"`
 }
 
-func (t *CRMTools) createMailConnection(ctx context.Context, req *mcp.CallToolRequest, args mailConnectionArgs) (*mcp.CallToolResult, map[string]any, error) {
+type mailConnectionUpdateArgs struct {
+	ID               string `json:"id"`
+	Name             string `json:"name,omitempty"`
+	EmailAddress     string `json:"email_address,omitempty"`
+	IMAPHost         string `json:"imap_host,omitempty"`
+	IMAPPort         int    `json:"imap_port,omitempty"`
+	UseTLS           *bool  `json:"use_tls,omitempty"`
+	Username         string `json:"username,omitempty"`
+	Password         string `json:"password,omitempty"`
+	Mailbox          string `json:"mailbox,omitempty"`
+	Enabled          *bool  `json:"enabled,omitempty"`
+	PollIntervalSecs *int   `json:"poll_interval_seconds,omitempty"`
+}
+
+func (t *CRMTools) createMailConnection(ctx context.Context, req *mcp.CallToolRequest, args mailConnectionCreateArgs) (*mcp.CallToolResult, map[string]any, error) {
 	actor := mcpAuthContext(ctx)
 	c, err := t.mailSvc.CreateConnection(ctx, actor, mail.CreateConnectionInput{
 		Name: args.Name, EmailAddress: args.EmailAddress, IMAPHost: args.IMAPHost,
@@ -1095,7 +1124,7 @@ func (t *CRMTools) createMailConnection(ctx context.Context, req *mcp.CallToolRe
 	return &mcp.CallToolResult{StructuredContent: map[string]any{"connection": c}}, map[string]any{"connection": c}, nil
 }
 
-func (t *CRMTools) updateMailConnection(ctx context.Context, req *mcp.CallToolRequest, args mailConnectionArgs) (*mcp.CallToolResult, map[string]any, error) {
+func (t *CRMTools) updateMailConnection(ctx context.Context, req *mcp.CallToolRequest, args mailConnectionUpdateArgs) (*mcp.CallToolResult, map[string]any, error) {
 	actor := mcpAuthContext(ctx)
 	c, err := t.mailSvc.UpdateConnection(ctx, actor, args.ID, mail.UpdateConnectionInput{
 		Name: args.Name, EmailAddress: args.EmailAddress, IMAPHost: args.IMAPHost,
@@ -1139,12 +1168,17 @@ func (t *CRMTools) syncMail(ctx context.Context, req *mcp.CallToolRequest, args 
 	if !t.startPoll(wsID) {
 		return &mcp.CallToolResult{StructuredContent: map[string]any{"ok": true, "started": false}}, map[string]any{"ok": true, "started": false}, nil
 	}
-	// Detached context: a cancelled MCP request must not abort an in-flight poll.
+	pollCtx := t.bgCtx
+	if pollCtx == nil {
+		pollCtx = context.Background()
+	}
+	t.pollWG.Add(1)
 	go func() {
+		defer t.pollWG.Done()
 		defer t.finishPoll(wsID)
 		// Poll only the actor's workspace, matching the REST path: a manual sync
 		// must not reach other tenants' mailboxes or their stored credentials.
-		t.mailSvc.PollWorkspace(context.Background(), wsID)
+		t.mailSvc.PollWorkspace(pollCtx, wsID)
 	}()
 	return &mcp.CallToolResult{StructuredContent: map[string]any{"ok": true, "started": true}}, map[string]any{"ok": true, "started": true}, nil
 }
@@ -1167,7 +1201,7 @@ type oauthConnectArgs struct {
 
 func (t *CRMTools) beginOAuthConnect(ctx context.Context, req *mcp.CallToolRequest, args oauthConnectArgs) (*mcp.CallToolResult, map[string]any, error) {
 	actor := mcpAuthContext(ctx)
-	u, err := t.mailSvc.BeginConnect(ctx, actor.WorkspaceID, actor.ActorID, args.Provider)
+	u, err := t.mailSvc.BeginConnect(ctx, actor, args.Provider)
 	if err != nil {
 		return handleError(err), nil, err
 	}
@@ -1175,14 +1209,14 @@ func (t *CRMTools) beginOAuthConnect(ctx context.Context, req *mcp.CallToolReque
 }
 
 type listInboundArgs struct {
-	ConnectionID string `json:"connection_id"`
-	Query        string `json:"query"`
-	IsRead       *bool  `json:"is_read"`
-	IsArchived   *bool  `json:"is_archived"`
-	RelatedType  string `json:"related_type"`
-	RelatedID    string `json:"related_id"`
-	Limit        int    `json:"limit"`
-	Offset       int    `json:"offset"`
+	ConnectionID string `json:"connection_id,omitempty"`
+	Query        string `json:"query,omitempty"`
+	IsRead       *bool  `json:"is_read,omitempty"`
+	IsArchived   *bool  `json:"is_archived,omitempty"`
+	RelatedType  string `json:"related_type,omitempty"`
+	RelatedID    string `json:"related_id,omitempty"`
+	Limit        int    `json:"limit,omitempty"`
+	Offset       int    `json:"offset,omitempty"`
 }
 
 func (t *CRMTools) listInbound(ctx context.Context, req *mcp.CallToolRequest, args listInboundArgs) (*mcp.CallToolResult, map[string]any, error) {
@@ -1209,10 +1243,10 @@ func (t *CRMTools) getInbound(ctx context.Context, req *mcp.CallToolRequest, arg
 
 type markInboundArgs struct {
 	ID          string `json:"id"`
-	IsRead      *bool  `json:"is_read"`
-	IsArchived  *bool  `json:"is_archived"`
-	RelatedType string `json:"related_type"`
-	RelatedID   string `json:"related_id"`
+	IsRead      *bool  `json:"is_read,omitempty"`
+	IsArchived  *bool  `json:"is_archived,omitempty"`
+	RelatedType string `json:"related_type,omitempty"`
+	RelatedID   string `json:"related_id,omitempty"`
 }
 
 func (t *CRMTools) markInbound(ctx context.Context, req *mcp.CallToolRequest, args markInboundArgs) (*mcp.CallToolResult, map[string]any, error) {
@@ -1313,6 +1347,7 @@ type listAuditLogsArgs struct {
 type pipelineStageArg struct {
 	Name        string `json:"name"`
 	Probability int    `json:"probability,omitempty"`
+	Category    string `json:"category,omitempty"`
 }
 
 type createPipelineArgs struct {
@@ -1368,11 +1403,15 @@ func (t *CRMTools) createPipeline(ctx context.Context, req *mcp.CallToolRequest,
 	}
 	created := make([]model.PipelineStage, 0, len(stages))
 	for i, st := range stages {
+		cat := strings.ToLower(strings.TrimSpace(st.Category))
+		if cat != "won" && cat != "lost" {
+			cat = "open"
+		}
 		created = append(created, model.PipelineStage{
 			Name:        st.Name,
 			Position:    i + 1,
 			Probability: st.Probability,
-			Category:    "open",
+			Category:    cat,
 			CreatedAt:   now,
 		})
 	}
@@ -1411,11 +1450,11 @@ func (t *CRMTools) listPipelineStages(ctx context.Context, req *mcp.CallToolRequ
 
 func defaultStageArgs() []pipelineStageArg {
 	return []pipelineStageArg{
-		{Name: "Qualification", Probability: 20},
-		{Name: "Proposal", Probability: 50},
-		{Name: "Negotiation", Probability: 75},
-		{Name: "Won", Probability: 100},
-		{Name: "Lost", Probability: 0},
+		{Name: "Qualification", Probability: 20, Category: "open"},
+		{Name: "Proposal", Probability: 50, Category: "open"},
+		{Name: "Negotiation", Probability: 75, Category: "open"},
+		{Name: "Won", Probability: 100, Category: "won"},
+		{Name: "Lost", Probability: 0, Category: "lost"},
 	}
 }
 

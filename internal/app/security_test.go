@@ -304,7 +304,7 @@ func TestAuthenticatedHTTPAndMCPFlows(t *testing.T) {
 		t.Fatalf("inconsistent process memory counters: %+v", memory)
 	}
 	var auditCount int
-	if err := app.db.SQL().QueryRow("SELECT COUNT(*) FROM audit_logs WHERE action='post'").Scan(&auditCount); err != nil || auditCount < 5 {
+	if err := app.db.SQL().QueryRow("SELECT COUNT(*) FROM audit_logs WHERE action IN ('create','complete','convert','post')").Scan(&auditCount); err != nil || auditCount < 5 {
 		t.Fatalf("successful REST writes were not audited: %d %v", auditCount, err)
 	}
 	var auditValues string

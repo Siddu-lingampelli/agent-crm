@@ -16,8 +16,8 @@ type SecureHTTPClientConfig struct {
 	// Timeout for the entire request
 	Timeout time.Duration
 
-	// TLS configuration
-	InsecureSkipVerify bool // Should be false in production
+	// TLS configuration (InsecureSkipVerify is ignored; TLS 1.2+ verification is always enforced).
+	InsecureSkipVerify bool
 
 	// SSRF protection
 	BlockPrivateIPs bool
@@ -82,6 +82,9 @@ func SecureHTTPClient(config SecureHTTPClientConfig) *http.Client {
 					return conn, nil
 				}
 				dialErr = err
+				if ctx.Err() != nil {
+					return nil, ctx.Err()
+				}
 			}
 			return nil, dialErr
 		},

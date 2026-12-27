@@ -7,9 +7,10 @@ Optional `monitoring` compose profile (`docker compose --profile monitoring up`)
   a `static_configs` target of `host.docker.internal:8080` if scraping the host build.
 - Grafana is provisioned with the Prometheus and Loki datasources in
   `grafana/datasources/` and the dashboard in `grafana/dashboards/crm/`.
-- Loki + Promtail aggregate container logs from the `crm-logs` volume.
-- Alert rules live in `alerts.yml`; mount it under `/etc/prometheus/rules/` (the path
-  referenced by `rule_files` in `prometheus.yml`).
+- Loki + Promtail: TORQ CRM writes structured JSON logs to stdout/stderr; mount
+  your container runtime log source when enabling Promtail log shipping.
+- Alert rules live in `alerts.yml` and are mounted at `/etc/prometheus/rules/alerts.yml`
+  in `docker-compose.yml`.
 
 ## TLS certs
 

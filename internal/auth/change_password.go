@@ -6,6 +6,7 @@ import (
 	"crm.local/internal/permissions"
 	"database/sql"
 	"errors"
+	"time"
 )
 
 var ErrCurrentPassword = errors.New("current password is incorrect")
@@ -28,19 +29,20 @@ func ChangePassword(ctx context.Context, database *db.DB, actor permissions.Auth
 	if err := database.SQL().QueryRowContext(ctx, "SELECT password_hash FROM users WHERE id=? AND workspace_id=?", actor.ActorID, actor.WorkspaceID).Scan(&oldHash); err != nil {
 		return ErrCurrentPassword
 	}
-	valid, err := VerifyArgon2(oldHash, current)
+	valid, err := VerifyArgon2Context(ctx, oldHash, current)
 	if err != nil {
 		return err
 	}
 	if !valid {
 		return ErrCurrentPassword
 	}
-	newHash, err := HashArgon2(next)
+	newHash, err := HashArgon2Context(ctx, next)
 	if err != nil {
 		return err
 	}
 	return database.Transaction(ctx, func(tx *sql.Tx) error {
-		result, err := tx.ExecContext(ctx, "UPDATE users SET password_hash=?, updated_at=datetime('now') WHERE id=? AND workspace_id=? AND password_hash=?", newHash, actor.ActorID, actor.WorkspaceID, oldHash)
+		now := time.Now().UTC().Format(time.RFC3339Nano)
+		result, err := tx.ExecContext(ctx, "UPDATE users SET password_hash=?, updated_at=? WHERE id=? AND workspace_id=? AND password_hash=?", newHash, now, actor.ActorID, actor.WorkspaceID, oldHash)
 		if err != nil {
 			return err
 		}
@@ -51,7 +53,11 @@ func ChangePassword(ctx context.Context, database *db.DB, actor permissions.Auth
 		if count != 1 {
 			return ErrPasswordChanged
 		}
-		_, err = tx.ExecContext(ctx, "DELETE FROM sessions WHERE user_id=? AND id<>?", actor.ActorID, sessionHash(keepToken))
+		if _, err := tx.ExecContext(ctx, "DELETE FROM sessions WHERE user_id=? AND id<>?", actor.ActorID, sessionHash(keepToken)); err != nil {
+			return err
+		}
+		// Revoke OAuth access and refresh tokens on password change so compromised tokens stop working.
+		_, err = tx.ExecContext(ctx, "UPDATE oauth_access_tokens SET revoked_at=? WHERE user_id=? AND workspace_id=? AND revoked_at IS NULL", now, actor.ActorID, actor.WorkspaceID)
 		return err
 	})
 }

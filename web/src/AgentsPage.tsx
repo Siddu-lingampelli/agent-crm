@@ -16,25 +16,13 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { api } from './api';
+import { api, type ApiKey } from './api';
+import { useDebouncedSearch } from './automation-data';
 import { CrmDialog } from './CrmUI';
 import { FormField, Input, Textarea, Select, Badge, ConfirmDialog } from './components';
 import { useToastActions } from './ToastContext';
 
-export interface ApiKey {
-  id: string;
-  name: string;
-  prefix: string;
-  agent_id: string;
-  revoked_at?: string;
-  scopes: string[];
-  rate_limit: number;
-  expires_at?: string;
-  last_used_at?: string;
-  created_at: string;
-  created_by: string;
-  active: boolean;
-}
+export type { ApiKey };
 
 export interface Agent {
   id: string;
@@ -90,9 +78,11 @@ export function AgentsPage() {
   const [page, setPage] = useState(1);
   const [pageSize] = useState(DEFAULT_PAGE_SIZE);
   const [query, setQuery] = useState('');
+  const debouncedQuery = useDebouncedSearch(query);
   const [params] = useSearchParams();
   const [activeTab, setActiveTab] = useState<'keys' | 'agents'>(() => (params.get('tab') === 'agents' ? 'agents' : 'keys'));
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState('');
   const [modalOpen, setModalOpen] = useState(false);
   const [editingKey, setEditingKey] = useState<ApiKey | null>(null);
   const [editingAgent, setEditingAgent] = useState<Agent | null>(null);
@@ -147,39 +137,45 @@ export function AgentsPage() {
   const fetchApiKeys = useCallback(async () => {
     const seq = ++keysSeqRef.current;
     setLoading(true);
+    setLoadError('');
     try {
       const response = await api.get<{ items: ApiKey[]; total: number }>('/api-keys', {
-        params: { q: query, limit: pageSize, offset: (page - 1) * pageSize },
+        params: { q: debouncedQuery, limit: pageSize, offset: (page - 1) * pageSize },
       });
       if (seq !== keysSeqRef.current) return;
       setApiKeys(response.items || []);
       setTotalKeys(response.total || 0);
       setNowMs(Date.now());
-    } catch {
+    } catch (err) {
       if (seq !== keysSeqRef.current) return;
-      toastError('Failed to load API keys');
+      const msg = err instanceof Error ? err.message : 'Failed to load API keys';
+      setLoadError(msg);
+      toastError(msg);
     } finally {
       if (seq === keysSeqRef.current) setLoading(false);
     }
-  }, [query, page, pageSize, toastError]);
+  }, [debouncedQuery, page, pageSize, toastError]);
 
   const fetchAgents = useCallback(async () => {
     const seq = ++agentsSeqRef.current;
     setLoading(true);
+    setLoadError('');
     try {
       const response = await api.get<{ items: Agent[]; total: number }>('/agents', {
-        params: { q: query, limit: pageSize, offset: (page - 1) * pageSize },
+        params: { q: debouncedQuery, limit: pageSize, offset: (page - 1) * pageSize },
       });
       if (seq !== agentsSeqRef.current) return;
       setAgents(response.items || []);
       setTotalAgents(response.total || 0);
-    } catch {
+    } catch (err) {
       if (seq !== agentsSeqRef.current) return;
-      toastError('Failed to load agents');
+      const msg = err instanceof Error ? err.message : 'Failed to load agents';
+      setLoadError(msg);
+      toastError(msg);
     } finally {
       if (seq === agentsSeqRef.current) setLoading(false);
     }
-  }, [query, page, pageSize, toastError]);
+  }, [debouncedQuery, page, pageSize, toastError]);
 
   useEffect(() => { void fetchAvailableAgents(); }, [fetchAvailableAgents]);
   useEffect(() => {
@@ -459,7 +455,7 @@ export function AgentsPage() {
         {revealedKey && (
           <div className="p-3.5 rounded-lg border flex items-center justify-between gap-3 flex-wrap" style={{ background: '#fff3ee', borderColor: '#ff5a1f' }}>
             <div className="min-w-0 flex-1">
-              <p className="text-xs font-bold text-black mb-1">Full API Key (copy now — shown once)</p>
+              <p className="text-xs font-bold text-black mb-1">Full API Key (stored encrypted; reveal again anytime while active)</p>
               <code className="text-xs font-mono break-all bg-white px-2.5 py-1.5 rounded border border-neutral-200 block">{revealedKey}</code>
             </div>
             <div className="flex items-center gap-2">
@@ -473,10 +469,19 @@ export function AgentsPage() {
           </div>
         )}
 
+        {loadError && (
+          <div className="crm-state crm-error-state" role="alert">
+            <span>{loadError}</span>
+            <button type="button" className="crm-inline-action" onClick={() => { if (activeTab === 'keys') void fetchApiKeys(); else void fetchAgents(); }}>
+              Retry
+            </button>
+          </div>
+        )}
+
         {activeTab === 'keys' ? (
           loading && !apiKeys.length ? (
             <div className="crm-skeleton-stack" role="status"><div className="crm-skeleton-row" /><div className="crm-skeleton-row" /></div>
-          ) : !apiKeys.length ? (
+          ) : loadError && !apiKeys.length ? null : !apiKeys.length ? (
             <div className="crm-state crm-empty-state">
               <span className="crm-empty-title">No API keys yet</span>
               <span>Issue scoped API keys for your agents and MCP integrations.</span>
@@ -542,7 +547,7 @@ export function AgentsPage() {
         ) : (
           loading && !agents.length ? (
             <div className="crm-skeleton-stack" role="status"><div className="crm-skeleton-row" /><div className="crm-skeleton-row" /></div>
-          ) : !agents.length ? (
+          ) : loadError && !agents.length ? null : !agents.length ? (
             <div className="crm-state crm-empty-state">
               <span className="crm-empty-title">No agents yet</span>
               <span>Create workspace agents with scoped CRM permissions.</span>

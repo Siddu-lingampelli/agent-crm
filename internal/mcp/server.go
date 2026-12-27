@@ -6,12 +6,15 @@ import (
 	"encoding/json"
 	"log/slog"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
 	"crm.local/internal/auth"
+	"crm.local/internal/logging"
 	"crm.local/internal/metrics"
 	"crm.local/internal/model"
+	"crm.local/internal/permissions"
 	"crm.local/internal/repository"
 	"crm.local/internal/service/admin"
 	"crm.local/internal/service/calendar"
@@ -49,7 +52,14 @@ type CRMTools struct {
 	mailSvc        *mail.Service
 	adminSvc       *admin.Service
 	pipelineRepo   *repository.PipelineRepository
+	adminEmails    map[string]bool
+	adminRepo      *repository.AdminRepository
 	log            *slog.Logger
+
+	// bgCtx bounds background mail.sync goroutines so Shutdown stops them cleanly.
+	bgCtx    context.Context
+	bgCancel context.CancelFunc
+	pollWG   sync.WaitGroup
 
 	// pollMu guards polling so concurrent mail.sync calls in one workspace cannot
 	// pile up unbounded poll goroutines or block other workspaces.
@@ -76,6 +86,7 @@ func NewCRMTools(
 	pipelineRepo *repository.PipelineRepository,
 	log *slog.Logger,
 ) *CRMTools {
+	bgCtx, bgCancel := context.WithCancel(context.Background())
 	return &CRMTools{
 		companySvc:     companySvc,
 		contactSvc:     contactSvc,
@@ -93,7 +104,57 @@ func NewCRMTools(
 		adminSvc:       adminSvc,
 		pipelineRepo:   pipelineRepo,
 		log:            log,
+		bgCtx:          bgCtx,
+		bgCancel:       bgCancel,
 	}
+}
+
+// SetAdminEmails restricts MCP admin.* tools to the operator allowlist and
+// wires the repository used for user email lookup and multi-user fail-closed checks.
+func (t *CRMTools) SetAdminEmails(emails []string, adminRepo *repository.AdminRepository) {
+	t.adminRepo = adminRepo
+	t.adminEmails = map[string]bool{}
+	for _, e := range emails {
+		if v := strings.ToLower(strings.TrimSpace(e)); v != "" {
+			t.adminEmails[v] = true
+		}
+	}
+}
+
+// requireOperator enforces scope checks plus the operator email allowlist,
+// failing closed on multi-user databases when no allowlist is configured.
+func (t *CRMTools) requireOperator(ctx context.Context, actor permissions.AuthContext, scope string) error {
+	if err := permissions.Authorize(actor, scope); err != nil {
+		return err
+	}
+	if len(t.adminEmails) > 0 {
+		if t.adminRepo == nil || actor.ActorType != "user" {
+			return permissions.ErrScopeDenied
+		}
+		email, err := t.adminRepo.UserEmail(ctx, actor.ActorID, actor.WorkspaceID)
+		if err != nil || !t.adminEmails[strings.ToLower(strings.TrimSpace(email))] {
+			return permissions.ErrScopeDenied
+		}
+		return nil
+	}
+	if t.adminRepo != nil {
+		count, err := t.adminRepo.UserCount(ctx)
+		if err != nil || count > 1 {
+			return permissions.ErrScopeDenied
+		}
+	}
+	return nil
+}
+
+// Shutdown cancels background mail.sync polls and waits for them to exit.
+func (t *CRMTools) Shutdown() {
+	if t == nil {
+		return
+	}
+	if t.bgCancel != nil {
+		t.bgCancel()
+	}
+	t.pollWG.Wait()
 }
 
 // Server wraps the MCP server.
@@ -126,9 +187,59 @@ func (t *CRMTools) finishPoll(workspaceID string) {
 
 // Instrumentation bundles the optional observability hooks for MCP tool calls.
 type Instrumentation struct {
-	Metrics *metrics.Registry           // Prometheus counters, may be nil
-	Repo    *repository.OAuthRepository // audit persistence, may be nil
-	Log     *slog.Logger
+	Metrics   *metrics.Registry           // Prometheus counters, may be nil
+	Repo      *repository.OAuthRepository // MCP tool call telemetry persistence, may be nil
+	AuditRepo *repository.AdminRepository // audit_logs persistence for mutating tools, may be nil
+	Log       *slog.Logger
+}
+
+var knownMCPToolNames = []string{
+	"companies.list", "companies.get", "companies.create", "companies.update", "companies.archive",
+	"contacts.list", "contacts.get", "contacts.create", "contacts.update", "contacts.archive",
+	"leads.list", "leads.get", "leads.create", "leads.update", "leads.archive", "leads.convert",
+	"deals.list", "deals.get", "deals.create", "deals.update", "deals.archive",
+	"tasks.list", "tasks.get", "tasks.create", "tasks.update", "tasks.archive", "tasks.complete",
+	"projects.list", "projects.get", "projects.create", "projects.update", "projects.archive",
+	"search.global",
+	"emails.list", "emails.get", "emails.create", "emails.update", "emails.delete", "emails.approve", "emails.send", "emails.retry",
+	"emails.templates.list", "emails.templates.get", "emails.templates.create", "emails.templates.update", "emails.templates.delete", "emails.templates.apply",
+	"mail.connections.list", "mail.connections.create", "mail.connections.update", "mail.connections.delete", "mail.connections.test", "mail.sync",
+	"mail.oauth.providers", "mail.oauth.connect", "inbox.list", "inbox.get", "inbox.mark", "emails.tracking",
+	"calendar_events.list", "calendar_events.get", "calendar_events.create", "calendar_events.update", "calendar_events.delete",
+	"workflows.list", "workflows.get", "workflows.create", "workflows.update", "workflows.delete", "workflows.execute", "workflows.executions.list", "workflows.executions.get",
+	"integrations.list", "integrations.get", "integrations.create", "integrations.update", "integrations.delete", "integrations.sync",
+	"webhooks.list", "webhooks.get", "webhooks.create", "webhooks.update", "webhooks.delete", "webhooks.test",
+	"admin.audit_logs.list", "admin.settings.get", "admin.settings.set", "admin.schema.get", "admin.stats.get",
+	"pipelines.list", "pipelines.create", "pipelines.stages",
+}
+
+func isMutatingMCPTool(name string) bool {
+	if name == "" {
+		return false
+	}
+	for _, suffix := range []string{".list", ".get", ".global", ".providers", ".tracking", ".stages"} {
+		if strings.HasSuffix(name, suffix) {
+			return false
+		}
+	}
+	return true
+}
+
+func extractMCPResource(tool string, rawParams any) (resourceType, resourceID string) {
+	if i := strings.IndexByte(tool, '.'); i > 0 {
+		resourceType = tool[:i]
+	} else {
+		resourceType = tool
+	}
+	if p, ok := rawParams.(*mcp.CallToolParamsRaw); ok && len(p.Arguments) > 0 {
+		var probe struct {
+			ID string `json:"id"`
+		}
+		if json.Unmarshal(p.Arguments, &probe) == nil {
+			resourceID = probe.ID
+		}
+	}
+	return resourceType, resourceID
 }
 
 // NewServer creates and configures the MCP server with all CRM tools.
@@ -160,6 +271,9 @@ func NewServer(tools *CRMTools, inst *Instrumentation) *Server {
 
 	// Per-tool-call observability: count, time and audit every tools/call.
 	if inst != nil {
+		if inst.Metrics != nil {
+			inst.Metrics.SetKnownMCPTools(knownMCPToolNames)
+		}
 		s.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
 			return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
 				if method != "tools/call" {
@@ -195,15 +309,11 @@ func NewServer(tools *CRMTools, inst *Instrumentation) *Server {
 				if inst.Metrics != nil {
 					inst.Metrics.RecordMCPToolCall(tool, status, dur)
 				}
+				actor := auth.FromContext(ctx)
+				ip := PeerIP(ctx)
 				if inst.Repo != nil {
-					actor := auth.FromContext(ctx)
-					// Record the socket peer, not a client-supplied proxy header: an
-					// MCP call is authenticated by bearer token, so honouring
-					// X-Forwarded-For here would let any caller forge the audit IP.
-					ip := PeerIP(ctx)
-					if ip == "" && req.GetExtra() != nil && req.GetExtra().Header != nil {
-						ip = req.GetExtra().Header.Get("X-Forwarded-For")
-					}
+					// Record only the socket peer set by WithPeerIP; never fall back to
+					// client-supplied X-Forwarded-For on a bearer-authenticated endpoint.
 					rec := &model.MCPToolCall{
 						ID: uuid.New(), WorkspaceID: actor.WorkspaceID,
 						ActorType: actor.ActorType, ActorID: actor.ActorID,
@@ -211,12 +321,38 @@ func NewServer(tools *CRMTools, inst *Instrumentation) *Server {
 						IPAddress: ip, CreatedAt: time.Now().UTC(),
 					}
 					if errMsg != "" {
-						rec.Error = &errMsg
+						redacted := logging.Redact(errMsg)
+						rec.Error = &redacted
 					}
 					bg, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
 					defer cancel()
 					if rerr := inst.Repo.RecordMCPToolCall(bg, rec); rerr != nil && inst.Log != nil {
 						inst.Log.Error("mcp tool call audit write failed", "error", rerr, "tool", tool)
+					}
+				}
+				if inst.AuditRepo != nil && isMutatingMCPTool(tool) && actor.WorkspaceID != "" {
+					resType, resID := extractMCPResource(tool, req.GetParams())
+					summary := map[string]string{"tool": tool, "status": status}
+					if errMsg != "" {
+						summary["error"] = logging.Redact(errMsg)
+					}
+					newValues, _ := json.Marshal(summary)
+					bg, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+					defer cancel()
+					aerr := inst.AuditRepo.CreateAuditLog(bg, &model.AuditLog{
+						ID:           uuid.New(),
+						WorkspaceID:  actor.WorkspaceID,
+						ActorType:    actor.ActorType,
+						ActorID:      actor.ActorID,
+						Action:       "mcp." + tool,
+						ResourceType: resType,
+						ResourceID:   resID,
+						NewValues:    string(newValues),
+						IPAddress:    ip,
+						CreatedAt:    time.Now().UTC(),
+					})
+					if aerr != nil && inst.Log != nil {
+						inst.Log.Error("mcp audit log write failed", "error", aerr, "tool", tool)
 					}
 				}
 				if inst.Log != nil {
@@ -250,6 +386,13 @@ func WithPeerIP(ctx context.Context, ip string) context.Context {
 func PeerIP(ctx context.Context) string {
 	ip, _ := ctx.Value(peerIPCtxKey{}).(string)
 	return ip
+}
+
+// Shutdown stops background goroutines started by MCP tools.
+func (s *Server) Shutdown() {
+	if s != nil && s.tools != nil {
+		s.tools.Shutdown()
+	}
 }
 
 // ServeHTTP handles MCP HTTP requests.

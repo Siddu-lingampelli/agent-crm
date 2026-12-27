@@ -1,4 +1,4 @@
-.PHONY: all build test lint typecheck frontend api migrate clean run fmt vet
+.PHONY: all build test lint typecheck frontend migrate clean run fmt vet
 
 GO ?= go
 NPM ?= npm
@@ -6,14 +6,14 @@ BIN := bin/crm
 
 all: build
 
-## Build the frontend then the Go binary with embedded assets.
+## Build the frontend then the Go binary (serves web/dist from disk).
 build: frontend
 	mkdir -p bin
 	$(GO) build -o $(BIN) ./cmd/crm
 
-## Frontend production build (required for the embedded app).
+## Frontend production build.
 frontend:
-	cd web && $(NPM) install && $(NPM) run build
+	cd web && $(NPM) ci && $(NPM) run build
 
 test: test-go test-web
 
@@ -21,7 +21,7 @@ test-go:
 	$(GO) test ./...
 
 # The web package has no test runner configured; typecheck + lint + build act
-# as its CI gate (see .github/workflows/ci.yml).
+# as its quality gate.
 test-web:
 	cd web && $(NPM) run typecheck && $(NPM) run lint && $(NPM) run build
 
@@ -39,9 +39,6 @@ vet:
 
 run:
 	$(GO) run ./cmd/crm
-
-api:
-	cd web && $(NPM) run api:generate
 
 ## Apply migrations to a scratch database and run an integrity check,
 ## without leaving a server process running.

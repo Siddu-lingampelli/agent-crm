@@ -1,5 +1,19 @@
 // API Client for TORQ Backend
-import type { ApiKey } from './AgentsPage';
+
+export interface ApiKey {
+  id: string;
+  name: string;
+  prefix: string;
+  agent_id: string;
+  revoked_at?: string;
+  scopes: string[];
+  rate_limit: number;
+  expires_at?: string;
+  last_used_at?: string;
+  created_at: string;
+  created_by: string;
+  active: boolean;
+}
 
 const API_BASE = '/api/v1';
 
@@ -62,8 +76,10 @@ const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS', 'TRACE']);
 async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   const relativePath = path.startsWith(API_BASE + '/') ? path.slice(API_BASE.length) : path;
   const headers = new Headers(options.headers);
-  if (!headers.has('Content-Type') && !(options.body instanceof FormData)) headers.set('Content-Type', 'application/json');
   const method = (options.method ?? 'GET').toUpperCase();
+  if (!headers.has('Content-Type') && options.body !== undefined && !(options.body instanceof FormData)) {
+    headers.set('Content-Type', 'application/json');
+  }
   if (!SAFE_METHODS.has(method)) {
     const csrf = readCookie('csrf_token');
     if (csrf) headers.set('X-CSRF-Token', csrf);

@@ -3,6 +3,7 @@ package httpserver
 
 import (
 	"context"
+	"net"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -336,6 +337,10 @@ func (h *MailHandler) BeginOAuthConnect(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	actor := getAuth(r)
+	if err := permissions.Authorize(actor, "integrations:write"); err != nil {
+		h.handleError(w, err)
+		return
+	}
 	var in struct {
 		Provider string `json:"provider"`
 	}
@@ -343,7 +348,7 @@ func (h *MailHandler) BeginOAuthConnect(w http.ResponseWriter, r *http.Request) 
 		jsonutil.Error(w, http.StatusBadRequest, "invalid_body", err.Error())
 		return
 	}
-	authURL, err := h.svc.BeginConnect(r.Context(), actor.WorkspaceID, actor.ActorID, in.Provider)
+	authURL, err := h.svc.BeginConnect(r.Context(), actor, in.Provider)
 	if err != nil {
 		h.handleError(w, err)
 		return
@@ -360,7 +365,7 @@ func (h *MailHandler) OAuthCallback(w http.ResponseWriter, r *http.Request) {
 	}
 	q := r.URL.Query()
 	if e := q.Get("error"); e != "" {
-		http.Redirect(w, r, "/inbox?mail_error="+url.QueryEscape(q.Get("error_description")+" "+e), http.StatusFound)
+		http.Redirect(w, r, "/inbox?mail_error="+url.QueryEscape(safeProviderOAuthError(e)), http.StatusFound)
 		return
 	}
 	code, state := q.Get("code"), q.Get("state")
@@ -383,6 +388,19 @@ func (h *MailHandler) OAuthCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.Redirect(w, r, "/inbox?mail_connected="+url.QueryEscape(conn.Name), http.StatusFound)
+}
+
+func safeProviderOAuthError(code string) string {
+	switch strings.ToLower(strings.TrimSpace(code)) {
+	case "access_denied":
+		return "Authorization was cancelled"
+	case "invalid_client", "unauthorized_client":
+		return "Mail provider client configuration is invalid"
+	case "temporarily_unavailable", "server_error":
+		return "Mail provider is temporarily unavailable"
+	default:
+		return "Mail authorization failed"
+	}
 }
 
 func safeMailOAuthError(err error) string {
@@ -415,9 +433,9 @@ func clientIP(r *http.Request) string {
 }
 
 func remoteHost(remoteAddr string) string {
-	host := remoteAddr
-	if i := strings.LastIndex(host, ":"); i > 0 {
-		host = host[:i]
+	host, _, err := net.SplitHostPort(remoteAddr)
+	if err != nil {
+		return strings.Trim(remoteAddr, "[]")
 	}
 	return strings.Trim(host, "[]")
 }

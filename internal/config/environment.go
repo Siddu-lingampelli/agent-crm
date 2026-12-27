@@ -24,6 +24,9 @@ func loadSecurityEnvironment(config *SecurityConfig) error {
 		field := value.Field(i)
 		var err error
 		if field.Type() == reflect.TypeOf(time.Duration(0)) {
+			if raw == "" {
+				continue
+			}
 			var duration time.Duration
 			duration, err = time.ParseDuration(raw)
 			if err == nil {
@@ -32,18 +35,27 @@ func loadSecurityEnvironment(config *SecurityConfig) error {
 		} else {
 			switch field.Kind() {
 			case reflect.Bool:
+				if raw == "" {
+					continue
+				}
 				var v bool
 				v, err = strconv.ParseBool(raw)
 				if err == nil {
 					field.SetBool(v)
 				}
 			case reflect.Int, reflect.Int64:
+				if raw == "" {
+					continue
+				}
 				var v int64
 				v, err = strconv.ParseInt(raw, 10, field.Type().Bits())
 				if err == nil {
 					field.SetInt(v)
 				}
 			case reflect.Float64:
+				if raw == "" {
+					continue
+				}
 				var v float64
 				v, err = strconv.ParseFloat(raw, 64)
 				if err == nil {

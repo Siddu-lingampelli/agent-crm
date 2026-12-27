@@ -7,14 +7,18 @@ package app
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"log/slog"
 	"net"
 	"net/http"
 	"os"
-	"strconv"
 	"strings"
+	"sync"
 	"time"
+
+	"golang.org/x/time/rate"
 
 	"crm.local/internal/auth"
 	"crm.local/internal/config"
@@ -84,11 +88,19 @@ type App struct {
 	calendarExport     *httpserver.ExportHandler
 	mcpServer          *mcp.Server
 	oauthSvc           *oauth.Service
+	oauthIssuer        string
 	oauthHandler       *httpserver.OAuthHandler
 	oauthRepo          *repository.OAuthRepository
 	agentService       *agents.Service
 	metrics            *metrics.Registry
+	oauthLimitMu       sync.Mutex
+	oauthTokenLimits   map[string]*oauthTokenLimiter
 	cancel             context.CancelFunc
+}
+
+type oauthTokenLimiter struct {
+	lim     *rate.Limiter
+	lastHit time.Time
 }
 
 // New builds and initializes the application.
@@ -241,6 +253,8 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	// row read no longer yields a credential that lets a receiver's signature
 	// check be satisfied by an attacker.
 	webhookSvc.SetEncryptionKey(os.Getenv("CRM_ENCRYPTION_KEY"))
+	allowedCIDRs := append(append([]string{}, cfg.Security.SSRFAllowedCIDRs...), cfg.Security.HTTPClientAllowedCIDRs...)
+	webhookSvc.SetNetworkPolicy(allowedCIDRs, cfg.Security.HTTPClientTimeout, cfg.Security.HTTPClientMaxResponseSize)
 
 	adminRepo := repository.NewAdminRepository(database.SQL())
 	adminSvc := admin.New(adminRepo, log)
@@ -267,6 +281,9 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	app.projectHandler = httpserver.NewProjectHandler(projectSvc, log)
 	app.searchHandler = httpserver.NewSearchHandler(searchSvc, log)
 	app.authHandler = httpserver.NewAuthHandler(database, sessionOptions)
+	app.authHandler.SetAllowRegistration(cfg.Security.AllowRegistration)
+	app.authHandler.SetTrustedProxies(cfg.Security.TrustedProxies)
+	app.authHandler.SetAuditLogger(adminRepo, log)
 	app.adminHandler = httpserver.NewAdminHandler(database, jp, memTracker)
 	app.agentHandler = httpserver.NewAgentHandler(agentSvc)
 	app.emailHandler = httpserver.NewEmailHandler(emailSvc)
@@ -292,23 +309,29 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	app.adminHandler.SetDatabasePath(cfg.Database.Path)
 	// Every human session carries the full OwnerScopes() set, so a scope check
 	// alone cannot restrict the /api/v1/admin/* operator surface. Setting
-	// CRM_SECURITY_ADMIN_EMAILS is what actually limits who can reach it; left
-	// empty, any registered user in any workspace can.
-	if emails := strings.Split(cfg.Security.AdminEmails, ","); strings.TrimSpace(cfg.Security.AdminEmails) != "" {
-		app.adminHandler.SetAdminEmails(emails)
+	// CRM_SECURITY_ADMIN_EMAILS is what actually limits who can reach it.
+	var adminEmails []string
+	if strings.TrimSpace(cfg.Security.AdminEmails) != "" {
+		adminEmails = strings.Split(cfg.Security.AdminEmails, ",")
+		app.adminHandler.SetAdminEmails(adminEmails)
 	}
 	app.oauthRepo = oauthRepo
+	crmTools := mcp.NewCRMTools(
+		companySvc, contactSvc, leadSvc, dealSvc, taskSvc, projectSvc, searchSvc,
+		emailSvc, calendarSvc, workflowSvc, integrationSvc, webhookSvc, mailSvc, adminSvc,
+		repository.NewPipelineRepository(database.SQL()), log,
+	)
+	crmTools.SetAdminEmails(adminEmails, adminRepo)
 	app.mcpServer = mcp.NewServer(
-		mcp.NewCRMTools(
-			companySvc, contactSvc, leadSvc, dealSvc, taskSvc, projectSvc, searchSvc,
-			emailSvc, calendarSvc, workflowSvc, integrationSvc, webhookSvc, mailSvc, adminSvc,
-			repository.NewPipelineRepository(database.SQL()), log,
-		),
-		&mcp.Instrumentation{Metrics: metricsReg, Repo: oauthRepo, Log: log},
+		crmTools,
+		&mcp.Instrumentation{Metrics: metricsReg, Repo: oauthRepo, AuditRepo: adminRepo, Log: log},
 	)
 
 	// OAuth 2.1 service for the MCP endpoint (JWT access tokens, PKCE, DCR)
-	oauthIssuer := cfg.Security.OAuthIssuer
+	oauthIssuer := strings.TrimRight(cfg.Security.OAuthIssuer, "/")
+	if oauthIssuer == "" {
+		oauthIssuer = strings.TrimRight(os.Getenv("CRM_PUBLIC_URL"), "/")
+	}
 	if oauthIssuer == "" {
 		scheme := "http"
 		if cfg.Security.SessionCookieSecure {
@@ -316,6 +339,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		}
 		oauthIssuer = scheme + "://" + cfg.HTTP.Addr()
 	}
+	app.oauthIssuer = oauthIssuer
 	oauthSecret := []byte(cfg.Security.OAuthSecret)
 	if len(oauthSecret) == 0 {
 		// dev fallback: derive a stable secret from the database path
@@ -325,22 +349,27 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	app.oauthSvc = oauth.New(oauthRepo, oauthIssuer, oauthSecret)
 	app.oauthHandler = httpserver.NewOAuthHandler(app.oauthSvc, database)
 	app.oauthHandler.SetSessionCookieConfig(cfg.Security.SessionCookieName, cfg.Security.SessionCookieSecure)
+	app.oauthHandler.SetTrustedProxies(cfg.Security.TrustedProxies)
 
-	// Add security middleware (applies to all routes including public)
+	// Add security middleware (applies to all routes including public).
+	// Headers and rate limiting run before CORS so preflight responses carry them too.
+	secCfg := cfg.Security.ToSecurityConfig()
 	app.srv.MiddlewareNoAuth(metricsReg.Middleware)
-	app.srv.MiddlewareNoAuth(security.CORSMiddleware(cfg.Security.ToSecurityConfig(), log))
-	app.srv.MiddlewareNoAuth(security.SecurityHeadersMiddleware(log))
-	app.srv.MiddlewareNoAuth(security.RequestSizeMiddleware(cfg.Security.ToSecurityConfig(), log))
-	app.srv.MiddlewareNoAuth(security.RateLimitMiddleware(cfg.Security.ToSecurityConfig(), log))
-	app.srv.MiddlewareNoAuth(security.TimeoutMiddleware(cfg.Security.ToSecurityConfig(), log))
+	app.srv.MiddlewareNoAuth(security.SecurityHeadersMiddlewareWithOptions(log, cfg.Security.SessionCookieSecure))
+	app.srv.MiddlewareNoAuth(security.RateLimitMiddleware(secCfg, log))
+	app.srv.MiddlewareNoAuth(security.CORSMiddleware(secCfg, log))
+	app.srv.MiddlewareNoAuth(security.RequestSizeMiddleware(secCfg, log))
+	app.srv.MiddlewareNoAuth(security.TimeoutMiddleware(secCfg, log))
+	app.srv.MiddlewareNoAuth(security.CrossOriginMiddleware(cfg.Security.CORSAllowedOrigins))
 	if cfg.Security.CSRFEnabled {
-		app.srv.MiddlewareNoAuth(security.CrossOriginMiddleware(cfg.Security.CORSAllowedOrigins))
 		app.srv.MiddlewareNoAuth(security.CSRFMiddleware(security.CSRFConfig{
-			Enabled:      cfg.Security.CSRFEnabled,
-			HeaderName:   cfg.Security.CSRFHeaderName,
-			CookieName:   cfg.Security.CSRFCookieName,
-			TokenBytes:   cfg.Security.CSRFTokenLength,
-			CookieSecure: cfg.Security.SessionCookieSecure,
+			Enabled:           cfg.Security.CSRFEnabled,
+			HeaderName:        cfg.Security.CSRFHeaderName,
+			CookieName:        cfg.Security.CSRFCookieName,
+			TokenBytes:        cfg.Security.CSRFTokenLength,
+			CookieSecure:      cfg.Security.SessionCookieSecure,
+			CookieSameSite:    sessionOptions.SameSite,
+			SessionCookieName: cfg.Security.SessionCookieName,
 			// Login/register/OAuth token flows must work before any CSRF cookie exists;
 			// they are still protected by the cross-origin middleware and rate limits.
 			// /mcp and /api/v1/mcp only skip CSRF when using Bearer auth (handled in CSRFMiddleware).
@@ -350,7 +379,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 
 	// Add auth middleware to protected routes
 	app.srv.Middleware(auth.SessionMiddleware(app.db, log, sessionOptions))
-	app.srv.Middleware(httpserver.AuditMiddleware(adminRepo, log))
+	app.srv.Middleware(httpserver.AuditMiddlewareWithOptions(adminRepo, log, cfg.Security.TrustedProxies, int(cfg.Security.AuditLogMaxSize)))
 
 	app.registerRoutes(srv)
 	srv.ServeStatic("/", "web/dist")
@@ -361,13 +390,25 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 // Handler returns the top-level HTTP handler.
 func (a *App) Handler() http.Handler { return a.srv.Handler() }
 
-// Shutdown performs graceful shutdown of jobs and the HTTP server.
+// Shutdown performs graceful shutdown of background workers, jobs, and the database.
 func (a *App) Shutdown(ctx context.Context) {
 	if a.cancel != nil {
 		a.cancel()
 	}
+	if a.mailSvc != nil {
+		a.mailSvc.Stop()
+	}
+	if a.mcpServer != nil {
+		a.mcpServer.Shutdown()
+	}
+	if a.memTracker != nil {
+		a.memTracker.Stop()
+	}
 	if a.jobs != nil {
 		a.jobs.Shutdown(ctx)
+	}
+	if a.srv != nil {
+		a.srv.Close()
 	}
 	if a.db != nil {
 		_ = a.db.Close()
@@ -379,8 +420,20 @@ func (a *App) Close() {
 	if a.cancel != nil {
 		a.cancel()
 	}
+	if a.mailSvc != nil {
+		a.mailSvc.Stop()
+	}
+	if a.mcpServer != nil {
+		a.mcpServer.Shutdown()
+	}
+	if a.memTracker != nil {
+		a.memTracker.Stop()
+	}
 	if a.jobs != nil {
 		_ = a.jobs.Close()
+	}
+	if a.srv != nil {
+		a.srv.Close()
 	}
 	if a.db != nil {
 		_ = a.db.Close()
@@ -401,7 +454,7 @@ func (a *App) registerRoutes(srv *httpserver.Server) {
 	srv.HandleFuncNoAuth("/health", a.handleHealth)
 	srv.HandleFuncNoAuth("/ready", a.handleReady)
 	srv.HandleFuncNoAuth("/metrics", a.metrics.Handler)
-	srv.HandleFunc("/api/v1/status", a.handleStatus)
+	srv.HandleFunc("/api/v1/status", a.adminHandler.RequireAdminRead(a.handleStatus))
 
 	// Search
 	srv.HandleFunc("/api/v1/search", a.searchHandler.Search)
@@ -453,12 +506,14 @@ func (a *App) registerRoutes(srv *httpserver.Server) {
 	srv.HandleFunc("/api/v1/email-templates/create", a.emailHandler.CreateTemplate)
 	srv.HandleFunc("/api/v1/email-templates/{id}", func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
+		case http.MethodGet:
+			a.emailHandler.GetTemplate(w, r)
 		case http.MethodPatch:
 			a.emailHandler.UpdateTemplate(w, r)
 		case http.MethodDelete:
 			a.emailHandler.DeleteTemplate(w, r)
 		default:
-			a.emailHandler.GetTemplate(w, r)
+			jsonutil.Error(w, http.StatusMethodNotAllowed, "method_not_allowed", "method not allowed")
 		}
 	})
 	srv.HandleFunc("/api/v1/email-templates/{id}/apply", a.emailHandler.ApplyTemplate)
@@ -769,6 +824,34 @@ func remotePeerIP(r *http.Request) string {
 	return strings.Trim(host, "[]")
 }
 
+func (a *App) allowOAuthToken(token string) bool {
+	sum := sha256.Sum256([]byte(token))
+	key := hex.EncodeToString(sum[:16])
+	now := time.Now()
+	a.oauthLimitMu.Lock()
+	defer a.oauthLimitMu.Unlock()
+	if a.oauthTokenLimits == nil {
+		a.oauthTokenLimits = make(map[string]*oauthTokenLimiter)
+	}
+	if len(a.oauthTokenLimits) > 10000 {
+		for k, v := range a.oauthTokenLimits {
+			if now.Sub(v.lastHit) > 15*time.Minute {
+				delete(a.oauthTokenLimits, k)
+			}
+		}
+	}
+	entry, ok := a.oauthTokenLimits[key]
+	if !ok {
+		if len(a.oauthTokenLimits) > 10000 {
+			return false
+		}
+		entry = &oauthTokenLimiter{lim: rate.NewLimiter(rate.Limit(2), 30)}
+		a.oauthTokenLimits[key] = entry
+	}
+	entry.lastHit = now
+	return entry.lim.Allow()
+}
+
 func (a *App) handleMCP(w http.ResponseWriter, r *http.Request) {
 	// First try session auth (set by SessionMiddleware on /api/v1/mcp)
 	actor := auth.GetAuth(r)
@@ -776,7 +859,11 @@ func (a *App) handleMCP(w http.ResponseWriter, r *http.Request) {
 		// Fall back to Authorization: Bearer <token> (for /mcp and API keys / OAuth JWT)
 		parts := strings.Fields(r.Header.Get("Authorization"))
 		if len(parts) != 2 || !strings.EqualFold(parts[0], "Bearer") {
-			w.Header().Set("WWW-Authenticate", `Bearer resource_metadata="/.well-known/oauth-protected-resource", error="invalid_token"`)
+			metaURL := "/.well-known/oauth-protected-resource"
+			if a.oauthIssuer != "" {
+				metaURL = a.oauthIssuer + metaURL
+			}
+			w.Header().Set("WWW-Authenticate", `Bearer resource_metadata="`+metaURL+`", error="invalid_token"`)
 			jsonutil.Error(w, http.StatusUnauthorized, "unauthorized", "API key or OAuth token required")
 			return
 		}
@@ -785,8 +872,13 @@ func (a *App) handleMCP(w http.ResponseWriter, r *http.Request) {
 			// OAuth 2.1 JWT access token (RFC 9068)
 			actx, err := a.oauthSvc.ValidateAccessToken(r.Context(), token)
 			if err != nil {
-				w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token", error_description=`+strconv.Quote(err.Error()))
-				jsonutil.Error(w, http.StatusUnauthorized, "unauthorized", err.Error())
+				w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token", error_description="invalid or expired token"`)
+				jsonutil.Error(w, http.StatusUnauthorized, "unauthorized", "invalid or expired token")
+				return
+			}
+			if !a.allowOAuthToken(token) {
+				w.Header().Set("Retry-After", "60")
+				jsonutil.Error(w, http.StatusTooManyRequests, "rate_limited", "rate limit exceeded")
 				return
 			}
 			actor = *actx

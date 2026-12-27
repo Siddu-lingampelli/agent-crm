@@ -111,21 +111,27 @@ func TestWebhookSecretRoundTripsForSigning(t *testing.T) {
 		t.Fatal("sealSecret left the value unchanged with a key configured")
 	}
 
-	// An unknown secret must not raise an error here; the service tolerates
-	// legacy plaintext rows so existing webhooks keep working.
+	// Legacy plaintext rows (without "enc:v1:" prefix) still pass through for compatibility.
 	legacy := "legacy-plain-secret"
-	if got := svc.unsealSecret(legacy); got != legacy {
-		t.Fatalf("legacy plaintext secret mangled: %q", got)
+	if got, err := svc.unsealSecret(legacy); err != nil || got != legacy {
+		t.Fatalf("legacy plaintext secret mangled: %q err=%v", got, err)
 	}
 
-	// With no key configured, values pass through unchanged, matching the
-	// behaviour of a deployment that has not opted into encryption.
-	open := New(repositoryForTest(t), slog.New(slog.DiscardHandler))
-	if got, err := open.sealSecret(plainSealed); err != nil || got != plainSealed {
-		t.Fatalf("no-key seal = %q (err %v), want passthrough", got, err)
+	// Corrupted ciphertext must fail closed rather than returning ciphertext as an HMAC key.
+	if _, err := svc.unsealSecret("enc:v1:not-valid-ciphertext"); err == nil {
+		t.Fatal("expected corrupted ciphertext to fail closed")
 	}
-	if got := open.unsealSecret(plainSealed); got != plainSealed {
-		t.Fatalf("no-key unseal = %q, want passthrough", got)
+
+	// With no key configured, sealing fails closed; encrypted rows cannot be unsealed.
+	open := New(repositoryForTest(t), slog.New(slog.DiscardHandler))
+	if _, err := open.sealSecret(plainSealed); err == nil {
+		t.Fatal("expected sealSecret without CRM_ENCRYPTION_KEY to fail closed")
+	}
+	if _, err := open.unsealSecret("enc:v1:opaque"); err == nil {
+		t.Fatal("expected unsealSecret of sealed value without CRM_ENCRYPTION_KEY to fail closed")
+	}
+	if got, err := open.unsealSecret(plainSealed); err != nil || got != plainSealed {
+		t.Fatalf("no-key legacy plaintext unseal = %q (err %v), want passthrough", got, err)
 	}
 }
 
@@ -154,23 +160,15 @@ func TestWebhookSecretNotLeakedInErrorMessage(t *testing.T) {
 	}
 }
 
-// TestUnsealFailureIsLogged guards the silent-degradation trade-off. Legacy
-// plaintext rows make a decrypt failure expected, so unsealSecret returns a
-// string rather than an error -- but that also swallows a MISCONFIGURED
-// CRM_ENCRYPTION_KEY, which would break signing with no visible cause. It must at
-// least log, so an operator has something to find.
-func TestUnsealFailureIsLogged(t *testing.T) {
+// TestUnsealFailureFailsClosed verifies that sealed values that fail decryption
+// return an error instead of returning raw ciphertext as an HMAC signing key.
+func TestUnsealFailureFailsClosed(t *testing.T) {
 	var buf bytes.Buffer
 	logger := slog.New(slog.NewTextHandler(&buf, nil))
 	svc := New(nil, logger)
 	svc.SetEncryptionKey(strings.Repeat("ab", 32))
 
-	// Not ciphertext, so decryption fails and the legacy path is taken.
-	got := svc.unsealSecret("some-legacy-plaintext-secret")
-	if got != "some-legacy-plaintext-secret" {
-		t.Fatalf("legacy secret mangled: %q", got)
-	}
-	if out := buf.String(); !strings.Contains(out, "could not be unsealed") {
-		t.Fatalf("no warning logged on unseal failure: %q", out)
+	if _, err := svc.unsealSecret("enc:v1:bad-ciphertext"); err == nil {
+		t.Fatal("expected decryption failure to return an error")
 	}
 }

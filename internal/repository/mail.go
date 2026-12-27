@@ -398,14 +398,22 @@ func (r *MailRepository) ListInbound(ctx context.Context, opts InboundListOption
 
 // UpdateInboundFlags sets read/archived flags and optional related record link.
 func (r *MailRepository) UpdateInboundFlags(ctx context.Context, workspaceID, id string, isRead, isArchived bool, relatedType, relatedID string) (*model.InboundMessage, error) {
-	_, err := r.db.ExecContext(ctx, `
+	res, err := r.db.ExecContext(ctx, `
         UPDATE inbound_messages SET is_read = ?, is_archived = ?, related_type = ?, related_id = ?, updated_at = ?
         WHERE id = ? AND workspace_id = ?`,
-		isRead, isArchived, relatedType, relatedID, time.Now().UTC(), id, workspaceID)
+		isRead, isArchived, relatedType, relatedID, time.Now().UTC().Format(time.RFC3339Nano), id, workspaceID)
 	if err != nil {
 		return nil, err
 	}
-	return r.GetInbound(ctx, id)
+	if n, err := res.RowsAffected(); err != nil || n == 0 {
+		return nil, err
+	}
+	row := r.db.QueryRowContext(ctx, `SELECT `+inboundColumns+` FROM inbound_messages WHERE id = ? AND workspace_id = ?`, id, workspaceID)
+	m, err := scanInbound(row)
+	if err == sql.ErrNoRows {
+		return nil, nil
+	}
+	return m, err
 }
 
 // ---------- email tracking ----------
@@ -506,36 +514,57 @@ func (r *MailRepository) UpdateAllowedTargets(ctx context.Context, trackingID st
 	return err
 }
 
-// RecordEvent inserts one engagement event and updates the aggregate counters.
+const maxEventsPerEmail = 10000
+
+// RecordEvent inserts one engagement event and updates aggregate counters atomically.
 func (r *MailRepository) RecordEvent(ctx context.Context, ev *model.EmailEvent) error {
-	now := time.Now().UTC()
-	if _, err := r.db.ExecContext(ctx, `
-        INSERT INTO email_events (id, tracking_id, email_id, workspace_id, type, url, ip, user_agent, occurred_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		ev.ID, ev.TrackingID, ev.EmailID, ev.WorkspaceID, ev.Type, ev.URL, ev.IP, ev.UserAgent, ev.OccurredAt); err != nil {
-		return fmt.Errorf("insert email event: %w", err)
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	occurred := ev.OccurredAt.UTC().Format(time.RFC3339Nano)
+	if ev.OccurredAt.IsZero() {
+		occurred = now
+	}
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var count int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM email_events WHERE tracking_id = ?`, ev.TrackingID).Scan(&count); err != nil {
+		return err
+	}
+	if count < maxEventsPerEmail {
+		if _, err := tx.ExecContext(ctx, `
+            INSERT INTO email_events (id, tracking_id, email_id, workspace_id, type, url, ip, user_agent, occurred_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			ev.ID, ev.TrackingID, ev.EmailID, ev.WorkspaceID, ev.Type, ev.URL, ev.IP, ev.UserAgent, occurred); err != nil {
+			return fmt.Errorf("insert email event: %w", err)
+		}
 	}
 	switch ev.Type {
 	case "open":
-		_, err := r.db.ExecContext(ctx, `
+		if _, err := tx.ExecContext(ctx, `
             UPDATE email_tracking SET open_count = open_count + 1,
                 first_opened_at = COALESCE(first_opened_at, ?), last_opened_at = ?
-            WHERE id = ?`, now, now, ev.TrackingID)
-		return err
+            WHERE id = ?`, now, now, ev.TrackingID); err != nil {
+			return err
+		}
 	case "click":
-		_, err := r.db.ExecContext(ctx, `
+		if _, err := tx.ExecContext(ctx, `
             UPDATE email_tracking SET click_count = click_count + 1,
                 first_clicked_at = COALESCE(first_clicked_at, ?), last_clicked_at = ?
-            WHERE id = ?`, now, now, ev.TrackingID)
-		return err
+            WHERE id = ?`, now, now, ev.TrackingID); err != nil {
+			return err
+		}
 	case "delivered":
-		_, err := r.db.ExecContext(ctx, `UPDATE email_tracking SET delivered = 1 WHERE id = ?`, ev.TrackingID)
-		return err
+		if _, err := tx.ExecContext(ctx, `UPDATE email_tracking SET delivered = 1 WHERE id = ?`, ev.TrackingID); err != nil {
+			return err
+		}
 	case "bounced":
-		_, err := r.db.ExecContext(ctx, `UPDATE email_tracking SET bounced = 1, bounce_reason = ? WHERE id = ?`, ev.URL, ev.TrackingID)
-		return err
+		if _, err := tx.ExecContext(ctx, `UPDATE email_tracking SET bounced = 1, bounce_reason = ? WHERE id = ?`, ev.URL, ev.TrackingID); err != nil {
+			return err
+		}
 	}
-	return nil
+	return tx.Commit()
 }
 
 // ListEvents returns recent events for an email.
@@ -561,14 +590,16 @@ func (r *MailRepository) ListEvents(ctx context.Context, emailID string, limit i
 	return out, rows.Err()
 }
 
-// parseNullTime parses a nullable RFC3339 timestamp column.
+// parseNullTime parses a nullable RFC3339 or legacy Go driver UTC timestamp column.
 func parseNullTime(v sql.NullString) *time.Time {
 	if !v.Valid || v.String == "" {
 		return nil
 	}
-	t, err := time.Parse(time.RFC3339Nano, v.String)
-	if err != nil {
-		return nil
+	for _, layout := range []string{time.RFC3339Nano, time.RFC3339, "2006-01-02 15:04:05.999999999 -0700 MST", "2006-01-02 15:04:05"} {
+		if t, err := time.Parse(layout, v.String); err == nil {
+			u := t.UTC()
+			return &u
+		}
 	}
-	return &t
+	return nil
 }

@@ -5,8 +5,10 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"runtime/debug"
 	"sync"
 	"sync/atomic"
+	"time"
 )
 
 type Config struct {
@@ -14,8 +16,9 @@ type Config struct {
 	QueueSize int
 }
 type job struct {
-	name string
-	run  func(context.Context)
+	name   string
+	run    func(context.Context)
+	runErr func(context.Context) error
 }
 type Pool struct {
 	cfg        Config
@@ -51,6 +54,8 @@ func New(cfg Config, log *slog.Logger) *Pool {
 			defer workers.Done()
 			for task := range p.queue {
 				if p.ctx.Err() != nil {
+					p.failed.Add(1)
+					p.log.Warn("background job dropped during shutdown", "name", task.name)
 					continue
 				}
 				p.run(task)
@@ -66,9 +71,18 @@ func (p *Pool) run(task job) {
 	defer func() {
 		if recovered := recover(); recovered != nil {
 			p.failed.Add(1)
-			p.log.Error("background job panicked", "name", task.name)
+			p.log.Error("background job panicked", "name", task.name, "panic", recovered, "stack", string(debug.Stack()))
 		}
 	}()
+	if task.runErr != nil {
+		if err := task.runErr(p.ctx); err != nil {
+			p.failed.Add(1)
+			p.log.Error("background job failed", "name", task.name, "error", err)
+			return
+		}
+		p.completed.Add(1)
+		return
+	}
 	task.run(p.ctx)
 	p.completed.Add(1)
 }
@@ -85,15 +99,34 @@ func (p *Pool) Enqueue(ctx context.Context, name string, run func(context.Contex
 		return errors.New("job pool is closed")
 	}
 	select {
-	case p.queue <- job{name, run}:
+	case p.queue <- job{name: name, run: run}:
 		p.enqueued.Add(1)
 		return nil
 	default:
 		return errors.New("job queue is full")
 	}
 }
-func (p *Pool) Submit(ctx context.Context, name string) {
-	_ = p.Enqueue(ctx, name, func(context.Context) {})
+
+// EnqueueErr queues a job whose returned error increments the failed counter.
+func (p *Pool) EnqueueErr(ctx context.Context, name string, run func(context.Context) error) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if run == nil {
+		return errors.New("job callback required")
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.closed {
+		return errors.New("job pool is closed")
+	}
+	select {
+	case p.queue <- job{name: name, runErr: run}:
+		p.enqueued.Add(1)
+		return nil
+	default:
+		return errors.New("job queue is full")
+	}
 }
 func (p *Pool) Status() map[string]any {
 	p.mu.Lock()
@@ -116,6 +149,20 @@ func (p *Pool) Shutdown(ctx context.Context) {
 	case <-p.done:
 	case <-ctx.Done():
 		p.cancel()
+		// Give workers a brief grace window to observe cancellation before returning.
+		timer := time.NewTimer(2 * time.Second)
+		defer timer.Stop()
+		select {
+		case <-p.done:
+		case <-timer.C:
+			p.log.Warn("job pool shutdown timed out with workers still running")
+		}
 	}
 }
-func (p *Pool) Close() error { p.cancel(); p.Shutdown(context.Background()); return nil }
+func (p *Pool) Close() error {
+	p.cancel()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	p.Shutdown(ctx)
+	return nil
+}

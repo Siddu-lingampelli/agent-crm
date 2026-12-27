@@ -142,12 +142,12 @@ func (r *LeadRepository) Update(ctx context.Context, l *model.Lead) error {
             expected_close = ?, follow_up_date = ?, tags = ?, custom_fields = ?,
             description = ?, qualification = ?, updated_by = ?, updated_at = ?,
             archived_at = ?, converted_at = ?
-        WHERE id = ? AND archived_at IS NULL`,
+        WHERE id = ? AND workspace_id = ? AND archived_at IS NULL`,
 		l.DisplayName, l.FirstName, l.LastName, l.Email, l.Phone, l.CompanyName,
 		companyID, l.JobTitle, l.Status, l.Source, ownerID, l.Priority,
 		l.EstimatedValue, l.Currency, l.LeadScore, l.ExpectedClose, l.FollowUpDate,
 		tags, custom, l.Description, l.Qualification, l.UpdatedBy, l.UpdatedAt,
-		l.ArchivedAt, l.ConvertedAt, l.ID)
+		l.ArchivedAt, l.ConvertedAt, l.ID, l.WorkspaceID)
 	if err != nil {
 		return fmt.Errorf("update lead: %w", err)
 	}
@@ -177,33 +177,35 @@ func (r *LeadRepository) Restore(ctx context.Context, id string) error {
 // Convert marks a lead as converted.
 func (r *LeadRepository) Convert(ctx context.Context, id string, now string) error {
 	_, err := r.db.ExecContext(ctx,
-		"UPDATE leads SET status = ?, converted_at = ? WHERE id = ?", "converted", now, id)
+		"UPDATE leads SET status = ?, converted_at = ?, updated_at = ? WHERE id = ? AND archived_at IS NULL AND status <> 'converted'", "converted", now, now, id)
 	if err != nil {
 		return fmt.Errorf("convert lead: %w", err)
 	}
 	return nil
 }
 
-// FindDuplicate returns a lead with matching email or phone.
+// FindDuplicate returns a lead with matching email (case-insensitive) or phone.
 func (r *LeadRepository) FindDuplicate(ctx context.Context, workspaceID, email, phone string) (*model.Lead, error) {
-	if email == "" && phone == "" {
-		return nil, nil
+	if strings.TrimSpace(email) != "" {
+		row := r.db.QueryRowContext(ctx,
+			"SELECT "+leadsColumns+" FROM leads WHERE workspace_id = ? AND archived_at IS NULL AND LOWER(email) = LOWER(?) LIMIT 1",
+			workspaceID, strings.TrimSpace(email))
+		l, err := scanLead(row)
+		if err != sql.ErrNoRows {
+			return l, err
+		}
 	}
-	var row *sql.Row
-	if email != "" {
-		row = r.db.QueryRowContext(ctx,
-			"SELECT "+leadsColumns+" FROM leads WHERE workspace_id = ? AND archived_at IS NULL AND email = ? LIMIT 1",
-			workspaceID, email)
-	} else {
-		row = r.db.QueryRowContext(ctx,
+	if strings.TrimSpace(phone) != "" {
+		row := r.db.QueryRowContext(ctx,
 			"SELECT "+leadsColumns+" FROM leads WHERE workspace_id = ? AND archived_at IS NULL AND phone = ? LIMIT 1",
-			workspaceID, phone)
+			workspaceID, strings.TrimSpace(phone))
+		l, err := scanLead(row)
+		if err == sql.ErrNoRows {
+			return nil, nil
+		}
+		return l, err
 	}
-	l, err := scanLead(row)
-	if err == sql.ErrNoRows {
-		return nil, nil
-	}
-	return l, err
+	return nil, nil
 }
 
 func leadFilters(opts LeadListOptions) (string, []any) {
@@ -217,8 +219,8 @@ func leadFilters(opts LeadListOptions) (string, []any) {
 	conditions = append(conditions, "archived_at IS NULL")
 
 	if opts.Query != "" {
-		conditions = append(conditions, "(display_name LIKE ? OR email LIKE ? OR company_name LIKE ? OR phone LIKE ?)")
-		term := "%" + strings.TrimSpace(opts.Query) + "%"
+		conditions = append(conditions, `(display_name LIKE ? ESCAPE '\' OR email LIKE ? ESCAPE '\' OR company_name LIKE ? ESCAPE '\' OR phone LIKE ? ESCAPE '\')`)
+		term := "%" + escapeLike(strings.TrimSpace(opts.Query)) + "%"
 		args = append(args, term, term, term, term)
 	}
 	if opts.Status != "" {

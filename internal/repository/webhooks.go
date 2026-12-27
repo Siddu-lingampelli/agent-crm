@@ -14,6 +14,7 @@ import (
 // WebhookListOptions extends ListOptions with webhook-specific filters.
 type WebhookListOptions struct {
 	WorkspaceID string
+	Query       string
 	Status      string
 	Limit       int
 	Offset      int
@@ -159,6 +160,12 @@ func webhookFilters(opts WebhookListOptions) (string, []any) {
 		args = append(args, opts.WorkspaceID)
 	}
 
+	if q := strings.TrimSpace(opts.Query); q != "" {
+		pattern := "%" + escapeLike(q) + "%"
+		conditions = append(conditions, "(name LIKE ? ESCAPE '\\' OR url LIKE ? ESCAPE '\\')")
+		args = append(args, pattern, pattern)
+	}
+
 	if opts.Status != "" {
 		conditions = append(conditions, "status = ?")
 		args = append(args, opts.Status)
@@ -187,13 +194,16 @@ func webhookSort(field string) string {
 
 func scanWebhook(row *sql.Row) (*model.Webhook, error) {
 	w := &model.Webhook{}
+	var lastTriggeredAt, lastSuccessAt, lastFailureAt, lastFailureReason sql.NullString
 	var createdAt, updatedAt string
 	if err := row.Scan(
 		&w.ID, &w.WorkspaceID, &w.Name, &w.URL, &w.Events, &w.Secret, &w.Status,
-		&w.FailureCount, &w.LastTriggeredAt, &w.LastSuccessAt, &w.LastFailureAt, &w.LastFailureReason,
+		&w.FailureCount, &lastTriggeredAt, &lastSuccessAt, &lastFailureAt, &lastFailureReason,
 		&createdAt, &updatedAt); err != nil {
 		return nil, err
 	}
+	w.LastTriggeredAt, w.LastSuccessAt = lastTriggeredAt.String, lastSuccessAt.String
+	w.LastFailureAt, w.LastFailureReason = lastFailureAt.String, lastFailureReason.String
 	w.CreatedAt = parseTime(createdAt)
 	w.UpdatedAt = parseTime(updatedAt)
 	return w, nil
@@ -201,13 +211,16 @@ func scanWebhook(row *sql.Row) (*model.Webhook, error) {
 
 func scanWebhookRows(rows *sql.Rows) (*model.Webhook, error) {
 	w := &model.Webhook{}
+	var lastTriggeredAt, lastSuccessAt, lastFailureAt, lastFailureReason sql.NullString
 	var createdAt, updatedAt string
 	if err := rows.Scan(
 		&w.ID, &w.WorkspaceID, &w.Name, &w.URL, &w.Events, &w.Secret, &w.Status,
-		&w.FailureCount, &w.LastTriggeredAt, &w.LastSuccessAt, &w.LastFailureAt, &w.LastFailureReason,
+		&w.FailureCount, &lastTriggeredAt, &lastSuccessAt, &lastFailureAt, &lastFailureReason,
 		&createdAt, &updatedAt); err != nil {
 		return nil, err
 	}
+	w.LastTriggeredAt, w.LastSuccessAt = lastTriggeredAt.String, lastSuccessAt.String
+	w.LastFailureAt, w.LastFailureReason = lastFailureAt.String, lastFailureReason.String
 	w.CreatedAt = parseTime(createdAt)
 	w.UpdatedAt = parseTime(updatedAt)
 	return w, nil

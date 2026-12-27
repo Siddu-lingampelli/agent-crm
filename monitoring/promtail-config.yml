@@ -1,4 +1,6 @@
-# Promtail ships the CRM container logs (mounted at /app/logs) to Loki.
+# Promtail configuration note:
+# TORQ CRM writes structured JSON logs to stdout/stderr (no files under /app/logs).
+# In Docker, ship container logs via Docker SD/socket or your platform log collector.
 server:
   http_listen_port: 9080
   grpc_listen_port: 0
@@ -16,4 +18,4 @@ scrape_configs:
           - localhost
         labels:
           job: crm
-          __path__: /app/logs/*.log
+          __path__: /var/lib/docker/containers/*/*-json.log

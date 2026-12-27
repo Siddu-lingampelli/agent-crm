@@ -3,6 +3,7 @@ package mail
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"crm.local/internal/model"
+	"crm.local/internal/permissions"
 	"crm.local/internal/security"
 	"crm.local/internal/uuid"
 )
@@ -87,8 +89,18 @@ func (s *Service) RedirectURI() string {
 	return base + "/api/v1/mail/oauth/callback"
 }
 
-// BeginConnect creates a single-use state row and returns the provider's authorization URL.
-func (s *Service) BeginConnect(ctx context.Context, workspaceID, userID, providerID string) (string, error) {
+// BeginConnect creates a single-use state row with PKCE S256 and returns the provider's authorization URL.
+func (s *Service) BeginConnect(ctx context.Context, actor permissions.AuthContext, providerID string) (string, error) {
+	if err := permissions.Authorize(actor, "integrations:write"); err != nil {
+		return "", err
+	}
+	return s.beginConnectAuthorized(ctx, actor.WorkspaceID, actor.ActorID, providerID)
+}
+
+func (s *Service) beginConnectAuthorized(ctx context.Context, workspaceID, userID, providerID string) (string, error) {
+	if strings.TrimSpace(s.cfg.TrackingBaseURL) == "" {
+		return "", fmt.Errorf("CRM_PUBLIC_URL must be configured before connecting OAuth mail")
+	}
 	p, ok := ProviderByID(providerID)
 	if !ok {
 		return "", fmt.Errorf("unknown provider %q", providerID)
@@ -101,6 +113,14 @@ func (s *Service) BeginConnect(ctx context.Context, workspaceID, userID, provide
 		return "", err
 	}
 	state := base64.RawURLEncoding.EncodeToString(raw)
+	verifierRaw := make([]byte, 32)
+	if _, err := rand.Read(verifierRaw); err != nil {
+		return "", err
+	}
+	verifier := base64.RawURLEncoding.EncodeToString(verifierRaw)
+	sum := sha256.Sum256([]byte(verifier))
+	challenge := base64.RawURLEncoding.EncodeToString(sum[:])
+
 	st := &model.MailOAuthState{
 		State:       state,
 		WorkspaceID: workspaceID,
@@ -111,12 +131,29 @@ func (s *Service) BeginConnect(ctx context.Context, workspaceID, userID, provide
 	if err := s.repo.CreateOAuthState(ctx, st); err != nil {
 		return "", err
 	}
+	s.mu.Lock()
+	if s.verifiers == nil {
+		s.verifiers = map[string]pkceEntry{}
+	}
+	now := time.Now()
+	for k, v := range s.verifiers {
+		if now.After(v.expiresAt) {
+			delete(s.verifiers, k)
+		}
+	}
+	if len(s.verifiers) < 1000 {
+		s.verifiers[state] = pkceEntry{verifier: verifier, expiresAt: now.Add(10 * time.Minute)}
+	}
+	s.mu.Unlock()
+
 	q := url.Values{}
 	q.Set("client_id", p.ClientID)
 	q.Set("redirect_uri", s.RedirectURI())
 	q.Set("response_type", "code")
 	q.Set("scope", strings.Join(p.Scopes, " "))
 	q.Set("state", state)
+	q.Set("code_challenge", challenge)
+	q.Set("code_challenge_method", "S256")
 	q.Set("access_type", "offline")
 	q.Set("prompt", "consent")
 	return p.AuthEndpoint + "?" + q.Encode(), nil
@@ -159,6 +196,13 @@ func (s *Service) CompleteConnect(ctx context.Context, workspaceID, userID, prov
 	form.Set("code", code)
 	form.Set("redirect_uri", s.RedirectURI())
 	form.Set("grant_type", "authorization_code")
+	s.mu.Lock()
+	pkce, hasPKCE := s.verifiers[state]
+	delete(s.verifiers, state)
+	s.mu.Unlock()
+	if hasPKCE && pkce.verifier != "" {
+		form.Set("code_verifier", pkce.verifier)
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.TokenEndpoint, strings.NewReader(form.Encode()))
 	if err != nil {
 		return nil, err

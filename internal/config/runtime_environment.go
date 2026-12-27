@@ -20,6 +20,9 @@ func loadRuntimeEnvironment(c *Config) error {
 			continue
 		}
 		raw = strings.TrimSpace(raw)
+		if raw == "" {
+			continue
+		}
 		var err error
 		switch value := target.(type) {
 		case *int:
@@ -39,14 +42,14 @@ func loadRuntimeEnvironment(c *Config) error {
 			return fmt.Errorf("invalid %s: %w", name, err)
 		}
 	}
-	if os.Getenv("CRM_ENV") == "" && os.Getenv("CRM_SERVER_ENV") != "" {
-		c.Server.Env = os.Getenv("CRM_SERVER_ENV")
+	if strings.TrimSpace(os.Getenv("CRM_ENV")) == "" && strings.TrimSpace(os.Getenv("CRM_SERVER_ENV")) != "" {
+		c.Server.Env = strings.TrimSpace(os.Getenv("CRM_SERVER_ENV"))
 	}
-	if os.Getenv("CRM_BUILD_ID") == "" && os.Getenv("CRM_SERVER_BUILD_ID") != "" {
-		c.Server.BuildID = os.Getenv("CRM_SERVER_BUILD_ID")
+	if strings.TrimSpace(os.Getenv("CRM_BUILD_ID")) == "" && strings.TrimSpace(os.Getenv("CRM_SERVER_BUILD_ID")) != "" {
+		c.Server.BuildID = strings.TrimSpace(os.Getenv("CRM_SERVER_BUILD_ID"))
 	}
-	if os.Getenv("CRM_GIT_SHA") == "" && os.Getenv("CRM_SERVER_GIT_SHA") != "" {
-		c.Server.GitSHA = os.Getenv("CRM_SERVER_GIT_SHA")
+	if strings.TrimSpace(os.Getenv("CRM_GIT_SHA")) == "" && strings.TrimSpace(os.Getenv("CRM_SERVER_GIT_SHA")) != "" {
+		c.Server.GitSHA = strings.TrimSpace(os.Getenv("CRM_SERVER_GIT_SHA"))
 		c.Server.Commit = c.Server.GitSHA
 	}
 	return nil

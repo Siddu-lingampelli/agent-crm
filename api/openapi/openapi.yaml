@@ -14,12 +14,25 @@ tags:
   - name: tasks
   - name: projects
   - name: pipelines
+  - name: auth
+  - name: emails
+  - name: mail
+  - name: calendar
+  - name: automation
+  - name: mcp
+  - name: oauth
+  - name: admin
+  - name: agents
   - name: system
+security:
+  - sessionCookie: []
+  - bearerAuth: []
 paths:
   /health:
     get:
       tags: [system]
       summary: Health check
+      security: []
       responses:
         '200':
           description: OK
@@ -35,6 +48,7 @@ paths:
     get:
       tags: [system] 
       summary: Readiness check
+      security: []
       responses:
         '200':
           description: Ready
@@ -76,6 +90,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/CompanyPage'
+  /api/v1/companies/create:
     post:
       tags: [companies]
       summary: Create company
@@ -156,6 +171,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ContactPage'
+  /api/v1/contacts/create:
     post:
       tags: [contacts]
       summary: Create contact
@@ -238,6 +254,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/LeadPage'
+  /api/v1/leads/create:
     post:
       tags: [leads]
       summary: Create lead
@@ -363,6 +380,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/DealPage'
+  /api/v1/deals/create:
     post:
       tags: [deals]
       summary: Create deal
@@ -447,6 +465,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/TaskPage'
+  /api/v1/tasks/create:
     post:
       tags: [tasks]
       summary: Create task
@@ -528,6 +547,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ProjectPage'
+  /api/v1/projects/create:
     post:
       tags: [projects]
       summary: Create project
@@ -589,7 +609,132 @@ paths:
           description: Archived
         '404':
           description: Not found
+  /api/v1/auth/login:
+    post: { tags: [auth], summary: Authenticate and set HttpOnly session cookie, security: [], responses: { '200': { description: Signed in }, '401': { description: Invalid credentials }, '429': { description: Rate limited } } }
+  /api/v1/auth/register:
+    post: { tags: [auth], summary: Register user (gated by CRM_ALLOW_REGISTRATION), security: [], responses: { '201': { description: Created }, '403': { description: Registration disabled }, '409': { description: Email exists } } }
+  /api/v1/auth/logout:
+    post: { tags: [auth], summary: End session and clear cookie, security: [], responses: { '200': { description: Logged out } } }
+  /api/v1/auth/me:
+    get: { tags: [auth], summary: Return current authenticated account, responses: { '200': { description: Current user }, '401': { description: Unauthorized } } }
+  /api/v1/admin/settings/password:
+    post: { tags: [auth], summary: Change current user password and revoke active tokens, responses: { '200': { description: Password updated }, '401': { description: Invalid current password } } }
+  /metrics:
+    get: { tags: [system], summary: Prometheus text exposition metrics (block externally at reverse proxy), security: [], responses: { '200': { description: Metrics } } }
+  /api/v1/search:
+    get: { tags: [system], summary: Global FTS5 search across CRM records, parameters: [{ $ref: '#/components/parameters/Query' }, { $ref: '#/components/parameters/Limit' }], responses: { '200': { description: Search results } } }
+  /api/v1/dashboard/metrics:
+    get: { tags: [system], summary: Workspace dashboard metrics and insights, responses: { '200': { description: Dashboard metrics } } }
+  /api/v1/leads/{id}/convert:
+    post: { tags: [leads], summary: Atomically convert lead into contact, company, and deal, parameters: [{ $ref: '#/components/parameters/Id' }], responses: { '200': { description: Converted }, '409': { description: Lead already converted } } }
+  /api/v1/tasks/{id}/complete:
+    post: { tags: [tasks], summary: Mark task completed, parameters: [{ $ref: '#/components/parameters/Id' }], responses: { '200': { description: Completed } } }
+  /api/v1/companies/export: { get: { tags: [companies], summary: Export companies CSV, responses: { '200': { description: CSV } } } }
+  /api/v1/companies/import: { post: { tags: [companies], summary: Import companies CSV, responses: { '200': { description: Import summary } } } }
+  /api/v1/contacts/export: { get: { tags: [contacts], summary: Export contacts CSV, responses: { '200': { description: CSV } } } }
+  /api/v1/contacts/import: { post: { tags: [contacts], summary: Import contacts CSV, responses: { '200': { description: Import summary } } } }
+  /api/v1/leads/export: { get: { tags: [leads], summary: Export leads CSV, responses: { '200': { description: CSV } } } }
+  /api/v1/leads/import: { post: { tags: [leads], summary: Import leads CSV, responses: { '200': { description: Import summary } } } }
+  /api/v1/deals/export: { get: { tags: [deals], summary: Export deals CSV, responses: { '200': { description: CSV } } } }
+  /api/v1/deals/import: { post: { tags: [deals], summary: Import deals CSV, responses: { '200': { description: Import summary } } } }
+  /api/v1/tasks/export: { get: { tags: [tasks], summary: Export tasks CSV, responses: { '200': { description: CSV } } } }
+  /api/v1/tasks/import: { post: { tags: [tasks], summary: Import tasks CSV, responses: { '200': { description: Import summary } } } }
+  /api/v1/projects/export: { get: { tags: [projects], summary: Export projects CSV, responses: { '200': { description: CSV } } } }
+  /api/v1/projects/import: { post: { tags: [projects], summary: Import projects CSV, responses: { '200': { description: Import summary } } } }
+  /api/v1/calendar/export: { get: { tags: [calendar], summary: Export calendar events CSV, responses: { '200': { description: CSV } } } }
+  /api/v1/calendar/import: { post: { tags: [calendar], summary: Import calendar events CSV, responses: { '200': { description: Import summary } } } }
+  /api/v1/emails: { get: { tags: [emails], summary: List outbound emails, responses: { '200': { description: Email page } } } }
+  /api/v1/emails/create: { post: { tags: [emails], summary: Create email draft, responses: { '201': { description: Created } } } }
+  /api/v1/emails/{id}: { get: { tags: [emails], summary: Get email, responses: { '200': { description: Email } } }, patch: { tags: [emails], summary: Update email draft, responses: { '200': { description: Updated } } }, delete: { tags: [emails], summary: Delete email draft, responses: { '204': { description: Deleted } } } }
+  /api/v1/emails/{id}/approve: { post: { tags: [emails], summary: Approve email for sending, responses: { '200': { description: Approved } } } }
+  /api/v1/emails/{id}/send: { post: { tags: [emails], summary: Queue email for delivery, responses: { '200': { description: Queued } } } }
+  /api/v1/emails/retry: { post: { tags: [emails], summary: Retry failed emails, responses: { '200': { description: Retried } } } }
+  /api/v1/emails/{id}/tracking: { get: { tags: [mail], summary: Get open/click tracking stats, responses: { '200': { description: Tracking } } } }
+  /api/v1/email-templates: { get: { tags: [emails], summary: List email templates, responses: { '200': { description: Templates } } } }
+  /api/v1/email-templates/create: { post: { tags: [emails], summary: Create email template, responses: { '201': { description: Created } } } }
+  /api/v1/email-templates/{id}: { get: { tags: [emails], summary: Get email template, responses: { '200': { description: Template } } }, patch: { tags: [emails], summary: Update email template, responses: { '200': { description: Updated } } }, delete: { tags: [emails], summary: Delete email template, responses: { '204': { description: Deleted } } } }
+  /api/v1/email-templates/{id}/apply: { post: { tags: [emails], summary: Apply template to create draft, responses: { '201': { description: Draft created } } } }
+  /api/v1/calendar: { get: { tags: [calendar], summary: List calendar events, responses: { '200': { description: Events page } } } }
+  /api/v1/calendar/create: { post: { tags: [calendar], summary: Create calendar event, responses: { '201': { description: Created } } } }
+  /api/v1/calendar/{id}: { get: { tags: [calendar], summary: Get event, responses: { '200': { description: Event } } }, patch: { tags: [calendar], summary: Update event, responses: { '200': { description: Updated } } }, delete: { tags: [calendar], summary: Archive event, responses: { '204': { description: Archived } } } }
+  /api/v1/workflows: { get: { tags: [automation], summary: List workflows, responses: { '200': { description: Workflow page } } } }
+  /api/v1/workflows/create: { post: { tags: [automation], summary: Create workflow, responses: { '201': { description: Created } } } }
+  /api/v1/workflows/{id}: { get: { tags: [automation], summary: Get workflow, responses: { '200': { description: Workflow } } }, patch: { tags: [automation], summary: Update workflow, responses: { '200': { description: Updated } } }, delete: { tags: [automation], summary: Archive workflow, responses: { '204': { description: Archived } } } }
+  /api/v1/workflows/{id}/execute: { post: { tags: [automation], summary: Execute workflow, responses: { '201': { description: Execution created } } } }
+  /api/v1/workflow-executions: { get: { tags: [automation], summary: List workflow executions (supports workflow_id and status), responses: { '200': { description: Executions } } } }
+  /api/v1/workflow-executions/{id}: { get: { tags: [automation], summary: Get workflow execution, responses: { '200': { description: Execution } } } }
+  /api/v1/integrations: { get: { tags: [automation], summary: List integrations, responses: { '200': { description: Integrations page } } } }
+  /api/v1/integrations/create: { post: { tags: [automation], summary: Create integration, responses: { '201': { description: Created } } } }
+  /api/v1/integrations/{id}: { get: { tags: [automation], summary: Get integration, responses: { '200': { description: Integration } } }, patch: { tags: [automation], summary: Update integration, responses: { '200': { description: Updated } } }, delete: { tags: [automation], summary: Archive integration, responses: { '204': { description: Archived } } } }
+  /api/v1/integrations/{id}/credentials: { post: { tags: [automation], summary: Update sealed credentials, responses: { '204': { description: Updated } } } }
+  /api/v1/integrations/{id}/sync: { post: { tags: [automation], summary: Trigger integration sync, responses: { '501': { description: Not configured } } } }
+  /api/v1/integrations/{id}/test: { post: { tags: [automation], summary: Test integration connectivity, responses: { '501': { description: Not configured } } } }
+  /api/v1/integrations/{id}/logs: { get: { tags: [automation], summary: List integration sync logs, responses: { '200': { description: Logs } } } }
+  /api/v1/webhooks: { get: { tags: [automation], summary: List webhooks (supports q and status), responses: { '200': { description: Webhooks page } } } }
+  /api/v1/webhooks/create: { post: { tags: [automation], summary: Create webhook, responses: { '201': { description: Created } } } }
+  /api/v1/webhooks/{id}: { get: { tags: [automation], summary: Get webhook, responses: { '200': { description: Webhook } } }, patch: { tags: [automation], summary: Update webhook, responses: { '200': { description: Updated } } }, delete: { tags: [automation], summary: Archive webhook, responses: { '204': { description: Archived } } } }
+  /api/v1/webhooks/{id}/test: { post: { tags: [automation], summary: Send signed test delivery, responses: { '204': { description: Delivered } } } }
+  /api/v1/mail/oauth/providers: { get: { tags: [mail], summary: List mail OAuth providers, responses: { '200': { description: Providers } } } }
+  /api/v1/mail/oauth/connect: { post: { tags: [mail], summary: Begin mail OAuth PKCE flow (requires integrations:write), responses: { '200': { description: Authorization URL } } } }
+  /api/v1/mail/oauth/callback: { get: { tags: [mail], summary: Mail OAuth callback, security: [], responses: { '302': { description: Redirect to inbox } } } }
+  /api/v1/mail/connections: { get: { tags: [mail], summary: List IMAP mail connections, responses: { '200': { description: Connections } } } }
+  /api/v1/mail/connections/create: { post: { tags: [mail], summary: Create IMAP connection, responses: { '201': { description: Created } } } }
+  /api/v1/mail/connections/{id}: { get: { tags: [mail], summary: Get connection, responses: { '200': { description: Connection } } }, patch: { tags: [mail], summary: Update connection, responses: { '200': { description: Updated } } }, delete: { tags: [mail], summary: Delete connection, responses: { '204': { description: Deleted } } } }
+  /api/v1/mail/connections/{id}/test: { post: { tags: [mail], summary: Test IMAP login, responses: { '200': { description: OK } } } }
+  /api/v1/mail/sync: { post: { tags: [mail], summary: Trigger workspace inbox poll, responses: { '200': { description: Started } } } }
+  /api/v1/inbox: { get: { tags: [mail], summary: List inbound messages, responses: { '200': { description: Messages page } } } }
+  /api/v1/inbox/{id}: { get: { tags: [mail], summary: Get inbound message, responses: { '200': { description: Message } } }, patch: { tags: [mail], summary: Update flags or link CRM record, responses: { '200': { description: Updated } } } }
+  /t/o/{token}: { get: { tags: [mail], summary: Record email open pixel, security: [], responses: { '200': { description: GIF pixel } } } }
+  /t/c/{token}: { get: { tags: [mail], summary: Record email click redirect, security: [], responses: { '302': { description: Redirect } } } }
+  /mcp: { post: { tags: [mcp], summary: MCP Streamable HTTP endpoint (92 tools), responses: { '200': { description: JSON-RPC result }, '401': { description: Unauthorized } } } }
+  /api/v1/mcp: { post: { tags: [mcp], summary: MCP Streamable HTTP endpoint (session or Bearer auth), responses: { '200': { description: JSON-RPC result }, '401': { description: Unauthorized } } } }
+  /.well-known/oauth-protected-resource: { get: { tags: [oauth], summary: RFC 9728 protected resource metadata, security: [], responses: { '200': { description: Metadata } } } }
+  /.well-known/oauth-authorization-server: { get: { tags: [oauth], summary: RFC 8414 authorization server metadata, security: [], responses: { '200': { description: Metadata } } } }
+  /oauth/register: { post: { tags: [oauth], summary: Dynamic Client Registration, responses: { '201': { description: Registered client } } } }
+  /oauth/authorize: { get: { tags: [oauth], summary: OAuth 2.1 authorization consent page, security: [], responses: { '200': { description: Consent HTML } } }, post: { tags: [oauth], summary: Approve/deny authorization request, security: [], responses: { '302': { description: Redirect with code } } } }
+  /oauth/token: { post: { tags: [oauth], summary: Token exchange and atomic refresh rotation, security: [], responses: { '200': { description: Token response }, '429': { description: Rate limited } } } }
+  /oauth/revoke: { post: { tags: [oauth], summary: Revoke access or refresh token, security: [], responses: { '200': { description: Revoked } } } }
+  /api/v1/mcp/clients: { get: { tags: [mcp], summary: List OAuth clients (operator), responses: { '200': { description: Clients } } } }
+  /api/v1/mcp/clients/{id}: { delete: { tags: [mcp], summary: Delete OAuth client and auth codes (operator), responses: { '204': { description: Deleted } } } }
+  /api/v1/mcp/tokens: { get: { tags: [mcp], summary: List OAuth access tokens (operator), responses: { '200': { description: Tokens } } } }
+  /api/v1/mcp/tokens/{hash}: { delete: { tags: [mcp], summary: Revoke OAuth access token (operator), responses: { '204': { description: Revoked } } } }
+  /api/v1/mcp/stats: { get: { tags: [mcp], summary: MCP tool call stats (operator), responses: { '200': { description: Stats } } } }
+  /api/v1/mcp/calls: { get: { tags: [mcp], summary: MCP tool call history (operator), responses: { '200': { description: Calls } } } }
+  /api/v1/admin/health: { get: { tags: [admin], summary: Admin component health checks, responses: { '200': { description: Healthy }, '503': { description: Degraded } } } }
+  /api/v1/admin/metrics: { get: { tags: [admin], summary: Admin runtime metrics, responses: { '200': { description: Metrics } } } }
+  /api/v1/admin/queues: { get: { tags: [admin], summary: Job queue stats, responses: { '200': { description: Queues } } } }
+  /api/v1/admin/memory: { get: { tags: [admin], summary: Memory tracker status, responses: { '200': { description: Memory status } } } }
+  /api/v1/admin/memory/gc: { post: { tags: [admin], summary: Force garbage collection, responses: { '200': { description: GC stats } } } }
+  /api/v1/admin/schema/tables: { get: { tags: [admin], summary: Inspect database tables, responses: { '200': { description: Tables } } } }
+  /api/v1/admin/schema/migrations: { get: { tags: [admin], summary: List applied Goose migrations, responses: { '200': { description: Migrations } } } }
+  /api/v1/admin/audit: { get: { tags: [admin], summary: List workspace audit logs, responses: { '200': { description: Audit log page } } } }
+  /api/v1/admin/workflows: { get: { tags: [admin], summary: Admin workflow stats, responses: { '200': { description: Stats } } } }
+  /api/v1/admin/integrations: { get: { tags: [admin], summary: Admin integration stats, responses: { '200': { description: Stats } } } }
+  /api/v1/admin/agents: { get: { tags: [admin], summary: Admin agent stats, responses: { '200': { description: Stats } } } }
+  /api/v1/admin/mcp/stats: { get: { tags: [admin], summary: MCP tool stats (alias), responses: { '200': { description: Stats } } } }
+  /api/v1/admin/mcp/calls: { get: { tags: [admin], summary: MCP tool calls (alias), responses: { '200': { description: Calls } } } }
+  /api/v1/admin/backup/download: { get: { tags: [admin], summary: Download atomic VACUUM INTO backup snapshot, responses: { '200': { description: SQLite DB file } } } }
+  /api/v1/admin/backup/import: { post: { tags: [admin], summary: Restore workspace CRM records from SQLite upload, responses: { '200': { description: Restored } } } }
+  /api/v1/agents: { get: { tags: [agents], summary: List agents, responses: { '200': { description: Agents page } } } }
+  /api/v1/agents/create: { post: { tags: [agents], summary: Create agent, responses: { '201': { description: Created } } } }
+  /api/v1/agents/{id}: { get: { tags: [agents], summary: Get agent, responses: { '200': { description: Agent } } }, patch: { tags: [agents], summary: Update agent, responses: { '200': { description: Updated } } }, delete: { tags: [agents], summary: Archive or delete agent, responses: { '204': { description: Removed } } } }
+  /api/v1/agents/{id}/restore: { post: { tags: [agents], summary: Restore archived agent, responses: { '200': { description: Restored } } } }
+  /api/v1/api-keys: { get: { tags: [agents], summary: List API keys, responses: { '200': { description: Keys page } } } }
+  /api/v1/api-keys/create: { post: { tags: [agents], summary: Create API key (human session only), responses: { '201': { description: Created } } } }
+  /api/v1/api-keys/mcp-key: { post: { tags: [agents], summary: Create MCP API key (human session only), responses: { '201': { description: Created } } } }
+  /api/v1/api-keys/{id}/reveal: { post: { tags: [agents], summary: Reveal sealed API key (human session only), responses: { '200': { description: Raw key } } } }
+  /api/v1/api-keys/{id}/rotate: { post: { tags: [agents], summary: Rotate API key (human session only), responses: { '200': { description: Rotated key } } } }
+  /api/v1/api-keys/{id}: { get: { tags: [agents], summary: Get API key metadata, responses: { '200': { description: Key } } }, patch: { tags: [agents], summary: Update API key (human session only), responses: { '200': { description: Updated } } }, delete: { tags: [agents], summary: Revoke or hard-delete API key, responses: { '204': { description: Removed } } } }
 components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: crm_session
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: Agent API key or OAuth 2.1 JWT access token
   parameters:
     Id:
       name: id

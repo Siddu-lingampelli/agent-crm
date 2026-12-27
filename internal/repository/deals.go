@@ -134,11 +134,11 @@ func (r *DealRepository) Update(ctx context.Context, d *model.Deal) error {
 	        expected_close = ?, company_id = ?, primary_contact_id = ?, lead_id = ?,
 	        owner_id = ?, source = ?, description = ?, lost_reason = ?, won_at = ?, lost_at = ?,
 	        custom_fields = ?, updated_by = ?, updated_at = ?, archived_at = ?
-	    WHERE id = ? AND archived_at IS NULL`,
+	    WHERE id = ? AND workspace_id = ? AND archived_at IS NULL`,
 		d.Name, d.PipelineID, d.StageID, d.Amount, d.Currency, d.Probability,
 		d.ExpectedClose, nullIfEmpty(d.CompanyID), nullIfEmpty(d.PrimaryContactID), nullIfEmpty(d.LeadID), nullIfEmpty(d.OwnerID),
 		d.Source, d.Description, d.LostReason, d.WonAt, d.LostAt, custom,
-		d.UpdatedBy, d.UpdatedAt, d.ArchivedAt, d.ID)
+		d.UpdatedBy, d.UpdatedAt, d.ArchivedAt, d.ID, d.WorkspaceID)
 	if err != nil {
 		return fmt.Errorf("update deal: %w", err)
 	}
@@ -165,13 +165,29 @@ func (r *DealRepository) Restore(ctx context.Context, id string) error {
 	return nil
 }
 
-// MoveStage changes the stage and probability atomically.
+// StageMeta returns a stage's category and default probability within a pipeline.
+func (r *DealRepository) StageMeta(ctx context.Context, stageID, pipelineID string) (category string, probability int, err error) {
+	err = r.db.QueryRowContext(ctx,
+		`SELECT category, probability FROM pipeline_stages WHERE id = ? AND pipeline_id = ?`,
+		stageID, pipelineID).Scan(&category, &probability)
+	if err == sql.ErrNoRows {
+		return "", 0, ErrInvalidReference
+	}
+	return category, probability, err
+}
+
+// MoveStage changes the stage and probability atomically, verifying stage belongs to the deal's pipeline.
 func (r *DealRepository) MoveStage(ctx context.Context, id, stageID string, probability int, now string) error {
-	_, err := r.db.ExecContext(ctx,
-		"UPDATE deals SET stage_id = ?, probability = ?, updated_at = ? WHERE id = ? AND archived_at IS NULL",
-		stageID, probability, now, id)
+	res, err := r.db.ExecContext(ctx, `
+		UPDATE deals SET stage_id = ?, probability = ?, updated_at = ?
+		WHERE id = ? AND archived_at IS NULL
+		  AND EXISTS (SELECT 1 FROM pipeline_stages s WHERE s.id = ? AND s.pipeline_id = deals.pipeline_id)`,
+		stageID, probability, now, id, stageID)
 	if err != nil {
 		return fmt.Errorf("move deal stage: %w", err)
+	}
+	if n, err := res.RowsAffected(); err == nil && n == 0 {
+		return ErrInvalidReference
 	}
 	return nil
 }
@@ -216,7 +232,7 @@ func (r *DealRepository) ListDefaultPipeline(ctx context.Context, workspaceID st
 	rows, err := r.db.QueryContext(ctx, `
 	        SELECT id, workspace_id, name, is_default, created_at, updated_at
 	        FROM pipelines
-	        WHERE workspace_id = ? AND is_default = 1`, workspaceID)
+	        WHERE workspace_id = ? AND is_default = 1 AND archived_at IS NULL`, workspaceID)
 	if err != nil {
 		return nil, fmt.Errorf("list default pipeline: %w", err)
 	}
@@ -247,8 +263,8 @@ func dealFilters(opts DealListOptions) (string, []any) {
 	conditions = append(conditions, "archived_at IS NULL")
 
 	if opts.Query != "" {
-		conditions = append(conditions, "(name LIKE ?)")
-		args = append(args, "%"+strings.TrimSpace(opts.Query)+"%")
+		conditions = append(conditions, `(name LIKE ? ESCAPE '\')`)
+		args = append(args, "%"+escapeLike(strings.TrimSpace(opts.Query))+"%")
 	}
 	if opts.PipelineID != "" {
 		conditions = append(conditions, "pipeline_id = ?")
@@ -317,18 +333,23 @@ func scanDeal(row *sql.Row) (*model.Deal, error) {
 	var customJSON string
 	var createdAt, updatedAt string
 	var wonAt, lostAt, archivedAt *string
-	var companyID, primaryContactID, leadID, ownerID sql.NullString
+	var companyID, primaryContactID, leadID, ownerID, source, description, lostReason, createdBy, updatedBy sql.NullString
 	if err := row.Scan(
 		&d.ID, &d.WorkspaceID, &d.Name, &d.PipelineID, &d.StageID, &d.Amount, &d.Currency,
 		&d.Probability, &d.ExpectedClose, &companyID, &primaryContactID, &leadID,
-		&ownerID, &d.Source, &d.Description, &d.LostReason, &wonAt, &lostAt,
-		&customJSON, &d.CreatedBy, &d.UpdatedBy, &createdAt, &updatedAt, &archivedAt); err != nil {
+		&ownerID, &source, &description, &lostReason, &wonAt, &lostAt,
+		&customJSON, &createdBy, &updatedBy, &createdAt, &updatedAt, &archivedAt); err != nil {
 		return nil, err
 	}
 	d.CompanyID = companyID.String
 	d.PrimaryContactID = primaryContactID.String
 	d.LeadID = leadID.String
 	d.OwnerID = ownerID.String
+	d.Source = source.String
+	d.Description = description.String
+	d.LostReason = lostReason.String
+	d.CreatedBy = createdBy.String
+	d.UpdatedBy = updatedBy.String
 	d.CreatedAt = parseTime(createdAt)
 	d.UpdatedAt = parseTime(updatedAt)
 	if wonAt != nil {
@@ -353,18 +374,23 @@ func scanDealRows(rows *sql.Rows) (*model.Deal, error) {
 	var customJSON string
 	var createdAt, updatedAt string
 	var wonAt, lostAt, archivedAt *string
-	var companyID, primaryContactID, leadID, ownerID sql.NullString
+	var companyID, primaryContactID, leadID, ownerID, source, description, lostReason, createdBy, updatedBy sql.NullString
 	if err := rows.Scan(
 		&d.ID, &d.WorkspaceID, &d.Name, &d.PipelineID, &d.StageID, &d.Amount, &d.Currency,
 		&d.Probability, &d.ExpectedClose, &companyID, &primaryContactID, &leadID,
-		&ownerID, &d.Source, &d.Description, &d.LostReason, &wonAt, &lostAt,
-		&customJSON, &d.CreatedBy, &d.UpdatedBy, &createdAt, &updatedAt, &archivedAt); err != nil {
+		&ownerID, &source, &description, &lostReason, &wonAt, &lostAt,
+		&customJSON, &createdBy, &updatedBy, &createdAt, &updatedAt, &archivedAt); err != nil {
 		return nil, err
 	}
 	d.CompanyID = companyID.String
 	d.PrimaryContactID = primaryContactID.String
 	d.LeadID = leadID.String
 	d.OwnerID = ownerID.String
+	d.Source = source.String
+	d.Description = description.String
+	d.LostReason = lostReason.String
+	d.CreatedBy = createdBy.String
+	d.UpdatedBy = updatedBy.String
 	d.CreatedAt = parseTime(createdAt)
 	d.UpdatedAt = parseTime(updatedAt)
 	if wonAt != nil {

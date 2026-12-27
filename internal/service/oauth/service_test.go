@@ -29,7 +29,7 @@ func TestAuthorizeRequiresPKCE(t *testing.T) {
 	ctx := context.Background()
 	reg, err := svc.RegisterClient(ctx, RegisterClientInput{
 		ClientName:   "test",
-		RedirectURIs: []string{"http://client.local/cb"},
+		RedirectURIs: []string{"http://127.0.0.1/cb"},
 		Scopes:       []string{"leads:read", "leads:write"},
 	}, "ws1", false)
 	if err != nil {
@@ -37,7 +37,7 @@ func TestAuthorizeRequiresPKCE(t *testing.T) {
 	}
 	// missing PKCE -> error
 	_, err = svc.Authorize(ctx, AuthorizeInput{
-		ClientID: reg.ClientID, RedirectURI: "http://client.local/cb",
+		ClientID: reg.ClientID, RedirectURI: "http://127.0.0.1/cb",
 		ResponseType: "code", WorkspaceID: "ws1", UserID: "u1",
 	})
 	if err == nil {
@@ -48,7 +48,7 @@ func TestAuthorizeRequiresPKCE(t *testing.T) {
 	sum := sha256.Sum256([]byte(verifier))
 	challenge := base64.RawURLEncoding.EncodeToString(sum[:])
 	redirect, err := svc.Authorize(ctx, AuthorizeInput{
-		ClientID: reg.ClientID, RedirectURI: "http://client.local/cb",
+		ClientID: reg.ClientID, RedirectURI: "http://127.0.0.1/cb",
 		ResponseType: "code", CodeChallenge: challenge, CodeChallengeMethod: "S256",
 		WorkspaceID: "ws1", UserID: "u1", State: "xyz",
 	})
@@ -65,7 +65,7 @@ func TestTokenExchangeAndValidation(t *testing.T) {
 	ctx := context.Background()
 	reg, err := svc.RegisterClient(ctx, RegisterClientInput{
 		ClientName:   "test",
-		RedirectURIs: []string{"http://client.local/cb"},
+		RedirectURIs: []string{"http://127.0.0.1/cb"},
 		Scopes:       []string{"leads:read", "leads:write"},
 	}, "ws1", false)
 	if err != nil {
@@ -75,7 +75,7 @@ func TestTokenExchangeAndValidation(t *testing.T) {
 	sum := sha256.Sum256([]byte(verifier))
 	challenge := base64.RawURLEncoding.EncodeToString(sum[:])
 	redirect, err := svc.Authorize(ctx, AuthorizeInput{
-		ClientID: reg.ClientID, RedirectURI: "http://client.local/cb",
+		ClientID: reg.ClientID, RedirectURI: "http://127.0.0.1/cb",
 		ResponseType: "code", CodeChallenge: challenge, CodeChallengeMethod: "S256",
 		Scope: "leads:read", WorkspaceID: "ws1", UserID: "u1",
 	})
@@ -98,7 +98,7 @@ func TestTokenExchangeAndValidation(t *testing.T) {
 	}
 	// first exchange with the RIGHT verifier must succeed
 	tok, err := svc.Token(ctx, TokenInput{
-		GrantType: "authorization_code", Code: code, RedirectURI: "http://client.local/cb",
+		GrantType: "authorization_code", Code: code, RedirectURI: "http://127.0.0.1/cb",
 		ClientID: reg.ClientID, CodeVerifier: verifier,
 	})
 	if err != nil {
@@ -109,7 +109,7 @@ func TestTokenExchangeAndValidation(t *testing.T) {
 	sum2 := sha256.Sum256([]byte(verifier2))
 	challenge2 := base64.RawURLEncoding.EncodeToString(sum2[:])
 	redirect2, err := svc.Authorize(ctx, AuthorizeInput{
-		ClientID: reg.ClientID, RedirectURI: "http://client.local/cb",
+		ClientID: reg.ClientID, RedirectURI: "http://127.0.0.1/cb",
 		ResponseType: "code", CodeChallenge: challenge2, CodeChallengeMethod: "S256",
 		Scope: "leads:read", WorkspaceID: "ws1", UserID: "u1",
 	})
@@ -126,7 +126,7 @@ func TestTokenExchangeAndValidation(t *testing.T) {
 		code2 = decoded
 	}
 	_, err = svc.Token(ctx, TokenInput{
-		GrantType: "authorization_code", Code: code2, RedirectURI: "http://client.local/cb",
+		GrantType: "authorization_code", Code: code2, RedirectURI: "http://127.0.0.1/cb",
 		ClientID: reg.ClientID, CodeVerifier: "wrong-verifier",
 	})
 	if err == nil {
@@ -140,7 +140,7 @@ func TestTokenExchangeAndValidation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if actx.ActorID != "u1" || actx.WorkspaceID != "ws1" {
+	if actx.ActorID != "u1" || actx.WorkspaceID != "ws1" || actx.ActorType != "agent" {
 		t.Fatalf("bad actor: %+v", actx)
 	}
 	if !permissions.HasScope(actx.Scopes, "leads:read") {
@@ -153,7 +153,7 @@ func TestTokenExchangeAndValidation(t *testing.T) {
 	}
 	// code is single-use
 	_, err = svc.Token(ctx, TokenInput{
-		GrantType: "authorization_code", Code: code, RedirectURI: "http://client.local/cb",
+		GrantType: "authorization_code", Code: code, RedirectURI: "http://127.0.0.1/cb",
 		ClientID: reg.ClientID, CodeVerifier: verifier,
 	})
 	if err == nil {
@@ -174,6 +174,42 @@ func TestMetadata(t *testing.T) {
 	methods, ok := asm["code_challenge_methods_supported"].([]string)
 	if !ok || len(methods) != 1 || methods[0] != "S256" {
 		t.Fatalf("PKCE S256 must be the only method: %v", asm["code_challenge_methods_supported"])
+	}
+}
+
+func TestRegisterClientRejectsNonLoopbackHTTPAndDeleteCleansAuthCodes(t *testing.T) {
+	svc := newTestService(t)
+	ctx := context.Background()
+	if _, err := svc.RegisterClient(ctx, RegisterClientInput{
+		ClientName:   "bad",
+		RedirectURIs: []string{"http://evil.example/cb"},
+		Scopes:       []string{"leads:read"},
+	}, "ws1", false); err == nil {
+		t.Fatal("expected non-loopback http redirect URI to be rejected")
+	}
+	reg, err := svc.RegisterClient(ctx, RegisterClientInput{
+		ClientName:   "good",
+		RedirectURIs: []string{"http://127.0.0.1/cb"},
+		Scopes:       []string{"leads:read"},
+	}, "ws1", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	verifier := "delete-verifier-0123456789012345678901234567890123456"
+	sum := sha256.Sum256([]byte(verifier))
+	challenge := base64.RawURLEncoding.EncodeToString(sum[:])
+	if _, err := svc.Authorize(ctx, AuthorizeInput{
+		ClientID: reg.ClientID, RedirectURI: "http://127.0.0.1/cb",
+		ResponseType: "code", CodeChallenge: challenge, CodeChallengeMethod: "S256",
+		Scope: "leads:read", WorkspaceID: "ws1", UserID: "u1",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if deleted, err := svc.repo.DeleteClient(ctx, "ws1", reg.ClientID); err != nil || !deleted {
+		t.Fatalf("DeleteClient failed: deleted=%v err=%v", deleted, err)
+	}
+	if got, err := svc.repo.GetClientByClientID(ctx, reg.ClientID); err != nil || got != nil {
+		t.Fatalf("deleted client still readable: %+v err=%v", got, err)
 	}
 }
 

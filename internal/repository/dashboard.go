@@ -13,19 +13,22 @@ type DashboardTotals struct {
 
 // Aggregate in SQLite rather than materializing a capped page of records.
 func (r *DealRepository) DashboardTotals(ctx context.Context, workspace string, now time.Time) (DashboardTotals, error) {
+	now = now.UTC()
 	var out DashboardTotals
 	var won, lost int
+	var cycle float64
 	err := r.db.QueryRowContext(ctx, `SELECT
  COALESCE(SUM(CASE WHEN s.category='open' THEN d.amount ELSE 0 END),0),
- COALESCE(SUM(CASE WHEN s.category='open' THEN d.amount*d.probability/100 ELSE 0 END),0),
+ CAST(COALESCE(SUM(CASE WHEN s.category='open' THEN d.amount*MAX(0,MIN(100,d.probability))/100.0 ELSE 0 END),0) AS INTEGER),
  COALESCE(SUM(CASE WHEN s.category='won' THEN 1 ELSE 0 END),0),
  COALESCE(SUM(CASE WHEN s.category='lost' THEN 1 ELSE 0 END),0),
  CAST(COALESCE(AVG(CASE WHEN s.category='won' THEN d.amount END),0) AS INTEGER),
- CAST(COALESCE(AVG(CASE WHEN s.category='won' AND d.won_at IS NOT NULL THEN MAX(0,`+sqliteInstant("d.won_at")+`-`+sqliteInstant("d.created_at")+`) END),0) AS INTEGER)
- FROM deals d JOIN pipeline_stages s ON s.id=d.stage_id WHERE d.workspace_id=? AND d.archived_at IS NULL`, workspace).Scan(&out.OpenValue, &out.WeightedValue, &won, &lost, &out.AvgDealSize, &out.SalesCycleDays)
+ COALESCE(AVG(CASE WHEN s.category='won' AND d.won_at IS NOT NULL AND d.won_at<>'' THEN MAX(0,`+sqliteInstant("d.won_at")+`-`+sqliteInstant("d.created_at")+`) END),0)
+ FROM deals d JOIN pipeline_stages s ON s.id=d.stage_id WHERE d.workspace_id=? AND d.archived_at IS NULL`, workspace).Scan(&out.OpenValue, &out.WeightedValue, &won, &lost, &out.AvgDealSize, &cycle)
 	if err != nil {
 		return out, err
 	}
+	out.SalesCycleDays = int(cycle + 0.5)
 	if won+lost > 0 {
 		out.WinRate = float64(won) / float64(won+lost) * 100
 	}

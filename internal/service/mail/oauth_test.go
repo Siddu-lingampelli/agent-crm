@@ -89,8 +89,9 @@ func TestOAuthConnectFlow(t *testing.T) {
 	svc := newOAuthTestService(t, db, "http://crm.test")
 	ctx := context.Background()
 
-	// 1) begin connect -> authorization URL contains state + client_id + redirect_uri
-	authURL, err := svc.BeginConnect(ctx, "ws1", "u1", "google")
+	actor := permissions.AuthContext{ActorType: "user", ActorID: "u1", WorkspaceID: "ws1", Scopes: []string{"integrations:write"}}
+	// 1) begin connect -> authorization URL contains state + client_id + redirect_uri + PKCE
+	authURL, err := svc.BeginConnect(ctx, actor, "google")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,9 +107,12 @@ func TestOAuthConnectFlow(t *testing.T) {
 	if q.Get("scope") != "https://mail.google.com/" || q.Get("access_type") != "offline" {
 		t.Fatalf("bad scope/access_type: %s", authURL)
 	}
+	if q.Get("code_challenge") == "" || q.Get("code_challenge_method") != "S256" {
+		t.Fatalf("missing PKCE S256 params: %s", authURL)
+	}
 
 	// 2) unconfigured provider must error
-	if _, err := svc.BeginConnect(ctx, "ws1", "u1", "microsoft"); err == nil {
+	if _, err := svc.BeginConnect(ctx, actor, "microsoft"); err == nil {
 		t.Fatal("expected error for unconfigured provider")
 	}
 
@@ -117,7 +121,7 @@ func TestOAuthConnectFlow(t *testing.T) {
 		t.Fatal("expected invalid_grant error")
 	}
 	// note: the failed attempt consumed the state, so re-begin
-	authURL, err = svc.BeginConnect(ctx, "ws1", "u1", "google")
+	authURL, err = svc.BeginConnect(ctx, actor, "google")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -302,5 +306,14 @@ func TestResolveStateReturnsProvider(t *testing.T) {
 	}
 	if _, err := svc.repo.ConsumeOAuthState(ctx, st, "ws2"); err == nil {
 		t.Fatal("cross-workspace state consumption succeeded")
+	}
+}
+
+func TestIsAuthErrorDoesNotMatchNetworkErrors(t *testing.T) {
+	if isAuthError(fmt.Errorf("dial tcp: lookup imap.example.com: no such host")) {
+		t.Fatal("network DNS error was misclassified as auth error")
+	}
+	if !isAuthError(fmt.Errorf("NO [AUTHENTICATIONFAILED] invalid credentials")) {
+		t.Fatal("explicit IMAP auth failure was not classified as auth error")
 	}
 }

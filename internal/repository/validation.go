@@ -26,10 +26,25 @@ func validateEntityInput(record any) error {
 				return invalid("website must be an HTTP or HTTPS URL")
 			}
 		}
+		if v.Email != "" {
+			if _, err := mail.ParseAddress(v.Email); err != nil {
+				return invalid("invalid email address")
+			}
+		}
 	case *model.Contact:
 		name = v.FirstName
+		if v.Email != "" {
+			if _, err := mail.ParseAddress(v.Email); err != nil {
+				return invalid("invalid email address")
+			}
+		}
 	case *model.Lead:
 		name = v.DisplayName
+		if v.Email != "" {
+			if _, err := mail.ParseAddress(v.Email); err != nil {
+				return invalid("invalid email address")
+			}
+		}
 		if v.LeadScore != nil && (*v.LeadScore < 0 || *v.LeadScore > 100) {
 			return invalid("lead_score must be between 0 and 100")
 		}
@@ -57,6 +72,12 @@ func validateEntityInput(record any) error {
 		dates = []string{v.DueDate}
 	case *model.CalendarEvent:
 		name = v.Title
+		if v.MeetingURL != "" {
+			u, err := url.Parse(v.MeetingURL)
+			if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
+				return invalid("meeting_url must be an HTTP or HTTPS URL")
+			}
+		}
 		start, err := time.Parse(time.RFC3339, v.StartTime)
 		if err != nil {
 			return invalid("start_time must include a timezone")

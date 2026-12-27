@@ -212,32 +212,40 @@ func calendarSort(field string) string {
 
 func scanCalendarEvent(row *sql.Row) (*model.CalendarEvent, error) {
 	e := &model.CalendarEvent{}
+	var description, location, meetingURL, organizerID, relatedType, relatedID sql.NullString
 	var attendeeIDsJSON string
 	var createdAt, updatedAt string
 	if err := row.Scan(
-		&e.ID, &e.WorkspaceID, &e.Title, &e.Description, &e.StartTime, &e.EndTime, &e.AllDay,
-		&e.Location, &e.MeetingURL, &e.OrganizerID, &attendeeIDsJSON, &e.RelatedType, &e.RelatedID,
+		&e.ID, &e.WorkspaceID, &e.Title, &description, &e.StartTime, &e.EndTime, &e.AllDay,
+		&location, &meetingURL, &organizerID, &attendeeIDsJSON, &relatedType, &relatedID,
 		&e.Status, &createdAt, &updatedAt); err != nil {
 		return nil, err
 	}
+	e.Description, e.Location, e.MeetingURL = description.String, location.String, meetingURL.String
+	e.OrganizerID, e.RelatedType, e.RelatedID = organizerID.String, relatedType.String, relatedID.String
 	e.CreatedAt = parseTime(createdAt)
 	e.UpdatedAt = parseTime(updatedAt)
+	e.AttendeeIDs = []string{}
 	_ = json.Unmarshal([]byte(attendeeIDsJSON), &e.AttendeeIDs)
 	return e, nil
 }
 
 func scanCalendarEventRows(rows *sql.Rows) (*model.CalendarEvent, error) {
 	e := &model.CalendarEvent{}
+	var description, location, meetingURL, organizerID, relatedType, relatedID sql.NullString
 	var attendeeIDsJSON string
 	var createdAt, updatedAt string
 	if err := rows.Scan(
-		&e.ID, &e.WorkspaceID, &e.Title, &e.Description, &e.StartTime, &e.EndTime, &e.AllDay,
-		&e.Location, &e.MeetingURL, &e.OrganizerID, &attendeeIDsJSON, &e.RelatedType, &e.RelatedID,
+		&e.ID, &e.WorkspaceID, &e.Title, &description, &e.StartTime, &e.EndTime, &e.AllDay,
+		&location, &meetingURL, &organizerID, &attendeeIDsJSON, &relatedType, &relatedID,
 		&e.Status, &createdAt, &updatedAt); err != nil {
 		return nil, err
 	}
+	e.Description, e.Location, e.MeetingURL = description.String, location.String, meetingURL.String
+	e.OrganizerID, e.RelatedType, e.RelatedID = organizerID.String, relatedType.String, relatedID.String
 	e.CreatedAt = parseTime(createdAt)
 	e.UpdatedAt = parseTime(updatedAt)
+	e.AttendeeIDs = []string{}
 	_ = json.Unmarshal([]byte(attendeeIDsJSON), &e.AttendeeIDs)
 	return e, nil
 }

@@ -70,6 +70,7 @@ function ComposeEditor({
   });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [error, setError] = useState('');
+  const [createdDraftId, setCreatedDraftId] = useState('');
   const [saving, setSaving] = useState(false);
 
   const update = (key: keyof typeof fields, value: string) => {
@@ -112,9 +113,11 @@ function ComposeEditor({
           body: composedBody,
           body_html: fields.body_html,
         };
-        record = editor.email
-          ? await api.emails.update(editor.email.id, data)
+        const existingId = editor.email?.id || createdDraftId;
+        record = existingId
+          ? await api.emails.update(existingId, data)
           : await api.emails.create({ ...data, related_type: fields.related_type, related_id: fields.related_id });
+        if (!existingId) setCreatedDraftId(record.id);
         if (sendNow) {
           await api.emails.approve(record.id);
           await api.emails.send(record.id);
@@ -714,18 +717,21 @@ export function EmailsPage() {
                     return (
                       <div
                         key={email.id}
-                        role="button"
-                        tabIndex={0}
                         className={`gm-row${email.status === 'draft' ? ' is-unread' : ''}`}
                         onClick={() => setSelectedId(email.id)}
-                        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSelectedId(email.id); } }}
                       >
                         <span className="gm-row-avatar" aria-hidden="true">
                           {email.to.slice(0, 1).toUpperCase()}
                         </span>
                         <span className="gm-row-sender">To {email.to}</span>
                         <span className="gm-row-content">
-                          <span className="gm-row-subject">{email.subject}</span>
+                          <button
+                            type="button"
+                            className="gm-row-subject hs-record-link"
+                            onClick={(e) => { e.stopPropagation(); setSelectedId(email.id); }}
+                          >
+                            {email.subject}
+                          </button>
                           <span className="gm-row-snippet">— {mailPreview(email.body ?? '', email.body_html ?? '') || 'No preview available'}</span>
                           {mediaCount > 0 && (
                             <span className="gm-video-badge">

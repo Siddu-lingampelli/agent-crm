@@ -154,8 +154,8 @@ export function AdministrationPage() {
                         {record.resource_type.replace(/_/g, ' ')}
                       </strong>
                       <p>
-                        {record.actor_type === 'agent' ? 'Agent' : 'User'}{' '}
-                        <code>{record.actor_id.slice(0, 12)}...</code>
+                        {record.actor_type === 'agent' ? 'Agent' : record.actor_type === 'system' ? 'System' : 'User'}{' '}
+                        {record.actor_id ? <code>{record.actor_id.slice(0, 12)}...</code> : <span>—</span>}
                       </p>
                     </div>
                     <time dateTime={record.created_at}>{adminDate(record.created_at)}</time>

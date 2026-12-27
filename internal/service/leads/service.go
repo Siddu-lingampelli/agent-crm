@@ -94,14 +94,14 @@ type UpdateInput struct {
 }
 
 type ConvertInput struct {
-	ContactID     string `json:"contact_id"`
-	CompanyID     string `json:"company_id"`
-	DealName      string `json:"deal_name"`
-	PipelineID    string `json:"pipeline_id"`
-	StageID       string `json:"stage_id"`
-	Amount        int64  `json:"amount"`
-	Currency      string `json:"currency"`
-	ExpectedClose string `json:"expected_close"`
+	ContactID     string `json:"contact_id,omitempty"`
+	CompanyID     string `json:"company_id,omitempty"`
+	DealName      string `json:"deal_name,omitempty"`
+	PipelineID    string `json:"pipeline_id,omitempty"`
+	StageID       string `json:"stage_id,omitempty"`
+	Amount        int64  `json:"amount,omitempty"`
+	Currency      string `json:"currency,omitempty"`
+	ExpectedClose string `json:"expected_close,omitempty"`
 }
 
 func (s *Service) Create(ctx context.Context, actor permissions.AuthContext, in CreateInput) (*model.Lead, error) {
@@ -195,6 +195,11 @@ func (s *Service) Update(ctx context.Context, actor permissions.AuthContext, id 
 	}
 	if c == nil || c.WorkspaceID != actor.WorkspaceID {
 		return nil, fmt.Errorf("not found")
+	}
+	if in.Status != nil && *in.Status != c.Status {
+		if c.Status == "converted" || *in.Status == "converted" {
+			return nil, fmt.Errorf("use lead conversion endpoint to convert a lead")
+		}
 	}
 	applyLeadUpdate(c, in)
 	c.UpdatedAt = time.Now().UTC()

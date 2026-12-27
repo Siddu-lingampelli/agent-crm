@@ -140,9 +140,9 @@ func (r *ContactRepository) Update(ctx context.Context, c *model.Contact) error 
             first_name = ?, last_name = ?, email = ?, phone = ?, job_title = ?,
             company_id = ?, owner_id = ?, status = ?, tags = ?, custom_fields = ?,
             notes = ?, updated_at = ?, archived_at = ?
-        WHERE id = ? AND archived_at IS NULL`,
+        WHERE id = ? AND workspace_id = ? AND archived_at IS NULL`,
 		c.FirstName, c.LastName, c.Email, c.Phone, c.JobTitle, companyID,
-		c.OwnerID, c.Status, tags, custom, c.Notes, c.UpdatedAt, c.ArchivedAt, c.ID)
+		c.OwnerID, c.Status, tags, custom, c.Notes, c.UpdatedAt, c.ArchivedAt, c.ID, c.WorkspaceID)
 	if err != nil {
 		return fmt.Errorf("update contact: %w", err)
 	}
@@ -169,19 +169,28 @@ func (r *ContactRepository) Restore(ctx context.Context, id string) error {
 	return nil
 }
 
-// FindDuplicate returns a contact with matching email or exact first+last name.
+// FindDuplicate returns a contact with matching email (case-insensitive) or exact first+last name.
 func (r *ContactRepository) FindDuplicate(ctx context.Context, workspaceID, email, firstName, lastName string) (*model.Contact, error) {
-	if email == "" {
-		return nil, nil
+	if strings.TrimSpace(email) != "" {
+		row := r.db.QueryRowContext(ctx,
+			"SELECT "+contactsColumns+" FROM contacts WHERE workspace_id = ? AND archived_at IS NULL AND LOWER(email) = LOWER(?) LIMIT 1",
+			workspaceID, strings.TrimSpace(email))
+		c, err := scanContact(row)
+		if err != sql.ErrNoRows {
+			return c, err
+		}
 	}
-	row := r.db.QueryRowContext(ctx,
-		"SELECT "+contactsColumns+" FROM contacts WHERE workspace_id = ? AND archived_at IS NULL AND email = ? LIMIT 1",
-		workspaceID, email)
-	c, err := scanContact(row)
-	if err == sql.ErrNoRows {
-		return nil, nil
+	if strings.TrimSpace(firstName) != "" && strings.TrimSpace(lastName) != "" {
+		row := r.db.QueryRowContext(ctx,
+			"SELECT "+contactsColumns+" FROM contacts WHERE workspace_id = ? AND archived_at IS NULL AND LOWER(first_name) = LOWER(?) AND LOWER(last_name) = LOWER(?) LIMIT 1",
+			workspaceID, strings.TrimSpace(firstName), strings.TrimSpace(lastName))
+		c, err := scanContact(row)
+		if err == sql.ErrNoRows {
+			return nil, nil
+		}
+		return c, err
 	}
-	return c, err
+	return nil, nil
 }
 
 func contactFilters(opts ContactListOptions) (string, []any) {
@@ -195,8 +204,8 @@ func contactFilters(opts ContactListOptions) (string, []any) {
 	conditions = append(conditions, "archived_at IS NULL")
 
 	if opts.Query != "" {
-		conditions = append(conditions, "(first_name LIKE ? OR last_name LIKE ? OR email LIKE ?)")
-		term := "%" + strings.TrimSpace(opts.Query) + "%"
+		conditions = append(conditions, `(first_name LIKE ? ESCAPE '\' OR last_name LIKE ? ESCAPE '\' OR email LIKE ? ESCAPE '\')`)
+		term := "%" + escapeLike(strings.TrimSpace(opts.Query)) + "%"
 		args = append(args, term, term, term)
 	}
 	if opts.CompanyID != "" {
@@ -237,19 +246,18 @@ func contactSort(field string) string {
 
 func scanContact(row *sql.Row) (*model.Contact, error) {
 	c := &model.Contact{}
+	var lastName, email, phone, jobTitle, companyID, ownerID sql.NullString
 	var tagsJSON, customJSON string
 	var createdAt, updatedAt string
 	var archivedAt *string
-	var companyID *string
 	if err := row.Scan(
-		&c.ID, &c.WorkspaceID, &c.FirstName, &c.LastName, &c.Email, &c.Phone,
-		&c.JobTitle, &companyID, &c.OwnerID, &c.Status, &tagsJSON, &customJSON,
+		&c.ID, &c.WorkspaceID, &c.FirstName, &lastName, &email, &phone,
+		&jobTitle, &companyID, &ownerID, &c.Status, &tagsJSON, &customJSON,
 		&c.Notes, &createdAt, &updatedAt, &archivedAt); err != nil {
 		return nil, err
 	}
-	if companyID != nil {
-		c.CompanyID = *companyID
-	}
+	c.LastName, c.Email, c.Phone, c.JobTitle = lastName.String, email.String, phone.String, jobTitle.String
+	c.CompanyID, c.OwnerID = companyID.String, ownerID.String
 	c.CreatedAt = parseTime(createdAt)
 	c.UpdatedAt = parseTime(updatedAt)
 	if archivedAt != nil {
@@ -265,19 +273,18 @@ func scanContact(row *sql.Row) (*model.Contact, error) {
 
 func scanContactRows(rows *sql.Rows) (*model.Contact, error) {
 	c := &model.Contact{}
+	var lastName, email, phone, jobTitle, companyID, ownerID sql.NullString
 	var tagsJSON, customJSON string
 	var createdAt, updatedAt string
 	var archivedAt *string
-	var companyID *string
 	if err := rows.Scan(
-		&c.ID, &c.WorkspaceID, &c.FirstName, &c.LastName, &c.Email, &c.Phone,
-		&c.JobTitle, &companyID, &c.OwnerID, &c.Status, &tagsJSON, &customJSON,
+		&c.ID, &c.WorkspaceID, &c.FirstName, &lastName, &email, &phone,
+		&jobTitle, &companyID, &ownerID, &c.Status, &tagsJSON, &customJSON,
 		&c.Notes, &createdAt, &updatedAt, &archivedAt); err != nil {
 		return nil, err
 	}
-	if companyID != nil {
-		c.CompanyID = *companyID
-	}
+	c.LastName, c.Email, c.Phone, c.JobTitle = lastName.String, email.String, phone.String, jobTitle.String
+	c.CompanyID, c.OwnerID = companyID.String, ownerID.String
 	c.CreatedAt = parseTime(createdAt)
 	c.UpdatedAt = parseTime(updatedAt)
 	if archivedAt != nil {

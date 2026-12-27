@@ -141,10 +141,10 @@ func (r *CompanyRepository) Update(ctx context.Context, c *model.Company) error 
             phone = ?, email = ?, address = ?, is_client = ?, status = ?,
             owner_id = ?, tags = ?, custom_fields = ?, notes = ?,
             updated_at = ?, archived_at = ?
-        WHERE id = ? AND archived_at IS NULL`,
+        WHERE id = ? AND workspace_id = ? AND archived_at IS NULL`,
 		c.Name, c.Domain, c.Industry, c.SizeBand, c.Website, c.Phone, c.Email,
 		c.Address, c.IsClient, c.Status, c.OwnerID, tags, custom, c.Notes,
-		c.UpdatedAt, c.ArchivedAt, c.ID)
+		c.UpdatedAt, c.ArchivedAt, c.ID, c.WorkspaceID)
 	if err != nil {
 		return fmt.Errorf("update company: %w", err)
 	}
@@ -173,8 +173,8 @@ func companyFilters(opts CompanyListOptions) (string, []any) {
 	conditions = append(conditions, "archived_at IS NULL")
 
 	if opts.Query != "" {
-		conditions = append(conditions, `(name LIKE ? OR domain LIKE ? OR industry LIKE ?)`)
-		term := "%" + strings.TrimSpace(opts.Query) + "%"
+		conditions = append(conditions, `(name LIKE ? ESCAPE '\' OR domain LIKE ? ESCAPE '\' OR industry LIKE ? ESCAPE '\')`)
+		term := "%" + escapeLike(strings.TrimSpace(opts.Query)) + "%"
 		args = append(args, term, term, term)
 	}
 	if opts.IsClient != nil {
@@ -217,17 +217,20 @@ func companySort(field string) string {
 // scanCompany reads one row from row (used by Get).
 func scanCompany(row *sql.Row) (*model.Company, error) {
 	c := &model.Company{}
+	var domain, industry, sizeBand, website, phone, email, address, ownerID sql.NullString
 	var tagsJSON, customJSON string
 	var isClient int
 	var createdAt, updatedAt string
 	var archivedAt *string
 	if err := row.Scan(
-		&c.ID, &c.WorkspaceID, &c.Name, &c.Domain, &c.Industry, &c.SizeBand,
-		&c.Website, &c.Phone, &c.Email, &c.Address, &isClient, &c.Status,
-		&c.OwnerID, &tagsJSON, &customJSON, &c.Notes, &createdAt, &updatedAt,
+		&c.ID, &c.WorkspaceID, &c.Name, &domain, &industry, &sizeBand,
+		&website, &phone, &email, &address, &isClient, &c.Status,
+		&ownerID, &tagsJSON, &customJSON, &c.Notes, &createdAt, &updatedAt,
 		&archivedAt); err != nil {
 		return nil, err
 	}
+	c.Domain, c.Industry, c.SizeBand = domain.String, industry.String, sizeBand.String
+	c.Website, c.Phone, c.Email, c.Address, c.OwnerID = website.String, phone.String, email.String, address.String, ownerID.String
 	c.IsClient = isClient == 1
 	c.CreatedAt = parseTime(createdAt)
 	c.UpdatedAt = parseTime(updatedAt)
@@ -245,17 +248,20 @@ func scanCompany(row *sql.Row) (*model.Company, error) {
 // scanCompanyRows reads one row from *sql.Rows (used by List).
 func scanCompanyRows(rows *sql.Rows) (*model.Company, error) {
 	c := &model.Company{}
+	var domain, industry, sizeBand, website, phone, email, address, ownerID sql.NullString
 	var tagsJSON, customJSON string
 	var isClient int
 	var createdAt, updatedAt string
 	var archivedAt *string
 	if err := rows.Scan(
-		&c.ID, &c.WorkspaceID, &c.Name, &c.Domain, &c.Industry, &c.SizeBand,
-		&c.Website, &c.Phone, &c.Email, &c.Address, &isClient, &c.Status,
-		&c.OwnerID, &tagsJSON, &customJSON, &c.Notes, &createdAt, &updatedAt,
+		&c.ID, &c.WorkspaceID, &c.Name, &domain, &industry, &sizeBand,
+		&website, &phone, &email, &address, &isClient, &c.Status,
+		&ownerID, &tagsJSON, &customJSON, &c.Notes, &createdAt, &updatedAt,
 		&archivedAt); err != nil {
 		return nil, err
 	}
+	c.Domain, c.Industry, c.SizeBand = domain.String, industry.String, sizeBand.String
+	c.Website, c.Phone, c.Email, c.Address, c.OwnerID = website.String, phone.String, email.String, address.String, ownerID.String
 	c.IsClient = isClient == 1
 	c.CreatedAt = parseTime(createdAt)
 	c.UpdatedAt = parseTime(updatedAt)

@@ -10,12 +10,14 @@ import (
 	"crypto/tls"
 	"encoding/base64"
 	"fmt"
+	"html"
 	"io"
 	"log/slog"
 	"net/http"
 	netmail "net/mail"
 	"net/url"
 	"os"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -65,9 +67,17 @@ type Service struct {
 	log      *slog.Logger
 	cfg      Config
 
-	mu      sync.Mutex
-	started bool
-	cancel  context.CancelFunc
+	mu        sync.Mutex
+	started   bool
+	cancel    context.CancelFunc
+	wg        sync.WaitGroup
+	connLocks map[string]*sync.Mutex
+	verifiers map[string]pkceEntry
+}
+
+type pkceEntry struct {
+	verifier  string
+	expiresAt time.Time
 }
 
 // New returns a mail service.
@@ -89,7 +99,22 @@ func New(repo *repository.MailRepository, contacts *repository.ContactRepository
 	if !cfg.InsecureSkipTLSVerify {
 		cfg.InsecureSkipTLSVerify = os.Getenv("CRM_MAIL_INSECURE_SKIP_VERIFY") == "1"
 	}
-	return &Service{repo: repo, contacts: contacts, leads: leads, cfg: cfg, log: log}
+	return &Service{repo: repo, contacts: contacts, leads: leads, cfg: cfg, log: log, connLocks: map[string]*sync.Mutex{}, verifiers: map[string]pkceEntry{}}
+}
+
+func (s *Service) lockConnection(id string) func() {
+	s.mu.Lock()
+	if s.connLocks == nil {
+		s.connLocks = map[string]*sync.Mutex{}
+	}
+	m, ok := s.connLocks[id]
+	if !ok {
+		m = &sync.Mutex{}
+		s.connLocks[id] = m
+	}
+	s.mu.Unlock()
+	m.Lock()
+	return m.Unlock
 }
 
 // Start launches the background inbox poller. Safe to call once.
@@ -102,19 +127,24 @@ func (s *Service) Start(ctx context.Context) {
 	s.started = true
 	ctx, cancel := context.WithCancel(ctx)
 	s.cancel = cancel
+	s.wg.Add(1)
 	s.mu.Unlock()
-	go s.pollLoop(ctx)
+	go func() {
+		defer s.wg.Done()
+		s.pollLoop(ctx)
+	}()
 }
 
-// Stop halts the background poller.
+// Stop halts the background poller and waits for any active poll to exit.
 func (s *Service) Stop() {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if s.cancel != nil {
 		s.cancel()
 		s.cancel = nil
 	}
 	s.started = false
+	s.mu.Unlock()
+	s.wg.Wait()
 }
 
 func (s *Service) pollLoop(ctx context.Context) {
@@ -257,7 +287,7 @@ type UpdateConnectionInput struct {
 	EmailAddress     string `json:"email_address"`
 	IMAPHost         string `json:"imap_host"`
 	IMAPPort         int    `json:"imap_port"`
-	UseTLS           bool   `json:"use_tls"`
+	UseTLS           *bool  `json:"use_tls,omitempty"`
 	Username         string `json:"username"`
 	Password         string `json:"password"`
 	Mailbox          string `json:"mailbox"`
@@ -306,8 +336,8 @@ func (s *Service) UpdateConnection(ctx context.Context, actor permissions.AuthCo
 	// Port 993 always implies implicit TLS.
 	if c.IMAPPort == 993 {
 		c.UseTLS = true
-	} else if in.UseTLS {
-		c.UseTLS = true
+	} else if in.UseTLS != nil {
+		c.UseTLS = *in.UseTLS
 	}
 	if in.Username != "" {
 		c.Username = in.Username
@@ -468,18 +498,20 @@ func (s *Service) pollConnections(ctx context.Context, workspaceID *string) {
 		return
 	}
 	for i := range conns {
+		if ctx.Err() != nil {
+			return
+		}
 		c := conns[i]
 		if !dueForPoll(&c) {
 			continue
 		}
+		unlock := s.lockConnection(c.ID)
 		n, err := s.PollConnection(ctx, &c)
 		now := time.Now().UTC()
 		errStr := ""
 		if err != nil {
 			errStr = err.Error()
 			s.log.Warn("mail connection poll failed", "id", c.ID, "host", c.IMAPHost, "error", err)
-			// Auth failures usually mean revoked/expired credentials — stop polling
-			// until the user reconnects, instead of hammering the server every interval.
 			if isAuthError(err) && c.AuthMode == "oauth" {
 				if derr := s.repo.SetConnectionEnabled(ctx, c.ID, false, "oauth token rejected — reconnect required"); derr != nil {
 					s.log.Error("disable oauth connection", "id", c.ID, "error", derr)
@@ -491,16 +523,33 @@ func (s *Service) pollConnections(ctx context.Context, workspaceID *string) {
 		if uerr := s.repo.UpdateConnectionSync(ctx, c.ID, &now, errStr); uerr != nil {
 			s.log.Error("update mail connection sync state", "id", c.ID, "error", uerr)
 		}
+		unlock()
 	}
 }
 
-// isAuthError reports whether an IMAP error looks like an authentication failure.
+// isAuthError reports whether an IMAP error looks like a genuine authentication
+// failure (avoiding broad substrings like "no " that catch DNS/network blips).
 func isAuthError(err error) bool {
 	if err == nil {
 		return false
 	}
 	msg := strings.ToLower(err.Error())
-	return strings.Contains(msg, "auth") || strings.Contains(msg, "login") || strings.Contains(msg, "credentials") || strings.Contains(msg, "no ") || strings.Contains(msg, "invalid")
+	for _, phrase := range []string{
+		"authentication failed",
+		"authenticationfailed",
+		"invalid credentials",
+		"bad credentials",
+		"invalid_grant",
+		"login failed",
+		"unauthorized",
+		"oauth token rejected",
+		"token has been expired or revoked",
+	} {
+		if strings.Contains(msg, phrase) {
+			return true
+		}
+	}
+	return false
 }
 
 // PollConnection polls one connection once and returns the number of new messages.
@@ -909,8 +958,14 @@ func (s *Service) EnsureTracking(ctx context.Context, workspaceID, emailID strin
 		Token:       tok,
 		CreatedAt:   time.Now().UTC(),
 	}
-	if _, err := s.repo.CreateTracking(ctx, t); err != nil {
+	created, err := s.repo.CreateTracking(ctx, t)
+	if err != nil {
 		return "", err
+	}
+	if !created {
+		if existing, gerr := s.repo.GetTrackingByEmail(ctx, emailID); gerr == nil && existing != nil {
+			return existing.Token, nil
+		}
 	}
 	return tok, nil
 }
@@ -986,31 +1041,35 @@ func (s *Service) GetTracking(ctx context.Context, actor permissions.AuthContext
 	return t, events, nil
 }
 
+var mailHrefRe = regexp.MustCompile(`(?i)(\bhref\s*=\s*)("([^"]*)"|'([^']*)'|([^\s"'=<>` + "`" + `]+))`)
+
 // RewriteLinks rewrites http(s) links in an HTML body to tracking click URLs.
-func (s *Service) RewriteLinks(token, html string) string {
+func (s *Service) RewriteLinks(token, body string) string {
 	if s.cfg.TrackingBaseURL == "" || token == "" {
-		return html
+		return body
 	}
-	var b strings.Builder
-	rest := html
-	for {
-		idx := strings.Index(rest, `href="http`)
-		if idx < 0 {
-			b.WriteString(rest)
-			break
+	return mailHrefRe.ReplaceAllStringFunc(body, func(match string) string {
+		sub := mailHrefRe.FindStringSubmatch(match)
+		if len(sub) < 6 {
+			return match
 		}
-		b.WriteString(rest[:idx])
-		rest = rest[idx+len(`href="`):]
-		end := strings.Index(rest, `"`)
-		if end < 0 {
-			b.WriteString(rest)
-			break
+		prefix := sub[1]
+		quote := `"`
+		raw := sub[3]
+		if sub[4] != "" {
+			quote = `'`
+			raw = sub[4]
+		} else if sub[3] == "" && sub[5] != "" {
+			quote = `"`
+			raw = sub[5]
 		}
-		target := rest[:end]
-		rest = rest[end+1:]
-		b.WriteString(`href="` + s.TrackingClickURL(token, target) + `"`)
-	}
-	return b.String()
+		target := strings.TrimSpace(html.UnescapeString(raw))
+		lower := strings.ToLower(target)
+		if !strings.HasPrefix(lower, "http://") && !strings.HasPrefix(lower, "https://") {
+			return match
+		}
+		return prefix + quote + html.EscapeString(s.TrackingClickURL(token, target)) + quote
+	})
 }
 
 // allowedClickTarget reports whether target was a link in the tracked email.

@@ -81,13 +81,13 @@ export function DealsPage() {
   const [sortBy, setSortBy] = useState<DealSortKey>('updated_desc');
   const [filtersOpen, setFiltersOpen] = useState(true);
 
+  const routeStage = routeParams.get('stage_id') ?? '';
+  const routeCategory = routeParams.get('category') ?? '';
   useEffect(() => {
-    const nextStage = routeParams.get('stage_id') ?? '';
-    const nextCategory = routeParams.get('category') ?? '';
-    setStageFilter(nextStage);
-    setCategoryFilter(nextCategory);
+    setStageFilter(routeStage);
+    setCategoryFilter(routeCategory);
     setPage(1);
-  }, [routeParams]);
+  }, [routeStage, routeCategory]);
 
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');

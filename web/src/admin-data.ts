@@ -9,14 +9,14 @@ export interface AuditRecord { id: string; actor_type: string; actor_id: string;
 export interface Migration { id: string; name: string; applied_at: string }
 export interface AccountIdentity { id: string; email: string; workspace_id: string }
 
-export function useAdminData<T>(load: () => Promise<T>, key: string) {
+export function useAdminData<T>(load: (signal: AbortSignal) => Promise<T>, key: string) {
   const [revision, setRevision] = useState(0);
   const requestKey = `${key}:${revision}`;
   const [state, setState] = useState<{ key: string; baseKey: string; data: T | null; error: string; updatedAt: Date | null }>({ key: '', baseKey: '', data: null, error: '', updatedAt: null });
   const loadCurrent = useEffectEvent(load);
   useEffect(() => {
     const controller = new AbortController();
-    loadCurrent().then(data => {
+    loadCurrent(controller.signal).then(data => {
       if (!controller.signal.aborted) setState({ key: requestKey, baseKey: key, data, error: '', updatedAt: new Date() });
     }).catch(error => {
       if (!controller.signal.aborted) setState(previous => ({ key: requestKey, baseKey: key, data: previous.baseKey === key ? previous.data : null, updatedAt: previous.baseKey === key ? previous.updatedAt : null, error: error instanceof Error ? error.message : 'Could not load this section.' }));

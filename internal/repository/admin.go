@@ -37,6 +37,15 @@ func (r *AdminRepository) UserEmail(ctx context.Context, userID, workspaceID str
 	return email, err
 }
 
+// UserCount returns the total number of user accounts in the database.
+func (r *AdminRepository) UserCount(ctx context.Context) (int, error) {
+	var count int
+	if err := r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM users`).Scan(&count); err != nil {
+		return 0, err
+	}
+	return count, nil
+}
+
 // Audit Logs
 
 // AuditLogListOptions extends ListOptions with audit-specific filters.
@@ -277,7 +286,7 @@ func (r *AdminRepository) ListSettings(ctx context.Context, workspaceID, categor
 	}
 	defer rows.Close()
 
-	var settings []model.Setting
+	settings := []model.Setting{}
 	for rows.Next() {
 		s, err := scanSettingRows(rows)
 		if err != nil {
@@ -469,7 +478,7 @@ func (r *AdminRepository) GetWorkflowStats(ctx context.Context, workspaceID stri
             COALESCE(SUM(CASE WHEN status = 'active' THEN 1 ELSE 0 END),0),
             COALESCE(SUM(CASE WHEN status = 'inactive' THEN 1 ELSE 0 END),0),
             COALESCE(SUM(CASE WHEN status = 'draft' THEN 1 ELSE 0 END),0)
-        FROM workflows WHERE workspace_id = ?`, workspaceID).Scan(&total, &active, &inactive, &draft)
+        FROM workflows WHERE workspace_id = ? AND archived_at IS NULL`, workspaceID).Scan(&total, &active, &inactive, &draft)
 	if err != nil {
 		return nil, fmt.Errorf("workflow stats: %w", err)
 	}
@@ -477,7 +486,7 @@ func (r *AdminRepository) GetWorkflowStats(ctx context.Context, workspaceID stri
 	var totalRuns, totalSuccess, totalFailure int
 	err = r.db.QueryRowContext(ctx, `
         SELECT COALESCE(SUM(run_count), 0), COALESCE(SUM(success_count), 0), COALESCE(SUM(failure_count), 0)
-        FROM workflows WHERE workspace_id = ?`, workspaceID).Scan(&totalRuns, &totalSuccess, &totalFailure)
+        FROM workflows WHERE workspace_id = ? AND archived_at IS NULL`, workspaceID).Scan(&totalRuns, &totalSuccess, &totalFailure)
 	if err != nil {
 		return nil, fmt.Errorf("workflow run stats: %w", err)
 	}
@@ -501,7 +510,7 @@ func (r *AdminRepository) GetIntegrationStats(ctx context.Context, workspaceID s
             COALESCE(SUM(CASE WHEN status = 'connected' THEN 1 ELSE 0 END),0),
             COALESCE(SUM(CASE WHEN status = 'disconnected' THEN 1 ELSE 0 END),0),
             COALESCE(SUM(CASE WHEN status = 'error' THEN 1 ELSE 0 END),0)
-        FROM integrations WHERE workspace_id = ?`, workspaceID).Scan(&total, &connected, &disconnected, &errorCount)
+        FROM integrations WHERE workspace_id = ? AND archived_at IS NULL`, workspaceID).Scan(&total, &connected, &disconnected, &errorCount)
 	if err != nil {
 		return nil, fmt.Errorf("integration stats: %w", err)
 	}
@@ -526,7 +535,7 @@ func (r *AdminRepository) GetAgentStats(ctx context.Context, workspaceID string)
 
 	var totalKeys, activeKeys int
 	err = r.db.QueryRowContext(ctx, `
-        SELECT COUNT(*), COALESCE(SUM(CASE WHEN revoked_at IS NULL AND (expires_at IS NULL OR expires_at > datetime('now')) THEN 1 ELSE 0 END),0)
+        SELECT COUNT(*), COALESCE(SUM(CASE WHEN revoked_at IS NULL AND (expires_at IS NULL OR julianday(expires_at) > julianday('now')) THEN 1 ELSE 0 END),0)
         FROM api_keys WHERE workspace_id = ?`, workspaceID).Scan(&totalKeys, &activeKeys)
 	if err != nil {
 		return nil, fmt.Errorf("api key stats: %w", err)

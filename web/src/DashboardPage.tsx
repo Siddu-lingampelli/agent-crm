@@ -145,9 +145,11 @@ export function DashboardPage() {
 
   const m = metrics.data;
   const insights = m?.insights;
-  const currencies = Array.from(new Set(['USD', 'INR', 'EUR', 'GBP', ...(insights?.currencies.map((item) => item.currency) ?? [])]));
+  const returnedCurrencies = insights?.currencies.map((item) => item.currency) ?? [];
+  const currencies = Array.from(new Set([...returnedCurrencies, 'USD', 'INR', 'EUR', 'GBP']));
+  const defaultCurrency = returnedCurrencies[0] ?? 'USD';
   const requestedCurrency = params.get('currency') ?? '';
-  const currency = currencies.includes(requestedCurrency) ? requestedCurrency : 'USD';
+  const currency = currencies.includes(requestedCurrency) ? requestedCurrency : defaultCurrency;
   const financial = insights?.currencies.find((item) => item.currency === currency);
   const stages = stagesInCurrency(insights?.stages ?? [], currency);
   const months = revenueMonths(insights, currency, today);

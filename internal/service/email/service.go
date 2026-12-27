@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"log/slog"
 	"mime"
+	"mime/quotedprintable"
 	"net/mail"
 	"net/smtp"
 	"os"
@@ -149,13 +150,13 @@ func (s *Service) CreateDraft(ctx context.Context, actor permissions.AuthContext
 // CreateDraftInput is the input for creating an email draft.
 type CreateDraftInput struct {
 	To          string `json:"to"`
-	CC          string `json:"cc"`
-	BCC         string `json:"bcc"`
+	CC          string `json:"cc,omitempty"`
+	BCC         string `json:"bcc,omitempty"`
 	Subject     string `json:"subject"`
-	Body        string `json:"body"`
-	BodyHTML    string `json:"body_html"`
-	RelatedType string `json:"related_type"`
-	RelatedID   string `json:"related_id"`
+	Body        string `json:"body,omitempty"`
+	BodyHTML    string `json:"body_html,omitempty"`
+	RelatedType string `json:"related_type,omitempty"`
+	RelatedID   string `json:"related_id,omitempty"`
 }
 
 // Get returns an email by ID.
@@ -343,6 +344,13 @@ func (s *Service) Send(ctx context.Context, actor permissions.AuthContext, id st
 	}
 
 	if err := s.enqueueEmail(ctx, email); err != nil {
+		if wasDraft {
+			email.Status = "draft"
+			email.ApprovedBy = ""
+			email.ApprovedAt = nil
+			email.UpdatedAt = time.Now().UTC()
+			_ = s.repo.Update(ctx, email)
+		}
 		return nil, err
 	}
 
@@ -565,6 +573,10 @@ func (s *Service) RetryFailed(ctx context.Context, actor permissions.AuthContext
 				continue
 			}
 			if err := s.enqueueEmail(ctx, &email); err != nil {
+				email.Status = "failed"
+				email.ErrorMessage = err.Error()
+				email.UpdatedAt = time.Now().UTC()
+				_ = s.repo.Update(ctx, &email)
 				continue
 			}
 			count++
@@ -611,8 +623,8 @@ func (s *Service) CreateTemplate(ctx context.Context, actor permissions.AuthCont
 type CreateTemplateInput struct {
 	Name     string `json:"name"`
 	Subject  string `json:"subject"`
-	Body     string `json:"body"`
-	BodyHTML string `json:"body_html"`
+	Body     string `json:"body,omitempty"`
+	BodyHTML string `json:"body_html,omitempty"`
 }
 
 // GetTemplate returns an email template by ID.
@@ -660,10 +672,10 @@ func (s *Service) ApplyTemplate(ctx context.Context, actor permissions.AuthConte
 // ApplyTemplateInput is the input for applying a template.
 type ApplyTemplateInput struct {
 	To          string `json:"to"`
-	CC          string `json:"cc"`
-	BCC         string `json:"bcc"`
-	RelatedType string `json:"related_type"`
-	RelatedID   string `json:"related_id"`
+	CC          string `json:"cc,omitempty"`
+	BCC         string `json:"bcc,omitempty"`
+	RelatedType string `json:"related_type,omitempty"`
+	RelatedID   string `json:"related_id,omitempty"`
 }
 
 func applyUpdate(email *model.Email, in UpdateInput) {
@@ -755,15 +767,30 @@ func parseAddresses(s string) []string {
 	if strings.TrimSpace(s) == "" {
 		return nil
 	}
+	parsed, err := mail.ParseAddressList(s)
+	if err == nil {
+		result := make([]string, 0, len(parsed))
+		for _, a := range parsed {
+			result = append(result, a.Address)
+		}
+		return result
+	}
 	parts := strings.Split(s, ",")
 	var result []string
 	for _, p := range parts {
-		p = strings.TrimSpace(p)
-		if p != "" {
+		if p = strings.TrimSpace(p); p != "" {
 			result = append(result, p)
 		}
 	}
 	return result
+}
+
+func encodeQP(s string) string {
+	var b strings.Builder
+	w := quotedprintable.NewWriter(&b)
+	_, _ = w.Write([]byte(s))
+	_ = w.Close()
+	return b.String()
 }
 
 func buildMessage(from string, to, cc []string, subject, body, bodyHTML string) string {
@@ -787,14 +814,14 @@ func buildMessage(from string, to, cc []string, subject, body, bodyHTML string) 
 		_, _ = rand.Read(boundaryBuf[:])
 		boundary := "torq-" + hex.EncodeToString(boundaryBuf[:])
 		msg.WriteString(fmt.Sprintf("Content-Type: multipart/alternative; boundary=%q\r\n\r\n", boundary))
-		msg.WriteString("--" + boundary + "\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\n")
-		msg.WriteString(body)
-		msg.WriteString("\r\n\r\n--" + boundary + "\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n")
-		msg.WriteString(bodyHTML)
+		msg.WriteString("--" + boundary + "\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\n")
+		msg.WriteString(encodeQP(body))
+		msg.WriteString("\r\n\r\n--" + boundary + "\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\n")
+		msg.WriteString(encodeQP(bodyHTML))
 		msg.WriteString("\r\n\r\n--" + boundary + "--\r\n")
 	} else {
-		msg.WriteString("Content-Type: text/plain; charset=UTF-8\r\n\r\n")
-		msg.WriteString(body)
+		msg.WriteString("Content-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\n")
+		msg.WriteString(encodeQP(body))
 		msg.WriteString("\r\n")
 	}
 
@@ -804,7 +831,11 @@ func buildMessage(from string, to, cc []string, subject, body, bodyHTML string) 
 func ptrTime(t time.Time) *time.Time {
 	return new(t)
 }
-func (s *Service) SetJobPool(pool *jobs.Pool) { s.jobPool = pool }
+func (s *Service) SetJobPool(pool *jobs.Pool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.jobPool = pool
+}
 
 // SetTracker attaches the engagement tracker used at send time.
 func (s *Service) SetTracker(t Tracker) {

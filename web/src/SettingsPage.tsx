@@ -21,7 +21,7 @@ import {
   Webhook,
 } from 'lucide-react';
 import { api } from './api';
-import { FormField, Input } from './components';
+import { ConfirmDialog, FormField, Input } from './components';
 import { AdminError, AdminLoading } from './AdminArea';
 import { useAdminData, type AccountIdentity } from './admin-data';
 
@@ -38,6 +38,8 @@ export function SettingsPage() {
   const [backupError, setBackupError] = useState('');
   const [backupMsg, setBackupMsg] = useState('');
   const [pendingImport, setPendingImport] = useState<File | null>(null);
+  const [confirmRestoreOpen, setConfirmRestoreOpen] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const reloadTimer = useRef<number | null>(null);
 
   useEffect(() => () => {
@@ -92,11 +94,14 @@ export function SettingsPage() {
       if (!res.ok) throw new Error(body?.error?.message || 'Import failed');
       setBackupMsg('CRM records restored — reloading page...');
       setPendingImport(null);
+      if (fileInputRef.current) fileInputRef.current.value = '';
       reloadTimer.current = window.setTimeout(() => window.location.reload(), 1500);
     } catch (e) {
       setBackupError(e instanceof Error ? e.message : 'Could not import backup.');
+      if (fileInputRef.current) fileInputRef.current.value = '';
     } finally {
       setBackupBusy(null);
+      setConfirmRestoreOpen(false);
     }
   };
 
@@ -334,6 +339,7 @@ export function SettingsPage() {
                     <FileInput size={14} />
                     Choose .db file
                     <input
+                      ref={fileInputRef}
                       type="file"
                       accept=".db,.sqlite,.sqlite3"
                       className="sr-only"
@@ -352,7 +358,7 @@ export function SettingsPage() {
                   <button
                     type="button"
                     className="ap-btn ap-btn-primary"
-                    onClick={importBackup}
+                    onClick={() => setConfirmRestoreOpen(true)}
                     disabled={backupBusy === 'import' || !pendingImport}
                   >
                     {backupBusy === 'import' ? <Loader2 size={14} className="loading-spinner" /> : <Upload size={14} />}
@@ -370,6 +376,23 @@ export function SettingsPage() {
           </section>
         </div>
       </div>
+      <ConfirmDialog
+        isOpen={confirmRestoreOpen}
+        onClose={() => {
+          setConfirmRestoreOpen(false);
+          if (fileInputRef.current) fileInputRef.current.value = '';
+        }}
+        onConfirm={() => void importBackup()}
+        title="Restore workspace backup?"
+        message={
+          pendingImport
+            ? `This will replace all CRM records in this workspace with data from "${pendingImport.name}". Your account, password, and mailboxes stay unchanged.`
+            : 'This will replace all CRM records in this workspace.'
+        }
+        confirmText="Restore backup"
+        variant="danger"
+        loading={backupBusy === 'import'}
+      />
     </div>
   );
 }

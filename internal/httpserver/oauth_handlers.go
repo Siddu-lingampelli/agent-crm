@@ -6,6 +6,7 @@ import (
 	"crm.local/internal/jsonutil"
 	"crm.local/internal/model"
 	"crm.local/internal/permissions"
+	"crm.local/internal/security"
 	"crm.local/internal/service/oauth"
 	"crypto/rand"
 	"crypto/subtle"
@@ -23,11 +24,16 @@ type OAuthHandler struct {
 	db                *db.DB
 	sessionCookieName string
 	cookieSecure      bool
+	throttle          *credentialThrottle
+	trustedProxies    []string
 }
 
 func NewOAuthHandler(svc *oauth.Service, database *db.DB) *OAuthHandler {
-	return &OAuthHandler{svc: svc, db: database, sessionCookieName: auth.CookieName}
+	return &OAuthHandler{svc: svc, db: database, sessionCookieName: auth.CookieName, throttle: newLoginThrottle()}
 }
+
+// SetTrustedProxies configures trusted proxies for token-endpoint throttling.
+func (h *OAuthHandler) SetTrustedProxies(proxies []string) { h.trustedProxies = proxies }
 
 // SetSessionCookieConfig configures the session cookie name and Secure flag
 // used by the interactive OAuth consent endpoint.
@@ -202,7 +208,7 @@ func (h *OAuthHandler) Authorize(w http.ResponseWriter, r *http.Request) {
 			Path:     "/oauth/authorize",
 			MaxAge:   600,
 			HttpOnly: true,
-			Secure:   h.cookieSecure,
+			Secure:   h.cookieSecure || r.TLS != nil,
 			SameSite: http.SameSiteLaxMode,
 		})
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -239,7 +245,7 @@ func (h *OAuthHandler) Authorize(w http.ResponseWriter, r *http.Request) {
 		Path:     "/oauth/authorize",
 		MaxAge:   -1,
 		HttpOnly: true,
-		Secure:   h.cookieSecure,
+		Secure:   h.cookieSecure || r.TLS != nil,
 		SameSite: http.SameSiteLaxMode,
 	})
 
@@ -296,6 +302,11 @@ func (h *OAuthHandler) Token(w http.ResponseWriter, r *http.Request) {
 			clientID, clientSecret = u, p
 		}
 	}
+	if !h.throttle.allow("oauth:"+clientID, security.ClientIP(r, h.trustedProxies)) {
+		w.Header().Set("Retry-After", "1")
+		oauthError(w, http.StatusTooManyRequests, "temporarily_unavailable", "too many token requests")
+		return
+	}
 	resp, err := h.svc.Token(r.Context(), oauth.TokenInput{
 		GrantType:    r.PostForm.Get("grant_type"),
 		Code:         r.PostForm.Get("code"),
@@ -323,7 +334,16 @@ func (h *OAuthHandler) Revoke(w http.ResponseWriter, r *http.Request) {
 	_ = r.ParseForm()
 	token := r.PostForm.Get("token")
 	if token != "" {
-		_ = h.svc.Revoke(r.Context(), token)
+		clientID, clientSecret := r.PostForm.Get("client_id"), r.PostForm.Get("client_secret")
+		if clientID == "" {
+			if u, p, ok := r.BasicAuth(); ok {
+				clientID, clientSecret = u, p
+			}
+		}
+		if err := h.svc.RevokeWithClientAuth(r.Context(), token, clientID, clientSecret); err != nil {
+			oauthError(w, http.StatusUnauthorized, "invalid_client", "client authentication required")
+			return
+		}
 	}
 	w.WriteHeader(http.StatusOK)
 }

@@ -5,7 +5,9 @@
 package metrics
 
 import (
+	"bufio"
 	"fmt"
+	"net"
 	"net/http"
 	"runtime"
 	"sort"
@@ -14,6 +16,13 @@ import (
 	"sync/atomic"
 	"time"
 )
+
+type mcpMetricKey struct {
+	tool   string
+	status string
+}
+
+const maxMCPMetricKeys = 512
 
 // Registry collects process and HTTP counters in Prometheus text format.
 type Registry struct {
@@ -27,9 +36,10 @@ type Registry struct {
 	// jobStats, when set, supplies live job pool counters on each scrape.
 	jobStats func() (enqueued, completed, failed uint64)
 
-	// MCP per-tool counters: tool|status -> count, and duration sums (microseconds).
-	mcpCount map[string]*atomic.Uint64
-	mcpSum   map[string]*atomic.Uint64
+	// MCP per-tool counters capped to prevent unbounded label cardinality.
+	knownTools map[string]bool
+	mcpCount   map[mcpMetricKey]*atomic.Uint64
+	mcpSum     map[mcpMetricKey]*atomic.Uint64
 }
 
 // New returns an empty registry.
@@ -38,20 +48,43 @@ func New() *Registry {
 		start:        time.Now(),
 		requestCount: map[string]*atomic.Uint64{},
 		requestSum:   map[string]*atomic.Uint64{},
-		mcpCount:     map[string]*atomic.Uint64{},
-		mcpSum:       map[string]*atomic.Uint64{},
+		mcpCount:     map[mcpMetricKey]*atomic.Uint64{},
+		mcpSum:       map[mcpMetricKey]*atomic.Uint64{},
+	}
+}
+
+// SetKnownMCPTools restricts MCP metric tool labels to registered tool names;
+// unknown caller-supplied names are bucketed under "unknown".
+func (r *Registry) SetKnownMCPTools(names []string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.knownTools = make(map[string]bool, len(names))
+	for _, n := range names {
+		r.knownTools[n] = true
 	}
 }
 
 // RecordMCPToolCall records one MCP tools/call: tool name, status ("ok"/"error")
-// and duration. Safe for concurrent use.
+// and duration. Safe for concurrent use and bounded in cardinality.
 func (r *Registry) RecordMCPToolCall(tool, status string, dur time.Duration) {
-	key := tool + "|" + status
+	if status != "ok" && status != "error" {
+		status = "error"
+	}
 	r.mu.Lock()
+	if len(r.knownTools) > 0 && !r.knownTools[tool] {
+		tool = "unknown"
+	}
+	key := mcpMetricKey{tool: tool, status: status}
 	c, ok := r.mcpCount[key]
 	if !ok {
-		c = &atomic.Uint64{}
-		r.mcpCount[key] = c
+		if len(r.mcpCount) >= maxMCPMetricKeys {
+			key = mcpMetricKey{tool: "overflow", status: status}
+			c, ok = r.mcpCount[key]
+		}
+		if !ok {
+			c = &atomic.Uint64{}
+			r.mcpCount[key] = c
+		}
 	}
 	s, ok := r.mcpSum[key]
 	if !ok {
@@ -60,12 +93,14 @@ func (r *Registry) RecordMCPToolCall(tool, status string, dur time.Duration) {
 	}
 	r.mu.Unlock()
 	c.Add(1)
-	s.Add(uint64(dur.Microseconds()))
+	s.Add(uint64(max(dur.Microseconds(), 0)))
 }
 
 // SetJobStats binds a live source of job pool counters (called on each scrape).
 func (r *Registry) SetJobStats(fn func() (enqueued, completed, failed uint64)) {
+	r.mu.Lock()
 	r.jobStats = fn
+	r.mu.Unlock()
 }
 
 type statusWriter struct {
@@ -74,6 +109,9 @@ type statusWriter struct {
 }
 
 func (w *statusWriter) WriteHeader(code int) {
+	if w.status != 0 {
+		return
+	}
 	w.status = code
 	w.ResponseWriter.WriteHeader(code)
 }
@@ -83,6 +121,21 @@ func (w *statusWriter) Write(b []byte) (int, error) {
 		w.status = http.StatusOK
 	}
 	return w.ResponseWriter.Write(b)
+}
+
+func (w *statusWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+
+func (w *statusWriter) Flush() {
+	if f, ok := w.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
+}
+
+func (w *statusWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	if h, ok := w.ResponseWriter.(http.Hijacker); ok {
+		return h.Hijack()
+	}
+	return nil, nil, fmt.Errorf("hijack not supported")
 }
 
 // Middleware records request counts and durations by method, route pattern
@@ -157,44 +210,55 @@ func (r *Registry) Handler(w http.ResponseWriter, req *http.Request) {
 	b.WriteString("# HELP crm_http_requests_total Total HTTP requests by method, route and status.\n# TYPE crm_http_requests_total counter\n")
 	for _, k := range keys {
 		parts := strings.SplitN(k, "|", 3)
-		fmt.Fprintf(&b, "crm_http_requests_total{method=%q,route=%q,status=\"%s\"} %d\n", parts[0], parts[1], parts[2], r.requestCount[k].Load())
+		fmt.Fprintf(&b, "crm_http_requests_total{method=\"%s\",route=\"%s\",status=\"%s\"} %d\n", escapePromLabel(parts[0]), escapePromLabel(parts[1]), escapePromLabel(parts[2]), r.requestCount[k].Load())
 	}
 	b.WriteString("# HELP crm_http_request_duration_microseconds_total Total request duration in microseconds.\n# TYPE crm_http_request_duration_microseconds_total counter\n")
 	for _, k := range keys {
 		parts := strings.SplitN(k, "|", 3)
-		fmt.Fprintf(&b, "crm_http_request_duration_microseconds_total{method=%q,route=%q,status=\"%s\"} %d\n", parts[0], parts[1], parts[2], r.requestSum[k].Load())
+		fmt.Fprintf(&b, "crm_http_request_duration_microseconds_total{method=\"%s\",route=\"%s\",status=\"%s\"} %d\n", escapePromLabel(parts[0]), escapePromLabel(parts[1]), escapePromLabel(parts[2]), r.requestSum[k].Load())
 	}
+	jobFn := r.jobStats
 	r.mu.Unlock()
 
 	var jobsEnqueued, jobsCompleted, jobsFailed uint64
-	if r.jobStats != nil {
-		jobsEnqueued, jobsCompleted, jobsFailed = r.jobStats()
+	if jobFn != nil {
+		jobsEnqueued, jobsCompleted, jobsFailed = jobFn()
 	}
 	writeCounter(&b, "crm_jobs_enqueued_total", "Jobs enqueued into the worker pool.", jobsEnqueued)
 	writeCounter(&b, "crm_jobs_completed_total", "Jobs completed by the worker pool.", jobsCompleted)
 	writeCounter(&b, "crm_jobs_failed_total", "Jobs that failed in the worker pool.", jobsFailed)
 
 	r.mu.Lock()
-	mcpKeys := make([]string, 0, len(r.mcpCount))
+	mcpKeys := make([]mcpMetricKey, 0, len(r.mcpCount))
 	for k := range r.mcpCount {
 		mcpKeys = append(mcpKeys, k)
 	}
-	sort.Strings(mcpKeys)
+	sort.Slice(mcpKeys, func(i, j int) bool {
+		if mcpKeys[i].tool != mcpKeys[j].tool {
+			return mcpKeys[i].tool < mcpKeys[j].tool
+		}
+		return mcpKeys[i].status < mcpKeys[j].status
+	})
 	if len(mcpKeys) > 0 {
 		b.WriteString("# HELP crm_mcp_tool_calls_total Total MCP tool calls by tool and status.\n# TYPE crm_mcp_tool_calls_total counter\n")
 		for _, k := range mcpKeys {
-			parts := strings.SplitN(k, "|", 2)
-			fmt.Fprintf(&b, "crm_mcp_tool_calls_total{tool=%q,status=%q} %d\n", parts[0], parts[1], r.mcpCount[k].Load())
+			fmt.Fprintf(&b, "crm_mcp_tool_calls_total{tool=\"%s\",status=\"%s\"} %d\n", escapePromLabel(k.tool), escapePromLabel(k.status), r.mcpCount[k].Load())
 		}
 		b.WriteString("# HELP crm_mcp_tool_call_duration_microseconds_total Total MCP tool call duration in microseconds.\n# TYPE crm_mcp_tool_call_duration_microseconds_total counter\n")
 		for _, k := range mcpKeys {
-			parts := strings.SplitN(k, "|", 2)
-			fmt.Fprintf(&b, "crm_mcp_tool_call_duration_microseconds_total{tool=%q,status=%q} %d\n", parts[0], parts[1], r.mcpSum[k].Load())
+			fmt.Fprintf(&b, "crm_mcp_tool_call_duration_microseconds_total{tool=\"%s\",status=\"%s\"} %d\n", escapePromLabel(k.tool), escapePromLabel(k.status), r.mcpSum[k].Load())
 		}
 	}
 	r.mu.Unlock()
 
 	_, _ = w.Write([]byte(b.String()))
+}
+
+func escapePromLabel(v string) string {
+	v = strings.ReplaceAll(v, `\`, `\\`)
+	v = strings.ReplaceAll(v, `"`, `\"`)
+	v = strings.ReplaceAll(v, "\n", `\n`)
+	return v
 }
 
 func writeGauge(b *strings.Builder, name, help string, v float64) {

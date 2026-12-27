@@ -188,12 +188,13 @@ func (h *WorkflowHandler) ListExecutions(w http.ResponseWriter, r *http.Request)
 	}
 	actor := getAuth(r)
 	workflowID := r.URL.Query().Get("workflow_id")
+	status := r.URL.Query().Get("status")
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
 	offset, _ := strconv.Atoi(r.URL.Query().Get("offset"))
 	if limit == 0 {
 		limit = 50
 	}
-	out, err := h.svc.ListExecutions(r.Context(), actor, workflowID, limit, offset)
+	out, err := h.svc.ListExecutions(r.Context(), actor, workflowID, status, limit, offset)
 	if err != nil {
 		h.handleError(w, err)
 		return

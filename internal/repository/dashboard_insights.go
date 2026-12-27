@@ -101,18 +101,20 @@ func (r *DealRepository) DashboardInsights(ctx context.Context, workspace string
 	for rows.Next() {
 		var item DashboardCurrency
 		if err = rows.Scan(&item.Currency, &item.OpenValue, &item.WeightedValue, &item.WonThisMonth, &item.WonLastMonth, &item.AverageWon, &item.OpenDeals, &item.WonDeals, &item.LostDeals); err != nil {
-			rows.Close()
+			_ = rows.Close()
 			return out, err
 		}
 		out.Currencies = append(out.Currencies, item)
 	}
 	err = rows.Err()
-	rows.Close()
+	if cerr := rows.Close(); err == nil {
+		err = cerr
+	}
 	if err != nil {
 		return out, err
 	}
 	// The stage distribution has an explicit pipeline scope and includes empty stages.
-	err = r.db.QueryRowContext(ctx, `SELECT id,name FROM pipelines WHERE workspace_id=? ORDER BY is_default DESC,created_at ASC,id ASC LIMIT 1`, workspace).Scan(&out.PipelineID, &out.PipelineName)
+	err = r.db.QueryRowContext(ctx, `SELECT id,name FROM pipelines WHERE workspace_id=? AND archived_at IS NULL ORDER BY is_default DESC,created_at ASC,id ASC LIMIT 1`, workspace).Scan(&out.PipelineID, &out.PipelineName)
 	if err != nil && err != sql.ErrNoRows {
 		return out, err
 	}
@@ -126,13 +128,15 @@ func (r *DealRepository) DashboardInsights(ctx context.Context, workspace string
 		for rows.Next() {
 			var item DashboardStage
 			if err = rows.Scan(&item.ID, &item.Name, &item.Category, &item.Position, &item.Currency, &item.Count, &item.Value); err != nil {
-				rows.Close()
+				_ = rows.Close()
 				return out, err
 			}
 			out.Stages = append(out.Stages, item)
 		}
 		err = rows.Err()
-		rows.Close()
+		if cerr := rows.Close(); err == nil {
+			err = cerr
+		}
 		if err != nil {
 			return out, err
 		}

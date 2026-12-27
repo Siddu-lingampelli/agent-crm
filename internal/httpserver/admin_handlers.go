@@ -6,7 +6,9 @@ import (
 	"database/sql"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -598,6 +600,13 @@ func (h *AdminHandler) requireAdminScope(w http.ResponseWriter, r *http.Request,
 			jsonutil.Error(w, http.StatusForbidden, "forbidden", "requires an administrator")
 			return false
 		}
+	} else if h.db != nil && h.db.SQL() != nil {
+		// Fail closed on multi-user databases when no operator allowlist is configured.
+		var userCount int
+		if err := h.db.SQL().QueryRowContext(r.Context(), `SELECT COUNT(*) FROM users`).Scan(&userCount); err != nil || userCount > 1 {
+			jsonutil.Error(w, http.StatusForbidden, "forbidden", "requires an administrator allowlist")
+			return false
+		}
 	}
 	if err := permissions.Authorize(actor, scope); err != nil {
 		jsonutil.Error(w, http.StatusForbidden, "forbidden", "requires an administrator")
@@ -644,27 +653,33 @@ func (h *AdminHandler) BackupDownload(w http.ResponseWriter, r *http.Request) {
 		jsonutil.Error(w, http.StatusForbidden, "forbidden", "backup requires a human user session")
 		return
 	}
-	// In WAL mode, committed data lives in the -wal sidecar until a checkpoint.
-	// Without this, the downloaded file silently misses the newest writes
-	// (e.g. a session created just before the download).
+	// Create a consistent atomic snapshot using VACUUM INTO rather than copying
+	// the live DB file (which can miss concurrent WAL frames or produce a torn file).
+	tmpDir, err := os.MkdirTemp("", "crm-backup-*")
+	if err != nil {
+		jsonutil.Error(w, http.StatusInternalServerError, "internal_error", "cannot create snapshot directory")
+		return
+	}
+	defer os.RemoveAll(tmpDir)
+	snapPath := filepath.Join(tmpDir, "backup.db")
 	if sqlDB := h.db.SQL(); sqlDB != nil {
-		var busy, logFrames, checkpointed int
-		if err := sqlDB.QueryRow("PRAGMA wal_checkpoint(FULL)").Scan(&busy, &logFrames, &checkpointed); err != nil {
-			jsonutil.Error(w, http.StatusInternalServerError, "internal_error", "cannot checkpoint database before backup")
+		if _, err := sqlDB.ExecContext(r.Context(), "VACUUM INTO ?", snapPath); err != nil {
+			jsonutil.Error(w, http.StatusInternalServerError, "internal_error", "cannot snapshot database before backup")
 			return
 		}
 	}
-	f, err := os.Open(h.dbPath)
+	f, err := os.Open(snapPath)
 	if err != nil {
-		jsonutil.Error(w, http.StatusInternalServerError, "internal_error", "cannot open database file")
+		jsonutil.Error(w, http.StatusInternalServerError, "internal_error", "cannot open backup snapshot")
 		return
 	}
 	defer f.Close()
 	info, err := f.Stat()
 	if err != nil {
-		jsonutil.Error(w, http.StatusInternalServerError, "internal_error", "cannot stat database file")
+		jsonutil.Error(w, http.StatusInternalServerError, "internal_error", "cannot stat backup snapshot")
 		return
 	}
+	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Type", "application/x-sqlite3")
 	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=\"crm-backup-%s.db\"", time.Now().UTC().Format("20060102-150405")))
 	w.Header().Set("Content-Length", strconv.FormatInt(info.Size(), 10))
@@ -690,8 +705,16 @@ func (h *AdminHandler) BackupImport(w http.ResponseWriter, r *http.Request) {
 		jsonutil.Error(w, http.StatusForbidden, "forbidden", "restore requires a human user session")
 		return
 	}
-	// Parse multipart form (max 100 MiB)
-	if err := r.ParseMultipartForm(100 << 20); err != nil {
+	// Serialize imports before parsing multipart uploads to prevent concurrent RAM spikes.
+	select {
+	case <-h.importMu:
+	case <-r.Context().Done():
+		jsonutil.Error(w, http.StatusRequestTimeout, "request_cancelled", "request cancelled while waiting for import lock")
+		return
+	}
+	defer func() { h.importMu <- struct{}{} }()
+	// Parse multipart form (1 MiB in RAM; remainder spooled safely to temp files).
+	if err := r.ParseMultipartForm(1 << 20); err != nil {
 		jsonutil.Error(w, http.StatusBadRequest, "invalid_body", "multipart form parse failed")
 		return
 	}
@@ -707,9 +730,6 @@ func (h *AdminHandler) BackupImport(w http.ResponseWriter, r *http.Request) {
 		jsonutil.Error(w, http.StatusBadRequest, "invalid_file", "file must be a SQLite database (.db, .sqlite, .sqlite3)")
 		return
 	}
-	// Serialize imports
-	<-h.importMu
-	defer func() { h.importMu <- struct{}{} }()
 	// Stage the upload in the system temp directory, not beside the live
 	// database. A directory under filepath.Dir(dbPath) put attacker-controlled
 	// content in the same directory as the production file and its WAL sidecar.
@@ -726,18 +746,26 @@ func (h *AdminHandler) BackupImport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if _, err := io.Copy(out, file); err != nil {
-		out.Close()
+		_ = out.Close()
 		jsonutil.Error(w, http.StatusInternalServerError, "internal_error", "cannot write temp file")
 		return
 	}
-	out.Close()
-	// Validate: open it with SQLite and check it has our expected tables.
-	// This handle must be closed BEFORE the ATTACH step: on Windows the OS
-	// keeps a read lock on the file while a connection is open, and SQLite
-	// refuses to ATTACH a locked file.
-	validateDB, err := sql.Open("sqlite", "file:"+tmpPath+"?mode=ro")
+	if err := out.Close(); err != nil {
+		jsonutil.Error(w, http.StatusInternalServerError, "internal_error", "cannot close temp file")
+		return
+	}
+	// Validate: open read-only with trusted_schema disabled and verify integrity.
+	// Close before ATTACH so Windows releases the file lock.
+	validateURL := url.URL{Scheme: "file", Path: filepath.ToSlash(tmpPath), RawQuery: "mode=ro&_pragma=trusted_schema(OFF)"}
+	validateDB, err := sql.Open("sqlite", validateURL.String())
 	if err != nil {
 		jsonutil.Error(w, http.StatusBadRequest, "invalid_file", "not a valid SQLite database")
+		return
+	}
+	var checkResult string
+	if err := validateDB.QueryRowContext(r.Context(), "PRAGMA quick_check").Scan(&checkResult); err != nil || checkResult != "ok" {
+		_ = validateDB.Close()
+		jsonutil.Error(w, http.StatusBadRequest, "invalid_file", "uploaded database failed integrity check")
 		return
 	}
 	var cnt int
@@ -769,8 +797,8 @@ func (h *AdminHandler) BackupImport(w http.ResponseWriter, r *http.Request) {
 	// be served by that same connection while the import was running. A handle
 	// pinned to MaxOpenConns(1)/MaxIdleConns(1) keeps the uploaded schema
 	// reachable only from this request, and closing it detaches implicitly.
-	importDSN := "file:" + filepath.ToSlash(h.dbPath) + "?_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)"
-	importHandle, err := sql.Open("sqlite", importDSN)
+	importURL := url.URL{Scheme: "file", Path: filepath.ToSlash(h.dbPath), RawQuery: "_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_pragma=trusted_schema(OFF)"}
+	importHandle, err := sql.Open("sqlite", importURL.String())
 	if err != nil {
 		jsonutil.Error(w, http.StatusInternalServerError, "internal_error", "cannot open import connection")
 		return
@@ -873,10 +901,21 @@ func (h *AdminHandler) BackupImport(w http.ResponseWriter, r *http.Request) {
 		statement := fmt.Sprintf("INSERT INTO %s (%s) SELECT %s FROM import_db.%s%s", quoteSQLiteIdentifier(t), strings.Join(destNames, ", "), strings.Join(sourceExprs, ", "), quoteSQLiteIdentifier(t), where)
 		if _, err := tx.Exec(statement, append(queryArgs, whereArgs...)...); err != nil {
 			_ = tx.Rollback()
+			if strings.Contains(err.Error(), "UNIQUE constraint failed") {
+				jsonutil.Error(w, http.StatusBadRequest, "invalid_file", "backup contains conflicting record IDs")
+				return
+			}
 			jsonutil.Error(w, http.StatusInternalServerError, "internal_error", fmt.Sprintf("cannot import data into table %s", t))
 			return
 		}
 		importedTables++
+	}
+	// Verify every restored foreign key stays strictly within actor.WorkspaceID
+	// (PRAGMA defer_foreign_keys alone checks global PK existence, not tenant scope).
+	if err := validateRestoredWorkspaceLinks(tx, actor.WorkspaceID); err != nil {
+		_ = tx.Rollback()
+		jsonutil.Error(w, http.StatusBadRequest, "invalid_file", err.Error())
+		return
 	}
 	// Commit the whole import
 	if err := tx.Commit(); err != nil {
@@ -886,13 +925,55 @@ func (h *AdminHandler) BackupImport(w http.ResponseWriter, r *http.Request) {
 	}
 	// Checkpoint WAL to make it durable and clean
 	if _, err := importHandle.Exec("PRAGMA wal_checkpoint(FULL)"); err != nil {
-		// Non-fatal
+		slog.Warn("backup import WAL checkpoint failed", "error", err)
 	}
 	jsonutil.Write(w, http.StatusOK, map[string]any{
 		"ok":          true,
 		"tables":      importedTables,
 		"imported_at": time.Now().UTC().Format(time.RFC3339),
 	})
+}
+
+func validateRestoredWorkspaceLinks(tx *sql.Tx, workspaceID string) error {
+	checks := []struct {
+		table, col, ref string
+	}{
+		{"contacts", "company_id", "companies"},
+		{"leads", "company_id", "companies"},
+		{"deals", "pipeline_id", "pipelines"},
+		{"deals", "company_id", "companies"},
+		{"deals", "primary_contact_id", "contacts"},
+		{"deals", "lead_id", "leads"},
+		{"tasks", "project_id", "projects"},
+		{"projects", "company_id", "companies"},
+	}
+	for _, chk := range checks {
+		if !sqliteTableExists(tx, "main", chk.table) || !sqliteTableExists(tx, "main", chk.ref) {
+			continue
+		}
+		var bad int
+		q := fmt.Sprintf(
+			`SELECT COUNT(*) FROM %s t WHERE t.workspace_id = ? AND t.%s IS NOT NULL AND t.%s <> '' AND NOT EXISTS (SELECT 1 FROM %s r WHERE r.id = t.%s AND r.workspace_id = ?)`,
+			quoteSQLiteIdentifier(chk.table), quoteSQLiteIdentifier(chk.col), quoteSQLiteIdentifier(chk.col),
+			quoteSQLiteIdentifier(chk.ref), quoteSQLiteIdentifier(chk.col),
+		)
+		if err := tx.QueryRow(q, workspaceID, workspaceID).Scan(&bad); err != nil {
+			return fmt.Errorf("cannot verify workspace references for %s.%s", chk.table, chk.col)
+		}
+		if bad > 0 {
+			return fmt.Errorf("backup contains cross-workspace reference in %s.%s", chk.table, chk.col)
+		}
+	}
+	if sqliteTableExists(tx, "main", "deals") && sqliteTableExists(tx, "main", "pipeline_stages") && sqliteTableExists(tx, "main", "pipelines") {
+		var bad int
+		if err := tx.QueryRow(`SELECT COUNT(*) FROM deals d WHERE d.workspace_id = ? AND NOT EXISTS (SELECT 1 FROM pipeline_stages s JOIN pipelines p ON p.id = s.pipeline_id WHERE s.id = d.stage_id AND p.workspace_id = ?)`, workspaceID, workspaceID).Scan(&bad); err != nil {
+			return fmt.Errorf("cannot verify deal pipeline stage ownership")
+		}
+		if bad > 0 {
+			return fmt.Errorf("backup contains cross-workspace reference in deals.stage_id")
+		}
+	}
+	return nil
 }
 
 func sqliteTableExists(tx *sql.Tx, schema, table string) bool {

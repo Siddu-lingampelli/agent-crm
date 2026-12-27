@@ -23,12 +23,23 @@ import (
 
 // Service provides webhook business logic.
 type Service struct {
-	repo *repository.WebhookRepository
-	log  *slog.Logger
-	// encryptionKey seals the signing secret at rest. Empty means unsealed, which
-	// is the historical behaviour and is only safe when CRM_ENCRYPTION_KEY is also
-	// unset (i.e. nothing on this deployment has encrypted material yet).
+	repo          *repository.WebhookRepository
+	log           *slog.Logger
 	encryptionKey string
+	allowedCIDRs  []string
+	httpTimeout   time.Duration
+	maxRespSize   int64
+}
+
+// SetNetworkPolicy applies configured outbound CIDR allowlist, timeout, and body limits.
+func (s *Service) SetNetworkPolicy(allowedCIDRs []string, timeout time.Duration, maxRespSize int64) {
+	s.allowedCIDRs = allowedCIDRs
+	if timeout > 0 {
+		s.httpTimeout = timeout
+	}
+	if maxRespSize > 0 {
+		s.maxRespSize = maxRespSize
+	}
 }
 
 // New returns a webhook service.
@@ -42,35 +53,31 @@ func New(repo *repository.WebhookRepository, log *slog.Logger) *Service {
 // lets a receiver's verifier be satisfied by an attacker.
 func (s *Service) SetEncryptionKey(key string) { s.encryptionKey = key }
 
-// sealSecret seals a signing secret for storage. With no key configured it is
-// stored as-is, matching the pre-existing behaviour rather than failing a
-// deployment that has not opted into encryption.
+// sealSecret seals a signing secret for storage. Fails closed when CRM_ENCRYPTION_KEY is missing.
 func (s *Service) sealSecret(plain string) (string, error) {
 	if s.encryptionKey == "" {
-		return plain, nil
+		return "", fmt.Errorf("CRM_ENCRYPTION_KEY is required to store webhook signing secrets")
 	}
 	return security.SealCredentials(plain, s.encryptionKey)
 }
 
-// unsealSecret recovers a signing secret, tolerating legacy plaintext rows written
-// before sealing was introduced so existing webhooks keep working.
-func (s *Service) unsealSecret(stored string) string {
-	if stored == "" || s.encryptionKey == "" {
-		return stored
+// unsealSecret recovers a sealed signing secret (or legacy plaintext row lacking "enc:v1:" prefix).
+// Returns an error on decrypt failure so ciphertext is never used as an HMAC key.
+func (s *Service) unsealSecret(stored string) (string, error) {
+	if stored == "" {
+		return "", fmt.Errorf("webhook secret is missing")
+	}
+	if !strings.HasPrefix(stored, "enc:v1:") {
+		return stored, nil
+	}
+	if s.encryptionKey == "" {
+		return "", fmt.Errorf("CRM_ENCRYPTION_KEY is required to decrypt webhook secret")
 	}
 	plain, err := security.UnsealCredentials(stored, s.encryptionKey)
-	if err == nil {
-		return plain
+	if err != nil {
+		return "", fmt.Errorf("decrypt webhook secret: %w", err)
 	}
-	// A pre-sealing row is legitimately not ciphertext, so a decrypt failure is
-	// expected there and must not break the webhook. The trade-off is that a
-	// MISCONFIGURED key also fails silently, so log it rather than degrading
-	// signatures without a trace.
-	if s.log != nil {
-		s.log.Warn("webhook secret could not be unsealed; treating as legacy plaintext. If this is not a pre-sealing row, CRM_ENCRYPTION_KEY is wrong and signatures will fail",
-			"hint", "rotate the webhook secret on this deployment")
-	}
-	return stored
+	return plain, nil
 }
 
 // CreateInput is the input for creating a webhook.
@@ -78,7 +85,7 @@ type CreateInput struct {
 	Name   string   `json:"name"`
 	URL    string   `json:"url"`
 	Events []string `json:"events"`
-	Secret string   `json:"secret,omitempty"`
+	Secret string   `json:"secret"`
 	Status string   `json:"status,omitempty"`
 }
 
@@ -106,7 +113,7 @@ func (s *Service) Create(ctx context.Context, actor permissions.AuthContext, in 
 		return nil, err
 	}
 	// SSRF: reject private/loopback targets at write time (test path re-validates at send).
-	if err := security.ValidateSSRFURL(in.URL, security.SecurityConfig{SSRFBlockPrivateIPs: true, SSRFAllowedCIDRs: []string{}}); err != nil {
+	if err := security.ValidateSSRFURL(in.URL, security.SecurityConfig{SSRFBlockPrivateIPs: true, SSRFAllowedCIDRs: s.allowedCIDRs}); err != nil {
 		return nil, fmt.Errorf("webhook URL blocked by SSRF protection: %w", err)
 	}
 
@@ -164,6 +171,7 @@ func (s *Service) Get(ctx context.Context, actor permissions.AuthContext, id str
 // ListInput holds pagination and filter params.
 type ListInput struct {
 	WorkspaceID string `json:"workspace_id"`
+	Query       string `json:"q"`
 	Status      string `json:"status"`
 	Limit       int    `json:"limit"`
 	Offset      int    `json:"offset"`
@@ -178,6 +186,7 @@ func (s *Service) List(ctx context.Context, actor permissions.AuthContext, in Li
 	}
 	items, err := s.repo.List(ctx, repository.WebhookListOptions{
 		WorkspaceID: actor.WorkspaceID,
+		Query:       in.Query,
 		Status:      in.Status,
 		Limit:       in.Limit,
 		Offset:      in.Offset,
@@ -236,7 +245,10 @@ func (s *Service) Update(ctx context.Context, actor permissions.AuthContext, id 
 	}
 	// Everything below reads what will be persisted, so work from the plaintext
 	// form of the secret for validation.
-	secret := s.unsealSecret(webhook.Secret)
+	secret, err := s.unsealSecret(webhook.Secret)
+	if err != nil {
+		return nil, fmt.Errorf("unseal webhook secret: %w", err)
+	}
 	if in.Secret != nil && strings.TrimSpace(*in.Secret) == "" {
 		return nil, fmt.Errorf("secret required")
 	}
@@ -321,20 +333,32 @@ func (s *Service) Test(ctx context.Context, actor permissions.AuthContext, id st
 	// Validate URL for SSRF protection
 	secConfig := security.SecurityConfig{
 		SSRFBlockPrivateIPs: true,
-		SSRFAllowedCIDRs:    []string{},
+		SSRFAllowedCIDRs:    s.allowedCIDRs,
 	}
 	if err := security.ValidateSSRFURL(webhook.URL, secConfig); err != nil {
 		s.log.Warn("webhook test blocked by SSRF protection", "id", id, "url", webhook.URL, "error", err)
 		return fmt.Errorf("webhook URL blocked by SSRF protection: %w", err)
 	}
 
-	// Send test payload using secure HTTP client
+	timeout := s.httpTimeout
+	if timeout <= 0 {
+		timeout = 10 * time.Second
+	}
+	maxResp := s.maxRespSize
+	if maxResp <= 0 {
+		maxResp = 1024 * 1024
+	}
 	client := security.SecureHTTPClient(security.SecureHTTPClientConfig{
-		Timeout:         10 * time.Second,
+		Timeout:         timeout,
 		BlockPrivateIPs: true,
-		AllowedCIDRs:    []string{},
-		MaxResponseSize: 1024 * 1024, // 1 MB
+		AllowedCIDRs:    s.allowedCIDRs,
+		MaxResponseSize: maxResp,
 	})
+
+	secret, err := s.unsealSecret(webhook.Secret)
+	if err != nil {
+		return err
+	}
 
 	testPayload := map[string]any{
 		"event":   "webhook.test",
@@ -350,19 +374,23 @@ func (s *Service) Test(ctx context.Context, actor permissions.AuthContext, id st
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("User-Agent", "CRM-Webhook/1.0")
-	mac := hmac.New(sha256.New, []byte(s.unsealSecret(webhook.Secret)))
+	mac := hmac.New(sha256.New, []byte(secret))
 	_, _ = mac.Write(jsonPayload)
 	req.Header.Set("X-Webhook-Signature", "sha256="+hex.EncodeToString(mac.Sum(nil)))
 
 	defer client.CloseIdleConnections()
 	resp, err := client.Do(req)
 	if err != nil {
+		_ = s.repo.RecordTrigger(ctx, id, false, err.Error())
 		return fmt.Errorf("send test webhook: %w", err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fmt.Errorf("webhook returned HTTP %d", resp.StatusCode)
+		msg := fmt.Sprintf("webhook returned HTTP %d", resp.StatusCode)
+		_ = s.repo.RecordTrigger(ctx, id, false, msg)
+		return fmt.Errorf("%s", msg)
 	}
+	_ = s.repo.RecordTrigger(ctx, id, true, "")
 
 	s.log.Info("webhook test sent", "id", id, "status", resp.StatusCode, "actor", actor.ActorID)
 	return nil
@@ -373,7 +401,7 @@ func (s *Service) ListPage(ctx context.Context, actor permissions.AuthContext, i
 	if err != nil {
 		return repository.Page[model.Webhook]{}, err
 	}
-	total, err := s.repo.Count(ctx, repository.WebhookListOptions{WorkspaceID: actor.WorkspaceID, Status: in.Status})
+	total, err := s.repo.Count(ctx, repository.WebhookListOptions{WorkspaceID: actor.WorkspaceID, Query: in.Query, Status: in.Status})
 	if err != nil {
 		return repository.Page[model.Webhook]{}, err
 	}

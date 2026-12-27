@@ -2,7 +2,9 @@
 package httpserver
 
 import (
+	"context"
 	"log"
+	"log/slog"
 	"net"
 	"net/http"
 	"strings"
@@ -14,6 +16,10 @@ import (
 	"crm.local/internal/auth"
 	"crm.local/internal/db"
 	"crm.local/internal/jsonutil"
+	"crm.local/internal/model"
+	"crm.local/internal/repository"
+	"crm.local/internal/security"
+	"crm.local/internal/uuid"
 )
 
 // loginThrottle throttles authentication attempts per identity (email) and per
@@ -46,12 +52,13 @@ func newLoginThrottle() *credentialThrottle {
 	}
 }
 
+const maxCredentialThrottleEntries = 10000
+
 func (t *credentialThrottle) limiterFor(key string, rps float64, burst int) *rate.Limiter {
 	now := time.Now()
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	// Opportunistic cleanup: bucket state is unbounded otherwise.
-	if now.Sub(t.lastGC) > time.Minute {
+	if now.Sub(t.lastGC) > time.Minute || len(t.byKey) >= maxCredentialThrottleEntries {
 		t.lastGC = now
 		for k, v := range t.byKey {
 			if now.Sub(v.lastHit) > 15*time.Minute {
@@ -60,6 +67,10 @@ func (t *credentialThrottle) limiterFor(key string, rps float64, burst int) *rat
 		}
 	}
 	e, ok := t.byKey[key]
+	if !ok && len(t.byKey) >= maxCredentialThrottleEntries {
+		key = "overflow"
+		e, ok = t.byKey[key]
+	}
 	if !ok || e.limiter == nil {
 		limiter := rate.NewLimiter(rate.Limit(rps), burst)
 		t.byKey[key] = &trackedLimiter{limiter: limiter, lastHit: now}
@@ -70,11 +81,9 @@ func (t *credentialThrottle) limiterFor(key string, rps float64, burst int) *rat
 }
 
 // allow reports whether an attempt may proceed for this identity and peer IP.
-// identity is a login email or an actor id, depending on the caller.
+// Check per-identity and per-IP buckets BEFORE the coarser global bucket so a
+// single abusive source cannot burn the global allowance for legitimate users.
 func (t *credentialThrottle) allow(identity, peerIP string) bool {
-	if !t.global.Allow() {
-		return false
-	}
 	normalized := strings.ToLower(strings.TrimSpace(identity))
 	if !t.limiterFor("email:"+normalized, 1, 5).Allow() {
 		return false
@@ -82,14 +91,18 @@ func (t *credentialThrottle) allow(identity, peerIP string) bool {
 	if peerIP != "" && !t.limiterFor("ip:"+peerIP, 1, 5).Allow() {
 		return false
 	}
-	return true
+	return t.global.Allow()
 }
 
 // AuthHandler wraps the auth functions for HTTP.
 type AuthHandler struct {
-	db       *db.DB
-	options  auth.SessionOptions
-	throttle *credentialThrottle
+	db                *db.DB
+	options           auth.SessionOptions
+	throttle          *credentialThrottle
+	allowRegistration bool
+	trustedProxies    []string
+	auditRepo         *repository.AdminRepository
+	log               *slog.Logger
 }
 
 // NewAuthHandler returns a handler for auth endpoints.
@@ -98,7 +111,59 @@ func NewAuthHandler(database *db.DB, configured ...auth.SessionOptions) *AuthHan
 	if len(configured) > 0 {
 		options = configured[0]
 	}
-	return &AuthHandler{db: database, options: options, throttle: newLoginThrottle()}
+	return &AuthHandler{db: database, options: options, throttle: newLoginThrottle(), allowRegistration: true}
+}
+
+// SetAllowRegistration toggles public POST /api/v1/auth/register.
+func (h *AuthHandler) SetAllowRegistration(allow bool) { h.allowRegistration = allow }
+
+// SetTrustedProxies configures trusted proxy IPs/CIDRs for client IP resolution.
+func (h *AuthHandler) SetTrustedProxies(proxies []string) { h.trustedProxies = proxies }
+
+// SetAuditLogger wires audit persistence for authentication lifecycle events.
+func (h *AuthHandler) SetAuditLogger(repo *repository.AdminRepository, logger *slog.Logger) {
+	h.auditRepo = repo
+	h.log = logger
+}
+
+func (h *AuthHandler) clientIP(r *http.Request) string {
+	return security.ClientIP(r, h.trustedProxies)
+}
+
+func (h *AuthHandler) auditAuth(r *http.Request, workspaceID, actorID, action string) {
+	if h.auditRepo == nil || workspaceID == "" {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 2*time.Second)
+	defer cancel()
+	actorType := "anonymous"
+	if actorID != "" {
+		actorType = "user"
+	}
+	event := &model.AuditLog{
+		ID:           uuid.New(),
+		WorkspaceID:  workspaceID,
+		ActorType:    actorType,
+		ActorID:      actorID,
+		Action:       action,
+		ResourceType: "auth",
+		ResourceID:   actorID,
+		OldValues:    "{}",
+		NewValues:    "{}",
+		IPAddress:    h.clientIP(r),
+		UserAgent:    truncateUTF8(r.UserAgent(), 512),
+		CreatedAt:    time.Now().UTC(),
+	}
+	if err := h.auditRepo.CreateAuditLog(ctx, event); err != nil && h.log != nil {
+		h.log.Error("could not persist auth audit event", "error", err, "action", action)
+	}
+}
+
+func (h *AuthHandler) lookupUserMeta(ctx context.Context, email string) (userID, workspaceID string) {
+	_ = h.db.SQL().QueryRowContext(ctx,
+		`SELECT id, workspace_id FROM users WHERE LOWER(email) = ? LIMIT 1`,
+		strings.ToLower(strings.TrimSpace(email))).Scan(&userID, &workspaceID)
+	return userID, workspaceID
 }
 
 // peerIP returns the direct peer address, never a forwarding header, which an
@@ -126,7 +191,7 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !h.throttle.allow(in.Email, peerIP(r)) {
+	if !h.throttle.allow(in.Email, h.clientIP(r)) {
 		w.Header().Set("Retry-After", "1")
 		jsonutil.Error(w, http.StatusTooManyRequests, "rate_limited", "too many login attempts")
 		return
@@ -140,8 +205,14 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if !result.Success {
+		if _, wsID := h.lookupUserMeta(r.Context(), in.Email); wsID != "" {
+			h.auditAuth(r, wsID, "", "auth.login_failed")
+		}
 		jsonutil.Error(w, http.StatusUnauthorized, "unauthorized", result.Reason)
 		return
+	}
+	if uid, wsID := h.lookupUserMeta(r.Context(), in.Email); wsID != "" {
+		h.auditAuth(r, wsID, uid, "auth.login")
 	}
 
 	// Set session cookie
@@ -156,8 +227,9 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 	}
 	http.SetCookie(w, cookie)
 
+	// Session token stays strictly in the HttpOnly cookie.
 	jsonutil.Write(w, http.StatusOK, map[string]any{
-		"token":      result.Token,
+		"success":    true,
 		"expires_at": result.ExpiresAt,
 	})
 }
@@ -170,6 +242,12 @@ func (h *AuthHandler) Logout(w http.ResponseWriter, r *http.Request) {
 
 	cookie, err := r.Cookie(h.options.CookieName)
 	if err == nil {
+		if uid, verr := auth.ValidateSession(r.Context(), h.db, cookie.Value); verr == nil && uid != "" {
+			var wsID string
+			if qerr := h.db.SQL().QueryRowContext(r.Context(), `SELECT workspace_id FROM users WHERE id=?`, uid).Scan(&wsID); qerr == nil {
+				h.auditAuth(r, wsID, uid, "auth.logout")
+			}
+		}
 		if err := auth.Logout(r.Context(), h.db, cookie.Value); err != nil {
 			jsonutil.Error(w, http.StatusInternalServerError, "logout_failed", "could not invalidate session")
 			return
@@ -196,6 +274,10 @@ func (h *AuthHandler) Register(w http.ResponseWriter, r *http.Request) {
 		jsonutil.Error(w, http.StatusMethodNotAllowed, "method_not_allowed", "method not allowed")
 		return
 	}
+	if !h.allowRegistration {
+		jsonutil.Error(w, http.StatusForbidden, "registration_disabled", "self-registration is disabled on this server")
+		return
+	}
 
 	var in struct {
 		Name     string `json:"name"`
@@ -207,14 +289,14 @@ func (h *AuthHandler) Register(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !h.throttle.allow(in.Email, peerIP(r)) {
+	if !h.throttle.allow(in.Email, h.clientIP(r)) {
 		w.Header().Set("Retry-After", "1")
 		jsonutil.Error(w, http.StatusTooManyRequests, "rate_limited", "too many registration attempts")
 		return
 	}
 
 	w.Header().Set("Cache-Control", "no-store")
-	result, err := auth.Register(r.Context(), h.db, in.Name, in.Email, in.Password)
+	result, err := auth.RegisterWithOptions(r.Context(), h.db, in.Name, in.Email, in.Password, h.options)
 	if err != nil {
 		log.Printf("register error: %v", err)
 		jsonutil.Error(w, http.StatusInternalServerError, "internal_error", "registration failed")
@@ -223,6 +305,9 @@ func (h *AuthHandler) Register(w http.ResponseWriter, r *http.Request) {
 	if !result.Success {
 		jsonutil.Error(w, http.StatusBadRequest, "registration_failed", result.Reason)
 		return
+	}
+	if uid, wsID := h.lookupUserMeta(r.Context(), in.Email); wsID != "" {
+		h.auditAuth(r, wsID, uid, "auth.register")
 	}
 
 	// Set session cookie (same as login)
@@ -238,7 +323,7 @@ func (h *AuthHandler) Register(w http.ResponseWriter, r *http.Request) {
 	http.SetCookie(w, cookie)
 
 	jsonutil.Write(w, http.StatusCreated, map[string]any{
-		"token":      result.Token,
+		"success":    true,
 		"expires_at": result.ExpiresAt,
 	})
 }

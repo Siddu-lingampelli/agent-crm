@@ -22,6 +22,7 @@ func TestStaticAssetsStayInsideRootAndKeepAPIProtected(t *testing.T) {
 	}
 	srv := New(Config{}, nil)
 	srv.ServeStatic("/", assets)
+	t.Cleanup(srv.Close)
 	handler := srv.Handler()
 	for _, test := range []struct {
 		path string

@@ -16,6 +16,7 @@ import (
 	"math/big"
 	"net"
 	"os"
+	"sync"
 	"time"
 
 	"github.com/emersion/go-imap"
@@ -67,7 +68,10 @@ func rawMessages() []string {
 }
 
 // stubBackend wraps the memory backend and seeds INBOX on first login.
-type stubBackend struct{ inner *memory.Backend }
+type stubBackend struct {
+	mu    sync.Mutex
+	inner *memory.Backend
+}
 
 func (b *stubBackend) Login(info *imap.ConnInfo, username, password string) (backend.User, error) {
 	if username != "stub" || password != "stubpass" {
@@ -83,12 +87,14 @@ func (b *stubBackend) Login(info *imap.ConnInfo, username, password string) (bac
 		return nil, err
 	}
 	mm := mbox.(*memory.Mailbox)
+	b.mu.Lock()
 	if len(mm.Messages) <= 1 { // memory.New() pre-seeds one message
 		for i, raw := range rawMessages() {
 			mm.Messages = append(mm.Messages, message(uint32(100+i), raw))
 		}
 		log.Printf("seeded INBOX with %d stub messages", len(mm.Messages))
 	}
+	b.mu.Unlock()
 	return u, nil
 }
 

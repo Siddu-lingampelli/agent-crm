@@ -37,6 +37,7 @@ import { automationDate, errorMessage, useDebouncedSearch } from './automation-d
 import { WorkEditor } from './WorkEditor';
 import { RecordFilter, WorkEmpty, WorkPriority } from './WorkUI';
 import { crmActivityLabel, exportCrmPage } from './crm-data';
+import { recordUrl } from './dashboard-data';
 import { isOverdue, loadWorkBoard, priorities, taskStatuses, useWorkNames, useWorkToday, workBatch, workDate } from './work-data';
 
 export function TasksPage() {
@@ -741,7 +742,20 @@ export function TasksPage() {
               <div><dt>Due</dt><dd>{workDate(detail.due_date)}</dd></div>
               {detail.status === 'completed' && <div><dt>Completed</dt><dd>{automationDate(detail.completed_at)}</dd></div>}
               <div><dt>Updated</dt><dd>{automationDate(detail.updated_at)}</dd></div>
-              {detail.related_id && <div><dt>Related record</dt><dd>{detail.related_type} / {detail.related_id}</dd></div>}
+              {detail.related_id && (
+                <div>
+                  <dt>Related record</dt>
+                  <dd>
+                    {recordUrl(detail.related_type, detail.related_id) ? (
+                      <Link className="hs-record-link" to={recordUrl(detail.related_type, detail.related_id)!}>
+                        {detail.related_type} / {detail.related_id}
+                      </Link>
+                    ) : (
+                      `${detail.related_type} / ${detail.related_id}`
+                    )}
+                  </dd>
+                </div>
+              )}
             </dl>
           </div>
           <div className="au-dialog-footer">

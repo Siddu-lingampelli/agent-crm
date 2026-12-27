@@ -57,7 +57,7 @@ func (r *PipelineRepository) Get(ctx context.Context, id string) (*model.Pipelin
 	var p model.Pipeline
 	var createdAt, updatedAt string
 	var isDef int
-	err := r.db.QueryRowContext(ctx, "SELECT "+pipelineColumns+" FROM pipelines WHERE id = ?", id).
+	err := r.db.QueryRowContext(ctx, "SELECT "+pipelineColumns+" FROM pipelines WHERE id = ? AND archived_at IS NULL", id).
 		Scan(&p.ID, &p.WorkspaceID, &p.Name, &isDef, &createdAt, &updatedAt)
 	if err == sql.ErrNoRows {
 		return nil, nil, nil
@@ -101,7 +101,7 @@ func (r *PipelineRepository) ListStages(ctx context.Context, pipelineID string) 
 // List returns all pipelines in the workspace.
 func (r *PipelineRepository) List(ctx context.Context, workspaceID string) ([]model.Pipeline, error) {
 	rows, err := r.db.QueryContext(ctx,
-		"SELECT "+pipelineColumns+" FROM pipelines WHERE workspace_id = ? ORDER BY name ASC", workspaceID)
+		"SELECT "+pipelineColumns+" FROM pipelines WHERE workspace_id = ? AND archived_at IS NULL ORDER BY name ASC", workspaceID)
 	if err != nil {
 		return nil, fmt.Errorf("list pipelines: %w", err)
 	}
@@ -123,35 +123,78 @@ func (r *PipelineRepository) List(ctx context.Context, workspaceID string) ([]mo
 	return pipelines, rows.Err()
 }
 
-// Default returns the default pipeline for a workspace, creating one if none exists.
+// Default returns the default non-archived pipeline for a workspace, creating one atomically if none exists.
 func (r *PipelineRepository) Default(ctx context.Context, workspaceID string) (*model.Pipeline, []model.PipelineStage, error) {
-	var id string
-	var isDef int
-	err := r.db.QueryRowContext(ctx,
-		"SELECT id, is_default FROM pipelines WHERE workspace_id = ? ORDER BY is_default DESC LIMIT 1", workspaceID).
-		Scan(&id, &isDef)
-	if err == sql.ErrNoRows {
+	var p model.Pipeline
+	var stages []model.PipelineStage
+	err := r.withTx(ctx, func(tx *sql.Tx) error {
+		var id string
+		var isDef int
+		qerr := tx.QueryRowContext(ctx,
+			"SELECT id, is_default FROM pipelines WHERE workspace_id = ? AND archived_at IS NULL ORDER BY is_default DESC LIMIT 1", workspaceID).
+			Scan(&id, &isDef)
+		if qerr == nil {
+			var createdAt, updatedAt string
+			if err := tx.QueryRowContext(ctx, "SELECT "+pipelineColumns+" FROM pipelines WHERE id = ? AND archived_at IS NULL", id).
+				Scan(&p.ID, &p.WorkspaceID, &p.Name, &isDef, &createdAt, &updatedAt); err != nil {
+				return err
+			}
+			p.IsDefault = isDef == 1
+			p.CreatedAt = parseTime(createdAt)
+			p.UpdatedAt = parseTime(updatedAt)
+			rows, err := tx.QueryContext(ctx,
+				"SELECT "+stageColumns+" FROM pipeline_stages WHERE pipeline_id = ? ORDER BY position ASC", id)
+			if err != nil {
+				return err
+			}
+			defer rows.Close()
+			stages = []model.PipelineStage{}
+			for rows.Next() {
+				var s model.PipelineStage
+				var sCreated string
+				if err := rows.Scan(&s.ID, &s.PipelineID, &s.Name, &s.Position, &s.Probability, &s.Category, &sCreated); err != nil {
+					return err
+				}
+				s.CreatedAt = parseTime(sCreated)
+				stages = append(stages, s)
+			}
+			return rows.Err()
+		}
+		if qerr != sql.ErrNoRows {
+			return fmt.Errorf("find default pipeline: %w", qerr)
+		}
 		now := time.Now().UTC()
-		p := &model.Pipeline{
+		p = model.Pipeline{
 			ID: uuid.New(), WorkspaceID: workspaceID, Name: "Sales", IsDefault: true,
 			CreatedAt: now, UpdatedAt: now,
 		}
-		stages := []model.PipelineStage{
-			{ID: uuid.New(), Name: "Discovery", Position: 1, Probability: 20, Category: "open", CreatedAt: now},
-			{ID: uuid.New(), Name: "Proposal", Position: 2, Probability: 50, Category: "open", CreatedAt: now},
-			{ID: uuid.New(), Name: "Negotiation", Position: 3, Probability: 75, Category: "open", CreatedAt: now},
-			{ID: uuid.New(), Name: "Won", Position: 4, Probability: 100, Category: "won", CreatedAt: now},
-			{ID: uuid.New(), Name: "Lost", Position: 5, Probability: 0, Category: "lost", CreatedAt: now},
+		stages = []model.PipelineStage{
+			{ID: uuid.New(), PipelineID: p.ID, Name: "Discovery", Position: 1, Probability: 20, Category: "open", CreatedAt: now},
+			{ID: uuid.New(), PipelineID: p.ID, Name: "Proposal", Position: 2, Probability: 50, Category: "open", CreatedAt: now},
+			{ID: uuid.New(), PipelineID: p.ID, Name: "Negotiation", Position: 3, Probability: 75, Category: "open", CreatedAt: now},
+			{ID: uuid.New(), PipelineID: p.ID, Name: "Won", Position: 4, Probability: 100, Category: "won", CreatedAt: now},
+			{ID: uuid.New(), PipelineID: p.ID, Name: "Lost", Position: 5, Probability: 0, Category: "lost", CreatedAt: now},
 		}
-		if err := r.Create(ctx, p, stages); err != nil {
-			return nil, nil, err
+		if _, err := tx.ExecContext(ctx, `
+            INSERT INTO pipelines (id, workspace_id, name, is_default, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?)`,
+			p.ID, p.WorkspaceID, p.Name, p.IsDefault, p.CreatedAt, p.UpdatedAt); err != nil {
+			return fmt.Errorf("insert pipeline: %w", err)
 		}
-		return p, stages, nil
-	}
+		for _, s := range stages {
+			if _, err := tx.ExecContext(ctx, `
+                INSERT INTO pipeline_stages (id, pipeline_id, name, position, probability, category, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)`,
+				s.ID, p.ID, s.Name, s.Position, s.Probability, s.Category, s.CreatedAt); err != nil {
+				return fmt.Errorf("insert stage: %w", err)
+			}
+		}
+		return nil
+	})
 	if err != nil {
-		return nil, nil, fmt.Errorf("find default pipeline: %w", err)
+		return nil, nil, err
 	}
-	return r.Get(ctx, id)
+	return &p, stages, nil
 }
 
 // withTx runs fn in a transaction.

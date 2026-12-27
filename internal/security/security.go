@@ -8,10 +8,12 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"html"
 	"log/slog"
 	"net"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -36,29 +38,37 @@ type SecurityConfig struct {
 	CORSAllowedMethods   []string
 	CORSAllowedHeaders   []string
 	CORSAllowCredentials bool
+	TrustedProxies       []string
 
 	// SSRF protection
 	SSRFBlockPrivateIPs bool
 	SSRFAllowedCIDRs    []string
 
-	// Timeouts
-	RequestTimeout time.Duration
+	// Timeouts & outbound client limits
+	RequestTimeout            time.Duration
+	HTTPClientTimeout         time.Duration
+	HTTPClientMaxResponseSize int64
+	HTTPClientAllowedCIDRs    []string
+	AuditLogMaxSize           int64
 }
 
 // DefaultSecurityConfig returns a production-ready security config.
 func DefaultSecurityConfig() SecurityConfig {
 	return SecurityConfig{
-		RateLimitEnabled:     true,
-		RateLimitRPS:         100,              // 100 requests per second
-		RateLimitBurst:       200,              // burst of 200
-		MaxRequestBodySize:   10 * 1024 * 1024, // 10 MB
-		MaxUploadSize:        50 * 1024 * 1024, // 50 MB
-		CORSAllowedOrigins:   []string{"http://localhost:5173", "http://localhost:5174", "http://localhost:5175"},
-		CORSAllowedMethods:   []string{"GET", "POST", "PATCH", "DELETE", "OPTIONS"},
-		CORSAllowedHeaders:   []string{"Content-Type", "Authorization", "X-Requested-With", "X-CSRF-Token", "Idempotency-Key"},
-		CORSAllowCredentials: true,
-		SSRFBlockPrivateIPs:  true,
-		RequestTimeout:       30 * time.Second,
+		RateLimitEnabled:          true,
+		RateLimitRPS:              100,              // 100 requests per second
+		RateLimitBurst:            200,              // burst of 200
+		MaxRequestBodySize:        10 * 1024 * 1024, // 10 MB
+		MaxUploadSize:             50 * 1024 * 1024, // 50 MB
+		CORSAllowedOrigins:        []string{"http://localhost:5173", "http://localhost:5174", "http://localhost:5175"},
+		CORSAllowedMethods:        []string{"GET", "POST", "PATCH", "DELETE", "OPTIONS"},
+		CORSAllowedHeaders:        []string{"Content-Type", "Authorization", "X-Requested-With", "X-CSRF-Token", "Idempotency-Key", "MCP-Protocol-Version", "Mcp-Session-Id", "Last-Event-ID"},
+		CORSAllowCredentials:      true,
+		SSRFBlockPrivateIPs:       true,
+		RequestTimeout:            30 * time.Second,
+		HTTPClientTimeout:         30 * time.Second,
+		HTTPClientMaxResponseSize: 10 * 1024 * 1024,
+		AuditLogMaxSize:           64 * 1024,
 	}
 }
 
@@ -116,8 +126,8 @@ func RateLimitMiddleware(config SecurityConfig, log *slog.Logger) func(http.Hand
 
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			// Extract client IP
-			clientIP := getClientIP(r)
+			// Extract client IP (respects X-Forwarded-For only from configured trusted proxies).
+			clientIP := ClientIP(r, config.TrustedProxies)
 
 			// Get rate limiter for this IP
 			rl := limiter.getLimiter(clientIP)
@@ -197,25 +207,22 @@ func CORSMiddleware(config SecurityConfig, log *slog.Logger) func(http.Handler) 
 
 // SecurityHeadersMiddleware adds security-related HTTP headers.
 func SecurityHeadersMiddleware(log *slog.Logger) func(http.Handler) http.Handler {
+	return SecurityHeadersMiddlewareWithOptions(log, false)
+}
+
+// SecurityHeadersMiddlewareWithOptions adds security headers and emits HSTS
+// whenever the connection uses TLS or forceHSTS is enabled (behind a TLS proxy).
+func SecurityHeadersMiddlewareWithOptions(log *slog.Logger, forceHSTS bool) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			// Prevent MIME type sniffing
 			w.Header().Set("X-Content-Type-Options", "nosniff")
-
-			// Prevent clickjacking
 			w.Header().Set("X-Frame-Options", "DENY")
-
-			// XSS protection (legacy but still useful)
-			w.Header().Set("X-XSS-Protection", "1; mode=block")
-
-			// Referrer policy
 			w.Header().Set("Referrer-Policy", "strict-origin-when-cross-origin")
-
-			// Content Security Policy - restrictive but allows our SPA
-			w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' data:; connect-src 'self' https:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'")
-
-			// Permissions policy
+			w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: https:; font-src 'self' data: https://fonts.gstatic.com; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'")
 			w.Header().Set("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=()")
+			if r.TLS != nil || forceHSTS {
+				w.Header().Set("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+			}
 
 			next.ServeHTTP(w, r)
 		})
@@ -238,15 +245,59 @@ func TimeoutMiddleware(config SecurityConfig, log *slog.Logger) func(http.Handle
 	}
 }
 
-// getClientIP extracts the client IP from the request.
+// ClientIP returns the direct peer address unless it falls inside trustedProxies,
+// in which case it walks X-Forwarded-For from right to left and returns the
+// first untrusted hop.
+func ClientIP(r *http.Request, trustedProxies []string) string {
+	direct := getClientIP(r)
+	if len(trustedProxies) == 0 {
+		return direct
+	}
+	peerIP := net.ParseIP(strings.Trim(direct, "[]"))
+	if peerIP == nil || !ipInList(peerIP, trustedProxies) {
+		return direct
+	}
+	xff := r.Header.Get("X-Forwarded-For")
+	if xff == "" {
+		return direct
+	}
+	parts := strings.Split(xff, ",")
+	for i := len(parts) - 1; i >= 0; i-- {
+		candidate := strings.Trim(strings.TrimSpace(parts[i]), "[]")
+		ip := net.ParseIP(candidate)
+		if ip == nil {
+			continue
+		}
+		if !ipInList(ip, trustedProxies) {
+			return ip.String()
+		}
+	}
+	return direct
+}
+
+func ipInList(ip net.IP, list []string) bool {
+	for _, entry := range list {
+		entry = strings.TrimSpace(entry)
+		if entry == "" {
+			continue
+		}
+		if parsed := net.ParseIP(entry); parsed != nil && parsed.Equal(ip) {
+			return true
+		}
+		if _, n, err := net.ParseCIDR(entry); err == nil && n.Contains(ip) {
+			return true
+		}
+	}
+	return false
+}
+
+// getClientIP extracts the direct peer IP from the request.
 func getClientIP(r *http.Request) string {
-	// Forwarding headers are attacker controlled unless a trusted proxy has
-	// been configured. Limit by the direct peer by default.
 	ip, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
-		return r.RemoteAddr
+		return strings.Trim(r.RemoteAddr, "[]")
 	}
-	return ip
+	return strings.Trim(ip, "[]")
 }
 
 // isPrivateIP checks if an IP is in private ranges.
@@ -352,6 +403,9 @@ func isPrivateIP(ip string) bool {
 		"198.18.0.0/15",
 		"240.0.0.0/4",
 		"64:ff9b::/96",
+		"64:ff9b:1::/48",
+		"2001::/32",
+		"2002::/16",
 		"10.0.0.0/8",
 		"172.16.0.0/12",
 		"192.168.0.0/16",
@@ -408,10 +462,16 @@ func ValidateSSRFURL(rawURL string, config SecurityConfig) error {
 		return errors.New("URL must have a host and no user credentials")
 	}
 
-	// Resolve hostname
-	ips, err := net.LookupIP(host)
+	// Resolve hostname with a bounded timeout.
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	addrs, err := net.DefaultResolver.LookupIPAddr(ctx, host)
 	if err != nil {
 		return errors.New("failed to resolve hostname")
+	}
+	ips := make([]net.IP, 0, len(addrs))
+	for _, a := range addrs {
+		ips = append(ips, a.IP)
 	}
 
 	// Parse allowed networks from config
@@ -459,8 +519,10 @@ type CSRFConfig struct {
 	Enabled      bool
 	HeaderName   string // expected request header carrying the token
 	CookieName   string // cookie holding the token (readable by the SPA)
-	TokenBytes   int    // random bytes behind each token
-	CookieSecure bool
+	TokenBytes        int    // random bytes behind each token
+	CookieSecure      bool
+	CookieSameSite    http.SameSite
+	SessionCookieName string
 	// ExemptPaths are exact paths that may issue state-changing requests
 	// before any CSRF cookie exists (e.g. the initial login). They must be
 	// covered by other protections such as cross-origin checks.
@@ -514,24 +576,39 @@ func CSRFMiddleware(config CSRFConfig) func(http.Handler) http.Handler {
 					Name:     config.CookieName,
 					Value:    token,
 					Path:     "/",
-					SameSite: http.SameSiteLaxMode,
-					Secure:   config.CookieSecure || r.TLS != nil,
+					SameSite: func() http.SameSite {
+						if config.CookieSameSite != 0 {
+							return config.CookieSameSite
+						}
+						return http.SameSiteLaxMode
+					}(),
+					Secure: config.CookieSecure || r.TLS != nil,
 				})
 			}
 			if safe(r.Method) {
 				next.ServeHTTP(w, r)
 				return
 			}
-			// Bearer-authenticated clients (MCP) are not cookie sessions.
-			if strings.HasPrefix(r.Header.Get("Authorization"), "Bearer ") {
+			isMCPEndpoint := r.URL.Path == "/mcp" || r.URL.Path == "/api/v1/mcp"
+			// Bearer-authenticated MCP clients are not cookie sessions. Only
+			// exempt MCP routes (matching SessionMiddleware) and match scheme
+			// case-insensitively per RFC 7235.
+			if isMCPEndpoint && strings.HasPrefix(strings.ToLower(strings.TrimSpace(r.Header.Get("Authorization"))), "bearer ") {
 				next.ServeHTTP(w, r)
 				return
 			}
-			// Unauthenticated MCP discovery requests (no cookies at all) must reach
-			// handleMCP to receive the RFC 9728 WWW-Authenticate 401 challenge.
-			if (r.URL.Path == "/mcp" || r.URL.Path == "/api/v1/mcp") && r.Header.Get("Cookie") == "" {
-				next.ServeHTTP(w, r)
-				return
+			// Unauthenticated MCP discovery requests (no session cookie) must
+			// reach handleMCP to receive the RFC 9728 WWW-Authenticate challenge,
+			// even if a stale csrf_token cookie is present.
+			if isMCPEndpoint {
+				sessCookieName := config.SessionCookieName
+				if sessCookieName == "" {
+					sessCookieName = "crm_session"
+				}
+				if _, err := r.Cookie(sessCookieName); err != nil {
+					next.ServeHTTP(w, r)
+					return
+				}
 			}
 			// Paths that must work before any CSRF cookie exists (initial login).
 			for _, p := range config.ExemptPaths {
@@ -560,6 +637,8 @@ func newCSRFToken(n int) (string, error) {
 	return base64.RawURLEncoding.EncodeToString(buf), nil
 }
 
+var htmlHrefPattern = regexp.MustCompile(`(?i)\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>` + "`" + `]+))`)
+
 // ExtractLinkTargets returns the absolute http(s) URLs that appear as link
 // targets in an HTML email body, in document order and deduplicated.
 //
@@ -567,23 +646,20 @@ func newCSRFToken(n int) (string, error) {
 // so the public click-tracking endpoint cannot be used as an open redirector.
 // Kept in this leaf package (imported by both the email and mail services)
 // rather than in either service, which would create an import cycle.
-func ExtractLinkTargets(html string) []string {
+func ExtractLinkTargets(body string) []string {
 	seen := map[string]bool{}
 	out := []string{}
-	rest := html
-	for {
-		idx := strings.Index(rest, `href="http`)
-		if idx < 0 {
-			break
+	for _, match := range htmlHrefPattern.FindAllStringSubmatch(body, -1) {
+		raw := match[1]
+		if raw == "" {
+			raw = match[2]
 		}
-		rest = rest[idx+len(`href="`):]
-		end := strings.Index(rest, `"`)
-		if end < 0 {
-			break
+		if raw == "" {
+			raw = match[3]
 		}
-		target := rest[:end]
-		rest = rest[end+1:]
-		if target == "" || seen[target] {
+		target := strings.TrimSpace(html.UnescapeString(raw))
+		lower := strings.ToLower(target)
+		if (!strings.HasPrefix(lower, "http://") && !strings.HasPrefix(lower, "https://")) || seen[target] {
 			continue
 		}
 		seen[target] = true

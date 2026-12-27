@@ -93,7 +93,7 @@ func Open(ctx context.Context, cfg Config, log *slog.Logger) (*DB, error) {
 		}
 		var legacy []string
 		for _, entry := range entries {
-			if !entry.IsDir() && strings.HasPrefix(entry.Name(), filepath.Base(absolutePath)+"&_pragma=") && !strings.HasSuffix(entry.Name(), "-wal") && !strings.HasSuffix(entry.Name(), "-shm") {
+			if !entry.IsDir() && strings.HasPrefix(entry.Name(), filepath.Base(absolutePath)+"&_pragma=") && !strings.HasSuffix(entry.Name(), "-wal") && !strings.HasSuffix(entry.Name(), "-shm") && !strings.HasSuffix(entry.Name(), "-journal") {
 				legacy = append(legacy, filepath.Join(filepath.Dir(absolutePath), entry.Name()))
 			}
 		}
@@ -145,14 +145,22 @@ func Open(ctx context.Context, cfg Config, log *slog.Logger) (*DB, error) {
 		dsnParts = append(dsnParts, fmt.Sprintf("_pragma=temp_store(%s)", cfg.PRAGMATempStore))
 	}
 
-	if cfg.PRAGMACacheSize != 0 {
-		dsnParts = append(dsnParts, fmt.Sprintf("_pragma=cache_size(%d)", cfg.PRAGMACacheSize))
+	cacheSize := cfg.PRAGMACacheSize
+	if cacheSize == 0 && cfg.CacheSizeKiB > 0 {
+		cacheSize = -cfg.CacheSizeKiB
+	}
+	if cacheSize != 0 {
+		dsnParts = append(dsnParts, fmt.Sprintf("_pragma=cache_size(%d)", cacheSize))
 	}
 	if cfg.PRAGMAPageSize != 0 {
 		dsnParts = append(dsnParts, fmt.Sprintf("_pragma=page_size(%d)", cfg.PRAGMAPageSize))
 	}
-	if cfg.PRAGMAMmapSize > 0 {
-		dsnParts = append(dsnParts, fmt.Sprintf("_pragma=mmap_size(%d)", cfg.PRAGMAMmapSize))
+	mmapSize := cfg.PRAGMAMmapSize
+	if mmapSize == 0 && cfg.MmapSizeBytes > 0 {
+		mmapSize = cfg.MmapSizeBytes
+	}
+	if mmapSize > 0 {
+		dsnParts = append(dsnParts, fmt.Sprintf("_pragma=mmap_size(%d)", mmapSize))
 	}
 
 	dsn := dbURI.String() + "?" + strings.Join(dsnParts, "&")

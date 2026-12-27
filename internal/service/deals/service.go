@@ -167,7 +167,33 @@ func (s *Service) Update(ctx context.Context, actor permissions.AuthContext, id 
 	if c == nil || c.WorkspaceID != actor.WorkspaceID {
 		return nil, fmt.Errorf("not found")
 	}
+	prevStage := c.StageID
 	applyDealUpdate(c, in)
+	if in.StageID != nil && *in.StageID != prevStage {
+		cat, prob, serr := s.repo.StageMeta(ctx, c.StageID, c.PipelineID)
+		if serr != nil {
+			return nil, serr
+		}
+		if in.Probability == nil {
+			c.Probability = prob
+		}
+		now := time.Now().UTC()
+		switch cat {
+		case "won":
+			if c.WonAt == nil {
+				c.WonAt = &now
+			}
+			c.LostAt = nil
+		case "lost":
+			if c.LostAt == nil {
+				c.LostAt = &now
+			}
+			c.WonAt = nil
+		default:
+			c.WonAt = nil
+			c.LostAt = nil
+		}
+	}
 	c.UpdatedAt = time.Now().UTC()
 	c.UpdatedBy = actor.ActorID
 	if err := s.repo.Update(ctx, c); err != nil {

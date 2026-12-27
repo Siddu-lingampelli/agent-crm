@@ -40,7 +40,7 @@ func TestContactRepository_CRUD(t *testing.T) {
 		Phone:        "+1-555-0100",
 		JobTitle:     "CTO",
 		CompanyID:    "",
-		OwnerID:      "user-1",
+		OwnerID:      "",
 		Status:       "active",
 		Tags:         []string{"decision-maker"},
 		CustomFields: map[string]any{"source": "referral"},

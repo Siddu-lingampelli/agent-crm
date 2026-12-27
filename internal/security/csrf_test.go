@@ -47,13 +47,21 @@ func TestCSRFMiddlewareDoubleSubmit(t *testing.T) {
 	if w := do("POST", "/api/v1/auth/login", "", ""); w.Code != 204 {
 		t.Fatalf("exempt login blocked: %d", w.Code)
 	}
-	// Bearer-authenticated requests are exempt (MCP API keys).
-	r := httptest.NewRequest("POST", "http://example.com/api/v1/companies/create", nil)
+	// Bearer-authenticated MCP requests are exempt (API keys / OAuth tokens).
+	r := httptest.NewRequest("POST", "http://example.com/mcp", nil)
 	r.Header.Set("Authorization", "Bearer key")
 	w2 := httptest.NewRecorder()
 	handler.ServeHTTP(w2, r)
 	if w2.Code != 204 {
-		t.Fatalf("bearer request blocked: %d", w2.Code)
+		t.Fatalf("bearer /mcp request blocked: %d", w2.Code)
+	}
+	// Bearer header on a non-MCP REST endpoint must NOT bypass CSRF.
+	rREST := httptest.NewRequest("POST", "http://example.com/api/v1/companies/create", nil)
+	rREST.Header.Set("Authorization", "Bearer key")
+	wREST := httptest.NewRecorder()
+	handler.ServeHTTP(wREST, rREST)
+	if wREST.Code != 403 {
+		t.Fatalf("bearer REST request bypassed CSRF: %d", wREST.Code)
 	}
 	// Missing header -> 403.
 	if w := do("POST", "/api/v1/companies/create", token, ""); w.Code != 403 {

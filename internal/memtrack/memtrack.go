@@ -9,6 +9,8 @@ import (
 	"runtime/debug"
 	"sync"
 	"time"
+
+	"crm.local/internal/processmetrics"
 )
 
 // MemoryTracker tracks memory usage over time.
@@ -18,6 +20,7 @@ type MemoryTracker struct {
 	maxSamples int
 	log        *slog.Logger
 	stopCh     chan struct{}
+	stopOnce   sync.Once
 	wg         sync.WaitGroup
 }
 
@@ -48,6 +51,9 @@ func NewMemoryTracker(log *slog.Logger, maxSamples int) *MemoryTracker {
 
 // Start begins periodic memory sampling.
 func (mt *MemoryTracker) Start(ctx context.Context, interval time.Duration) {
+	if interval <= 0 {
+		interval = 5 * time.Second
+	}
 	mt.wg.Add(1)
 	go func() {
 		defer mt.wg.Done()
@@ -70,9 +76,9 @@ func (mt *MemoryTracker) Start(ctx context.Context, interval time.Duration) {
 	}()
 }
 
-// Stop stops the memory tracker.
+// Stop stops the memory tracker. Safe to call multiple times.
 func (mt *MemoryTracker) Stop() {
-	close(mt.stopCh)
+	mt.stopOnce.Do(func() { close(mt.stopCh) })
 	mt.wg.Wait()
 }
 
@@ -176,6 +182,9 @@ type MemoryStats struct {
 func (mt *MemoryTracker) CheckMemoryBudget(normalBudget, heavyBudget, ceilingBudget uint64) (string, bool) {
 	stats := mt.GetStats()
 
+	if stats.SampleCount == 0 {
+		return "unknown", true
+	}
 	if stats.CurrentRSSBytes > ceilingBudget {
 		return "critical", false
 	}
@@ -188,16 +197,13 @@ func (mt *MemoryTracker) CheckMemoryBudget(normalBudget, heavyBudget, ceilingBud
 	return "normal", true
 }
 
-// getRSS returns the process RSS in bytes.
-// This is a platform-specific implementation.
+// getRSS returns real OS resident memory via processmetrics, falling back to HeapSys.
 func getRSS() uint64 {
-	// On Linux, we can read from /proc/self/statm or /proc/self/status
-	// For cross-platform, we use a heuristic based on Go's MemStats
-	// Note: This is an approximation. For accurate RSS, use platform-specific code.
+	if pm, err := processmetrics.Memory(); err == nil && pm.ResidentBytes > 0 {
+		return pm.ResidentBytes
+	}
 	var m runtime.MemStats
 	runtime.ReadMemStats(&m)
-	// HeapSys is the closest approximation to RSS from Go's runtime
-	// In production, you'd want to use platform-specific methods
 	return m.HeapSys
 }
 

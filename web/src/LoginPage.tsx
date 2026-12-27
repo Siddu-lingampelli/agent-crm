@@ -17,7 +17,7 @@ export function LoginPage() {
   const requestedPath =
     typeof location.state?.from === 'string'
       ? location.state.from
-      : location.state?.from?.pathname;
+      : location.state?.from?.pathname || new URLSearchParams(location.search).get('next');
   const from = safeInternalPath(requestedPath, '/dashboard');
 
   useEffect(() => {

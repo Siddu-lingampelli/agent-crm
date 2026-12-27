@@ -125,7 +125,7 @@ func (r *WorkflowRepository) List(ctx context.Context, opts WorkflowListOptions)
 	return NewPage(items, total, limit, offset), nil
 }
 
-// Update modifies a workflow.
+// Update modifies workflow definition fields without clobbering execution stats.
 func (r *WorkflowRepository) Update(ctx context.Context, w *model.Workflow) error {
 	triggerConfig, _ := json.Marshal(w.TriggerConfig)
 	steps, _ := json.Marshal(w.Steps)
@@ -133,12 +133,10 @@ func (r *WorkflowRepository) Update(ctx context.Context, w *model.Workflow) erro
 	_, err := r.db.ExecContext(ctx, `
         UPDATE workflows SET
             name = ?, description = ?, trigger_type = ?, trigger_config = ?, steps = ?,
-            status = ?, created_by = ?, updated_by = ?, last_run_at = ?, next_run_at = ?,
-            run_count = ?, success_count = ?, failure_count = ?, updated_at = ?
-        WHERE id = ?`,
+            status = ?, updated_by = ?, next_run_at = ?, updated_at = ?
+        WHERE id = ? AND workspace_id = ? AND archived_at IS NULL`,
 		w.Name, w.Description, w.TriggerType, triggerConfig, steps,
-		w.Status, w.CreatedBy, w.UpdatedBy, w.LastRunAt, w.NextRunAt,
-		w.RunCount, w.SuccessCount, w.FailureCount, w.UpdatedAt, w.ID)
+		w.Status, w.UpdatedBy, w.NextRunAt, w.UpdatedAt, w.ID, w.WorkspaceID)
 	if err != nil {
 		return fmt.Errorf("update workflow: %w", err)
 	}
@@ -148,7 +146,7 @@ func (r *WorkflowRepository) Update(ctx context.Context, w *model.Workflow) erro
 // Archive soft-deletes a workflow.
 func (r *WorkflowRepository) Archive(ctx context.Context, id string, now string) error {
 	_, err := r.db.ExecContext(ctx,
-		`UPDATE workflows SET archived_at = ?, updated_at = ? WHERE id = ?`, now, now, id)
+		`UPDATE workflows SET archived_at = ?, updated_at = ? WHERE id = ? AND archived_at IS NULL`, now, now, id)
 	if err != nil {
 		return fmt.Errorf("archive workflow: %w", err)
 	}
@@ -201,7 +199,7 @@ func (r *WorkflowRepository) UpdateExecution(ctx context.Context, e *model.Execu
 }
 
 // ListExecutions returns executions for a workflow.
-func (r *WorkflowRepository) ListExecutions(ctx context.Context, workspaceID, workflowID string, limit, offset int) ([]model.Execution, error) {
+func (r *WorkflowRepository) ListExecutions(ctx context.Context, workspaceID, workflowID, status string, limit, offset int) ([]model.Execution, error) {
 	var args []any
 	sqlText := `SELECT ` + executionsColumns + ` FROM workflow_executions WHERE workspace_id = ?`
 	args = append(args, workspaceID)
@@ -209,6 +207,10 @@ func (r *WorkflowRepository) ListExecutions(ctx context.Context, workspaceID, wo
 	if workflowID != "" {
 		sqlText += ` AND workflow_id = ?`
 		args = append(args, workflowID)
+	}
+	if status != "" {
+		sqlText += ` AND status = ?`
+		args = append(args, status)
 	}
 
 	limit = ClampLimit(limit)

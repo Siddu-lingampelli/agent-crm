@@ -1,13 +1,17 @@
-# Renders deployment.yaml with real values for ${VERSION}, ${BUILD_ID}, ${GIT_SHA}.
+# Renders deployment.yaml with real image tag via kustomize images transform.
 # Usage:
-#   export VERSION=1.2.3 BUILD_ID=ci-42 GIT_SHA=$(git rev-parse HEAD)
 #   kubectl kustomize k8s/ | kubectl apply -f -
-# or: envsubst < k8s/deployment.yaml | kubectl apply -f -
+#   (override tag with: cd k8s && kustomize edit set image crm=crm:1.2.3)
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 
 resources:
   - deployment.yaml
+
+images:
+  - name: crm
+    newName: crm
+    newTag: latest
 
 replacements:
   - source:
@@ -16,15 +20,9 @@ replacements:
       fieldPath: data.CRM_SERVER_VERSION
     targets:
       - select:
-          kind: ConfigMap
-          name: crm-config
-        fieldPaths:
-          - data.CRM_SERVER_VERSION
-      - select:
           kind: Deployment
           name: crm
         fieldPaths:
           - metadata.labels.version
           - spec.template.metadata.labels.version
-          - spec.template.spec.containers.[name=crm].image
           - spec.template.spec.containers.[name=crm].env.[name=VERSION].value

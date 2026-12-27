@@ -256,3 +256,19 @@ func TestAuditLogsRemainsWorkspaceScoped(t *testing.T) {
 		t.Fatalf("audit listing leaked another workspace's row: %s", body)
 	}
 }
+
+func TestAdminEmailAllowlistEmptyFailsClosedOnMultiUserDB(t *testing.T) {
+	h, database := adminTestHandler(t)
+	if _, err := database.SQL().Exec(
+		`INSERT INTO users (id, workspace_id, email, password_hash, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)`,
+		"second-user", adminTestWorkspace, "second@example.com", "x",
+		"2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z"); err != nil {
+		t.Fatalf("seed second user: %v", err)
+	}
+	actor := permissions.AuthContext{ActorType: "user", ActorID: "plain-user", WorkspaceID: adminTestWorkspace, Scopes: auth.OwnerScopes()}
+	rec := httptest.NewRecorder()
+	h.BackupDownload(rec, authedRequest(http.MethodGet, "/admin/backup/download", actor))
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("multi-user DB with empty admin allowlist allowed backup download: got %d, want 403", rec.Code)
+	}
+}

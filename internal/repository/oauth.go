@@ -3,7 +3,9 @@ package repository
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -21,7 +23,15 @@ type OAuthRepository struct {
 // NewOAuthRepository returns a repository over db.
 func NewOAuthRepository(db *sql.DB) *OAuthRepository { return &OAuthRepository{db: db} }
 
+func hashAuthCode(code string) string {
+	sum := sha256.Sum256([]byte(code))
+	return hex.EncodeToString(sum[:])
+}
+
 func jsonList(v []string) string {
+	if v == nil {
+		return "[]"
+	}
 	b, _ := json.Marshal(v)
 	return string(b)
 }
@@ -77,7 +87,7 @@ func (r *OAuthRepository) CreateAuthorizationCode(ctx context.Context, a *model.
 	_, err := r.db.ExecContext(ctx, `
 		INSERT INTO oauth_authorization_codes (code, client_id, workspace_id, user_id, redirect_uri, code_challenge, code_challenge_method, scopes, expires_at, created_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		a.Code, a.ClientID, a.WorkspaceID, a.UserID, a.RedirectURI,
+		hashAuthCode(a.Code), a.ClientID, a.WorkspaceID, a.UserID, a.RedirectURI,
 		a.CodeChallenge, a.CodeChallengeMethod, jsonList(a.Scopes),
 		a.ExpiresAt.UTC().Format(time.RFC3339Nano), a.CreatedAt.UTC().Format(time.RFC3339Nano))
 	if err != nil {
@@ -86,14 +96,15 @@ func (r *OAuthRepository) CreateAuthorizationCode(ctx context.Context, a *model.
 	return nil
 }
 
-// ConsumeAuthorizationCode atomically marks a code used and returns it.
+// ConsumeAuthorizationCode atomically marks a hashed code used and returns it.
 // It fails if the code is missing, expired, or already used. Timestamps are
 // compared as julianday values because the driver stores them as TEXT.
 func (r *OAuthRepository) ConsumeAuthorizationCode(ctx context.Context, code, clientID string) (*model.OAuthAuthorizationCode, error) {
+	hashed := hashAuthCode(code)
 	res, err := r.db.ExecContext(ctx, `
-		UPDATE oauth_authorization_codes SET used_at = datetime('now')
+		UPDATE oauth_authorization_codes SET used_at = ?
 		WHERE code = ? AND client_id = ? AND used_at IS NULL AND julianday(expires_at) > julianday('now')`,
-		code, clientID)
+		time.Now().UTC().Format(time.RFC3339Nano), hashed, clientID)
 	if err != nil {
 		return nil, fmt.Errorf("consume auth code: %w", err)
 	}
@@ -108,7 +119,7 @@ func (r *OAuthRepository) ConsumeAuthorizationCode(ctx context.Context, code, cl
 	var scopes, expiresAt, createdAt string
 	err = r.db.QueryRowContext(ctx, `
 		SELECT code, client_id, workspace_id, user_id, redirect_uri, code_challenge, code_challenge_method, scopes, expires_at, created_at
-		FROM oauth_authorization_codes WHERE code = ?`, code).
+		FROM oauth_authorization_codes WHERE code = ?`, hashed).
 		Scan(&a.Code, &a.ClientID, &a.WorkspaceID, &a.UserID, &a.RedirectURI,
 			&a.CodeChallenge, &a.CodeChallengeMethod, &scopes, &expiresAt, &createdAt)
 	if err != nil {
@@ -146,14 +157,19 @@ func (r *OAuthRepository) ListClients(ctx context.Context, workspaceID string, l
 	return out, rows.Err()
 }
 
-// DeleteClient removes an OAuth client (and any issued tokens for it) within a workspace.
+// DeleteClient removes an OAuth client, its authorization codes, and any issued tokens atomically.
 func (r *OAuthRepository) DeleteClient(ctx context.Context, workspaceID, idOrClientID string) (bool, error) {
 	cID := strings.TrimSpace(idOrClientID)
 	if cID == "" {
 		return false, nil
 	}
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, fmt.Errorf("begin delete oauth client: %w", err)
+	}
+	defer tx.Rollback()
 	var resolvedClientID string
-	err := r.db.QueryRowContext(ctx,
+	err = tx.QueryRowContext(ctx,
 		`SELECT client_id FROM oauth_clients WHERE workspace_id = ? AND (id = ? OR client_id = ?) LIMIT 1`,
 		workspaceID, cID, cID).Scan(&resolvedClientID)
 	if err != nil {
@@ -162,12 +178,23 @@ func (r *OAuthRepository) DeleteClient(ctx context.Context, workspaceID, idOrCli
 		}
 		return false, fmt.Errorf("lookup oauth client: %w", err)
 	}
-	_, _ = r.db.ExecContext(ctx, `DELETE FROM oauth_access_tokens WHERE workspace_id = ? AND client_id = ?`, workspaceID, resolvedClientID)
-	res, err := r.db.ExecContext(ctx, `DELETE FROM oauth_clients WHERE workspace_id = ? AND client_id = ?`, workspaceID, resolvedClientID)
+	if _, err := tx.ExecContext(ctx, `DELETE FROM oauth_authorization_codes WHERE workspace_id = ? AND client_id = ?`, workspaceID, resolvedClientID); err != nil {
+		return false, fmt.Errorf("delete oauth auth codes: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM oauth_access_tokens WHERE workspace_id = ? AND client_id = ?`, workspaceID, resolvedClientID); err != nil {
+		return false, fmt.Errorf("delete oauth access tokens: %w", err)
+	}
+	res, err := tx.ExecContext(ctx, `DELETE FROM oauth_clients WHERE workspace_id = ? AND client_id = ?`, workspaceID, resolvedClientID)
 	if err != nil {
 		return false, fmt.Errorf("delete oauth client: %w", err)
 	}
-	n, _ := res.RowsAffected()
+	n, err := res.RowsAffected()
+	if err != nil {
+		return false, err
+	}
+	if err := tx.Commit(); err != nil {
+		return false, fmt.Errorf("commit delete oauth client: %w", err)
+	}
 	return n > 0, nil
 }
 
@@ -242,17 +269,18 @@ func (r *OAuthRepository) CreateAccessToken(ctx context.Context, t *model.OAuthA
 	return nil
 }
 
-// GetAccessToken looks up a live token by its hash.
+// GetAccessToken looks up a live (unrevoked, unexpired) token by its hash in one query.
 func (r *OAuthRepository) GetAccessToken(ctx context.Context, tokenHash string) (*model.OAuthAccessToken, error) {
 	var t model.OAuthAccessToken
 	var scopes, expiresAt, createdAt string
 	var revoked sql.NullString
 	err := r.db.QueryRowContext(ctx, `
 		SELECT token_hash, token_type, client_id, workspace_id, user_id, scopes, expires_at, revoked_at, created_at
-		FROM oauth_access_tokens WHERE token_hash = ?`, tokenHash).
+		FROM oauth_access_tokens
+		WHERE token_hash = ? AND revoked_at IS NULL AND julianday(expires_at) > julianday('now')`, tokenHash).
 		Scan(&t.TokenHash, &t.TokenType, &t.ClientID, &t.WorkspaceID, &t.UserID, &scopes, &expiresAt, &revoked, &createdAt)
 	if err == sql.ErrNoRows {
-		return nil, nil
+		return nil, fmt.Errorf("token revoked or expired")
 	}
 	if err != nil {
 		return nil, fmt.Errorf("get access token: %w", err)
@@ -266,17 +294,37 @@ func (r *OAuthRepository) GetAccessToken(ctx context.Context, tokenHash string) 
 			t.RevokedAt = &parsed
 		}
 	}
-	if t.RevokedAt != nil || time.Now().UTC().After(t.ExpiresAt) {
-		return nil, fmt.Errorf("token revoked or expired")
+	return &t, nil
+}
+
+// ConsumeRefreshToken atomically revokes a live refresh token for clientID and returns it.
+func (r *OAuthRepository) ConsumeRefreshToken(ctx context.Context, tokenHash, clientID string) (*model.OAuthAccessToken, error) {
+	res, err := r.db.ExecContext(ctx, `
+		UPDATE oauth_access_tokens SET revoked_at = ?
+		WHERE token_hash = ? AND token_type = 'refresh' AND client_id = ? AND revoked_at IS NULL AND julianday(expires_at) > julianday('now')`,
+		time.Now().UTC().Format(time.RFC3339Nano), tokenHash, clientID)
+	if err != nil {
+		return nil, fmt.Errorf("consume refresh token: %w", err)
 	}
-	// token must be a live (unrevoked) row: re-check via julianday comparison
-	var live int
-	if err := r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM oauth_access_tokens WHERE token_hash = ? AND revoked_at IS NULL AND julianday(expires_at) > julianday('now')`, tokenHash).Scan(&live); err != nil {
-		return nil, fmt.Errorf("get access token: %w", err)
+	n, err := res.RowsAffected()
+	if err != nil {
+		return nil, err
 	}
-	if live == 0 {
-		return nil, fmt.Errorf("token revoked or expired")
+	if n != 1 {
+		return nil, fmt.Errorf("invalid or expired refresh token")
 	}
+	var t model.OAuthAccessToken
+	var scopes, expiresAt, createdAt string
+	err = r.db.QueryRowContext(ctx, `
+		SELECT token_hash, token_type, client_id, workspace_id, user_id, scopes, expires_at, created_at
+		FROM oauth_access_tokens WHERE token_hash = ?`, tokenHash).
+		Scan(&t.TokenHash, &t.TokenType, &t.ClientID, &t.WorkspaceID, &t.UserID, &scopes, &expiresAt, &createdAt)
+	if err != nil {
+		return nil, fmt.Errorf("load refresh token: %w", err)
+	}
+	t.Scopes = parseList(scopes)
+	t.ExpiresAt, _ = time.Parse(time.RFC3339Nano, expiresAt)
+	t.CreatedAt, _ = time.Parse(time.RFC3339Nano, createdAt)
 	return &t, nil
 }
 
@@ -313,7 +361,10 @@ func (r *OAuthRepository) RevokeOrDeleteAccessTokenByPrefix(ctx context.Context,
 	if err != nil {
 		return false, fmt.Errorf("update oauth access token: %w", err)
 	}
-	n, _ := res.RowsAffected()
+	n, err := res.RowsAffected()
+	if err != nil {
+		return false, err
+	}
 	return n > 0, nil
 }
 

@@ -22,7 +22,12 @@ scrape_configs:
     static_configs:
       - targets: ['localhost:9090']
 
-  # CRM application metrics
+  # CRM application metrics (Docker Compose static target)
+  - job_name: 'crm-compose'
+    static_configs:
+      - targets: ['crm:8080']
+
+  # CRM application metrics (Kubernetes pod discovery)
   - job_name: 'crm'
     kubernetes_sd_configs:
       - role: pod
@@ -59,21 +64,18 @@ scrape_configs:
       - action: labelmap
         regex: __meta_kubernetes_node_label_(.+)
 
-  # cAdvisor for container metrics
+  # cAdvisor for container metrics (served via kubelet /metrics/cadvisor on 10250)
   - job_name: 'cadvisor'
     kubernetes_sd_configs:
       - role: node
     scheme: https
+    metrics_path: /metrics/cadvisor
     tls_config:
       ca_file: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
     bearer_token_file: /var/run/secrets/kubernetes.io/serviceaccount/token
     relabel_configs:
       - action: labelmap
         regex: __meta_kubernetes_node_label_(.+)
-      - source_labels: [__address__]
-        regex: '(.*):10250'
-        replacement: '${1}:10255'
-        target_label: __address__
 
   # Kubernetes API server
   - job_name: 'kubernetes-apiservers'

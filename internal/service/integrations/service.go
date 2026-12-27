@@ -284,31 +284,47 @@ func (s *Service) getOwned(ctx context.Context, actor permissions.AuthContext, i
 	return integration, nil
 }
 
-// validateSyncURLs applies SSRF validation to configured integration URLs.
+// validateSyncURLs recursively validates URL-valued config fields against SSRF.
 func validateSyncURLs(integration *model.Integration, log *slog.Logger) error {
-	var config map[string]any
+	var config any
 	if err := json.Unmarshal([]byte(integration.Config), &config); err != nil {
-		return nil
-	}
-	urls, ok := config["urls"].([]any)
-	if !ok {
-		return nil
+		return fmt.Errorf("invalid integration config JSON: %w", err)
 	}
 	secConfig := security.SecurityConfig{
 		SSRFBlockPrivateIPs: true,
 		SSRFAllowedCIDRs:    []string{},
 	}
-	for _, u := range urls {
-		urlStr, ok := u.(string)
-		if !ok {
-			continue
+	var walk func(key string, v any) error
+	walk = func(key string, v any) error {
+		switch x := v.(type) {
+		case map[string]any:
+			for k, child := range x {
+				if err := walk(strings.ToLower(k), child); err != nil {
+					return err
+				}
+			}
+		case []any:
+			for _, child := range x {
+				if err := walk(key, child); err != nil {
+					return err
+				}
+			}
+		case string:
+			trimmed := strings.TrimSpace(x)
+			isURLKey := strings.Contains(key, "url") || strings.Contains(key, "endpoint") || key == "host" || key == "uri"
+			if isURLKey || strings.HasPrefix(strings.ToLower(trimmed), "http://") || strings.HasPrefix(strings.ToLower(trimmed), "https://") {
+				if trimmed == "" {
+					return nil
+				}
+				if err := security.ValidateSSRFURL(trimmed, secConfig); err != nil {
+					log.Warn("integration URL blocked by SSRF protection", "id", integration.ID, "url", trimmed, "error", err)
+					return fmt.Errorf("integration URL blocked by SSRF protection: %w", err)
+				}
+			}
 		}
-		if err := security.ValidateSSRFURL(urlStr, secConfig); err != nil {
-			log.Warn("integration URL blocked by SSRF protection", "id", integration.ID, "url", urlStr, "error", err)
-			return fmt.Errorf("integration URL blocked by SSRF protection: %w", err)
-		}
+		return nil
 	}
-	return nil
+	return walk("", config)
 }
 
 // recordLog writes one sync log row; logging failures never mask the result.

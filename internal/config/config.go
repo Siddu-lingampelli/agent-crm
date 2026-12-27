@@ -169,8 +169,13 @@ func Load() (Config, error) {
 	if err := loadSecurityEnvironment(&cfg.Security); err != nil {
 		return cfg, err
 	}
-	if strings.EqualFold(cfg.Server.Env, "production") && os.Getenv("CRM_SECURITY_SESSION_COOKIE_SECURE") == "" {
-		cfg.Security.SessionCookieSecure = true
+	if !IsLocalEnv(cfg.Server.Env) {
+		if strings.TrimSpace(os.Getenv("CRM_SECURITY_SESSION_COOKIE_SECURE")) == "" {
+			cfg.Security.SessionCookieSecure = true
+		}
+		if strings.TrimSpace(os.Getenv("CRM_ALLOW_REGISTRATION")) == "" {
+			cfg.Security.AllowRegistration = false
+		}
 	}
 
 	if err := cfg.Validate(); err != nil {
@@ -178,6 +183,30 @@ func Load() (Config, error) {
 	}
 
 	return cfg, nil
+}
+
+// IsLocalEnv reports whether env is explicitly a local development environment.
+// All other values (production, staging, prod, or unknown) get strict security gates.
+func IsLocalEnv(env string) bool {
+	switch strings.ToLower(strings.TrimSpace(env)) {
+	case "development", "local", "test":
+		return true
+	default:
+		return false
+	}
+}
+
+func isLoopbackOrUnspecifiedOrigin(origin string) bool {
+	u, err := url.Parse(origin)
+	if err != nil {
+		return false
+	}
+	host := strings.ToLower(u.Hostname())
+	if host == "localhost" || strings.HasSuffix(host, ".localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && (ip.IsLoopback() || ip.IsUnspecified())
 }
 
 // Validate checks configuration invariants.
@@ -209,7 +238,7 @@ func (c Config) Validate() error {
 		return fmt.Errorf("log.format must be text or json, got %q", c.Log.Format)
 	}
 	switch strings.ToLower(c.Log.Level) {
-	case "debug", "info", "warn", "error":
+	case "debug", "info", "warn", "warning", "error":
 	default:
 		return fmt.Errorf("log.level must be debug, info, warn or error, got %q", c.Log.Level)
 	}
@@ -273,34 +302,40 @@ func (c Config) Validate() error {
 	default:
 		return fmt.Errorf("invalid session cookie SameSite")
 	}
-	if strings.EqualFold(c.Server.Env, "production") && !c.Security.CSRFEnabled {
-		return fmt.Errorf("production requires CSRF protection")
+	if c.Database.BusyTimeout <= 0 || c.Database.ConnMaxLifetime <= 0 {
+		return fmt.Errorf("database.busy_timeout and database.conn_max_lifetime must be positive")
 	}
-	// The default CORS set is the Vite dev origins, and it pairs with
-	// AllowCredentials: true. A production deployment that never overrides it
-	// would silently trust the dev server with credentialed requests, so refuse to
-	// boot rather than leave that to an operator noticing the setting.
-	if strings.EqualFold(c.Server.Env, "production") && c.Security.CORSAllowCredentials {
+	if strings.TrimSpace(c.Security.CSRFHeaderName) == "" || strings.TrimSpace(c.Security.CSRFCookieName) == "" {
+		return fmt.Errorf("security CSRF header and cookie names must not be empty")
+	}
+	strict := !IsLocalEnv(c.Server.Env)
+	if strict && !c.Security.CSRFEnabled {
+		return fmt.Errorf("non-local environment %q requires CSRF protection", c.Server.Env)
+	}
+	if strict && c.Security.MailInsecureSkipVerify {
+		return fmt.Errorf("non-local environment %q forbids CRM_MAIL_INSECURE_SKIP_VERIFY", c.Server.Env)
+	}
+	if strict && c.Security.CORSAllowCredentials {
 		for _, origin := range c.Security.CORSAllowedOrigins {
-			if strings.HasPrefix(strings.ToLower(origin), "http://localhost") || strings.HasPrefix(strings.ToLower(origin), "http://127.0.0.1") {
-				return fmt.Errorf("production must not allow credentialed CORS from a localhost origin (%s); set CRM_SECURITY_CORS_ORIGINS to the real frontend origin", origin)
+			if isLoopbackOrUnspecifiedOrigin(origin) {
+				return fmt.Errorf("non-local environment %q must not allow credentialed CORS from a localhost/loopback origin (%s); set CRM_SECURITY_CORS_ORIGINS to the real frontend origin", c.Server.Env, origin)
 			}
 		}
 	}
-	if strings.EqualFold(c.Server.Env, "production") && c.Security.HTTPClientSkipVerify {
-		return fmt.Errorf("production requires verified TLS for outbound HTTP clients")
+	if strict && !c.Security.SessionCookieSecure {
+		return fmt.Errorf("non-local environment %q requires secure session cookies", c.Server.Env)
 	}
-	if strings.EqualFold(c.Server.Env, "production") && !c.Security.SessionCookieSecure {
-		return fmt.Errorf("production requires secure session cookies")
+	if strict && len(strings.TrimSpace(c.Security.OAuthSecret)) < 32 {
+		return fmt.Errorf("non-local environment %q requires security.oauth_secret of at least 32 characters (set CRM_OAUTH_SECRET)", c.Server.Env)
 	}
-	if strings.EqualFold(c.Server.Env, "production") && strings.TrimSpace(c.Security.OAuthSecret) == "" {
-		// Without an explicit secret the server silently derives a low-entropy
-		// HMAC key from the database path, so every JWT it mints is forgeable by
-		// anyone who can guess that path. Fail closed instead.
-		return fmt.Errorf("production requires security.oauth_secret (set CRM_OAUTH_SECRET)")
+	if strict && strings.TrimSpace(c.Security.AdminEmails) == "" {
+		return fmt.Errorf("non-local environment %q requires security.admin_emails (set CRM_SECURITY_ADMIN_EMAILS)", c.Server.Env)
 	}
-	if strings.EqualFold(c.Server.Env, "production") && strings.TrimSpace(c.Security.AdminEmails) == "" {
-		return fmt.Errorf("production requires security.admin_emails (set CRM_SECURITY_ADMIN_EMAILS)")
+	if strings.TrimSpace(c.Security.OAuthIssuer) != "" {
+		u, err := url.Parse(strings.TrimSpace(c.Security.OAuthIssuer))
+		if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+			return fmt.Errorf("invalid security.oauth_issuer %q", c.Security.OAuthIssuer)
+		}
 	}
 	for _, origin := range c.Security.CORSAllowedOrigins {
 		if origin == "*" {
@@ -317,6 +352,13 @@ func (c Config) Validate() error {
 	for _, cidr := range append(append([]string{}, c.Security.SSRFAllowedCIDRs...), c.Security.HTTPClientAllowedCIDRs...) {
 		if _, _, err := net.ParseCIDR(cidr); err != nil {
 			return fmt.Errorf("invalid allowed CIDR %q", cidr)
+		}
+	}
+	for _, proxy := range c.Security.TrustedProxies {
+		if net.ParseIP(proxy) == nil {
+			if _, _, err := net.ParseCIDR(proxy); err != nil {
+				return fmt.Errorf("invalid trusted proxy %q (must be IP or CIDR)", proxy)
+			}
 		}
 	}
 	if c.HTTP.ReadTimeout <= 0 || c.HTTP.WriteTimeout <= 0 || c.HTTP.IdleTimeout <= 0 || c.HTTP.ShutdownTimeout <= 0 {

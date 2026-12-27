@@ -104,8 +104,8 @@ func OwnerBootstrap(ctx context.Context, database *db.DB, email, password string
 	if normalized == "" {
 		return errors.New("email is required")
 	}
-	if len(password) < 8 {
-		return errors.New("password must be at least 8 characters")
+	if len(strings.TrimSpace(password)) < 8 || len(password) > 4096 {
+		return errors.New("password must be between 8 and 4096 characters")
 	}
 
 	return database.Transaction(ctx, func(tx *sql.Tx) error {
@@ -176,14 +176,14 @@ func LoginWithOptions(ctx context.Context, database *db.DB, email, password stri
 		`SELECT id, password_hash FROM users WHERE LOWER(email) = ?`, normalized).Scan(&userID, &hash)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			_, _ = VerifyArgon2(dummyArgon2Hash, password)
+			_, _ = VerifyArgon2Context(ctx, dummyArgon2Hash, password)
 			result.Reason = "invalid credentials"
 			return result, nil
 		}
 		return result, fmt.Errorf("lookup user: %w", err)
 	}
 
-	ok, err := VerifyArgon2(hash, password)
+	ok, err := VerifyArgon2Context(ctx, hash, password)
 	if err != nil {
 		return result, fmt.Errorf("verify: %w", err)
 	}
@@ -251,12 +251,20 @@ type RegisterResult struct {
 }
 
 // Register creates a new account with its own isolated workspace and
-// immediately logs the user in. All operations run in a single transaction
-// so the workspace, pipelines, user, and session are atomic.
+// immediately logs the user in using DefaultSessionOptions().
 func Register(ctx context.Context, database *db.DB, name, email, password string) (RegisterResult, error) {
+	return RegisterWithOptions(ctx, database, name, email, password, DefaultSessionOptions())
+}
+
+// RegisterWithOptions creates a new account with its own isolated workspace and
+// immediately logs the user in using options.MaxAge.
+func RegisterWithOptions(ctx context.Context, database *db.DB, name, email, password string, options SessionOptions) (RegisterResult, error) {
 	var result RegisterResult
 	if database == nil {
 		return result, errors.New("database is nil")
+	}
+	if options.MaxAge <= 0 {
+		options = DefaultSessionOptions()
 	}
 	normalizedEmail := normalizeEmail(email)
 	if normalizedEmail == "" {
@@ -276,7 +284,7 @@ func Register(ctx context.Context, database *db.DB, name, email, password string
 		return result, nil
 	}
 
-	hash, err := HashArgon2(password)
+	hash, err := HashArgon2Context(ctx, password)
 	if err != nil {
 		return result, fmt.Errorf("hash: %w", err)
 	}
@@ -296,7 +304,7 @@ func Register(ctx context.Context, database *db.DB, name, email, password string
 		workspaceID, strings.TrimSpace(name)+"'s Workspace", now); err != nil {
 		return result, fmt.Errorf("create workspace: %w", err)
 	}
-	log.Printf("register: workspace created id=%s name=%s", workspaceID, strings.TrimSpace(name)+"'s Workspace")
+	log.Printf("register: workspace created id=%s", workspaceID)
 
 	// 2) Seed default pipeline + stages for this workspace
 	pipelineID := "pipeline_default_" + workspaceID
@@ -341,7 +349,7 @@ func Register(ctx context.Context, database *db.DB, name, email, password string
 		return result, err
 	}
 	token := hex.EncodeToString(random[:])
-	expiresAt := time.Now().UTC().Add(DefaultSessionOptions().MaxAge)
+	expiresAt := time.Now().UTC().Add(options.MaxAge)
 	if _, err := tx.ExecContext(ctx,
 		"DELETE FROM sessions WHERE expires_at <= ?", time.Now().UTC().Format(time.RFC3339)); err != nil {
 		return result, fmt.Errorf("clean sessions: %w", err)
@@ -395,6 +403,11 @@ func SessionMiddleware(db *db.DB, log *slog.Logger, configured ...SessionOptions
 
 			userID, err := ValidateSession(r.Context(), db, cookie.Value)
 			if err != nil {
+				if isMCPEndpoint {
+					// Let handleMCP issue the RFC 9728 WWW-Authenticate 401 challenge.
+					next.ServeHTTP(w, r)
+					return
+				}
 				http.Error(w, "unauthorized", http.StatusUnauthorized)
 				return
 			}

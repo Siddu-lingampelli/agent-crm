@@ -136,7 +136,7 @@ function WorkflowEditor({ workflow, onClose, onSaved }: { workflow: Workflow | n
                 onClick={() =>
                   setSteps((previous) => [
                     ...previous,
-                    { id: crypto.randomUUID(), name: '', type: 'delay', config: '{\n  "duration": "1s"\n}', order: previous.length },
+                    { id: makeStepId(), name: '', type: 'delay', config: '{\n  "duration": "1s"\n}', order: previous.length },
                   ])
                 }
               >
@@ -201,16 +201,28 @@ function WorkflowEditor({ workflow, onClose, onSaved }: { workflow: Workflow | n
   );
 }
 
+function makeStepId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `step-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
 function ExecutionHistory({ workflowId, workflows }: { workflowId: string; workflows: Workflow[] }) {
   const [filter, setFilter] = useState(workflowId);
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<WorkflowExecution | null>(null);
+  const allWorkflows = useAdminData(
+    () => api.workflows.list({ limit: 200, sort: 'name', order: 'asc' }),
+    'workflows:all-lookup',
+  );
+  const lookup = allWorkflows.data?.items?.length ? allWorkflows.data.items : workflows;
   const resource = useAdminData(
     () => api.workflows.listExecutions({ workflow_id: filter || undefined, limit: 26, offset: (page - 1) * 25 }),
     `executions:${filter}:${page}`,
   );
   const rows = (resource.data ?? []).slice(0, 25);
-  const names = new Map(workflows.map((workflow) => [workflow.id, workflow.name]));
+  const names = new Map(lookup.map((workflow) => [workflow.id, workflow.name]));
 
   return (
     <div className="flex flex-col gap-3">
@@ -220,7 +232,7 @@ function ExecutionHistory({ workflowId, workflows }: { workflowId: string; workf
             <label className="hs-inline-filter">
               <select aria-label="Filter executions by workflow" value={filter} onChange={(event) => { setFilter(event.target.value); setPage(1); }}>
                 <option value="">All workflows</option>
-                {workflows.map((workflow) => <option key={workflow.id} value={workflow.id}>{workflow.name}</option>)}
+                {lookup.map((workflow) => <option key={workflow.id} value={workflow.id}>{workflow.name}</option>)}
               </select>
               <ChevronDown size={13} />
             </label>

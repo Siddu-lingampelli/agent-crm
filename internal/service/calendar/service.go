@@ -30,7 +30,7 @@ type CreateInput struct {
 	Title       string   `json:"title"`
 	Description string   `json:"description,omitempty"`
 	StartTime   string   `json:"start_time"`
-	EndTime     string   `json:"end_time,omitempty"`
+	EndTime     string   `json:"end_time"`
 	AllDay      bool     `json:"all_day,omitempty"`
 	Location    string   `json:"location,omitempty"`
 	MeetingURL  string   `json:"meeting_url,omitempty"`

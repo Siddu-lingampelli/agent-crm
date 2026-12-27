@@ -26,7 +26,13 @@ type Service struct {
 	log           *slog.Logger
 	encryptionKey string // CRM_ENCRYPTION_KEY; when set, raw API keys are sealed at rest and revealable
 	limitMu       sync.Mutex
-	keyLimits     map[string]*rate.Limiter
+	keyLimits     map[string]*keyRateEntry
+	keyLimitGC    time.Time
+}
+
+type keyRateEntry struct {
+	limiter *rate.Limiter
+	lastHit time.Time
 }
 
 // New returns an agent service.
@@ -36,7 +42,7 @@ func New(agentRepo *repository.AgentRepository, apiKeyRepo *repository.ApiKeyRep
 
 // NewWithEncryption returns an agent service that seals raw API keys with the given key.
 func NewWithEncryption(agentRepo *repository.AgentRepository, apiKeyRepo *repository.ApiKeyRepository, log *slog.Logger, encryptionKey string) *Service {
-	return &Service{agentRepo: agentRepo, apiKeyRepo: apiKeyRepo, log: log, encryptionKey: encryptionKey, keyLimits: make(map[string]*rate.Limiter)}
+	return &Service{agentRepo: agentRepo, apiKeyRepo: apiKeyRepo, log: log, encryptionKey: encryptionKey, keyLimits: make(map[string]*keyRateEntry)}
 }
 
 type CreateAgentInput struct {
@@ -250,6 +256,9 @@ func (s *Service) RestoreAgent(ctx context.Context, actor permissions.AuthContex
 }
 
 func (s *Service) CreateApiKey(ctx context.Context, actor permissions.AuthContext, in CreateApiKeyInput) (string, *model.APIKey, error) {
+	if actor.ActorType != "user" {
+		return "", nil, permissions.ErrScopeDenied
+	}
 	if err := permissions.Authorize(actor, "agents:write"); err != nil {
 		return "", nil, err
 	}
@@ -343,6 +352,9 @@ func (s *Service) GetApiKey(ctx context.Context, actor permissions.AuthContext, 
 // intersects scopes with the agent on every use, so this is belt-and-braces
 // rather than the only line of defence.
 func (s *Service) CreateMCPKey(ctx context.Context, actor permissions.AuthContext, agentID, name string) (string, *model.APIKey, error) {
+	if actor.ActorType != "user" {
+		return "", nil, permissions.ErrScopeDenied
+	}
 	if err := permissions.Authorize(actor, "agents:write"); err != nil {
 		return "", nil, err
 	}
@@ -402,6 +414,9 @@ func (s *Service) CreateMCPKey(ctx context.Context, actor permissions.AuthContex
 // RevealApiKey returns the full raw key for an existing API key (owner-only, agents:write).
 // The raw key is unsealed from key_sealed; legacy keys without sealed material cannot be revealed.
 func (s *Service) RevealApiKey(ctx context.Context, actor permissions.AuthContext, id string) (string, error) {
+	if actor.ActorType != "user" {
+		return "", permissions.ErrScopeDenied
+	}
 	if err := permissions.Authorize(actor, "agents:write"); err != nil {
 		return "", err
 	}
@@ -429,6 +444,9 @@ func (s *Service) RevealApiKey(ctx context.Context, actor permissions.AuthContex
 // RotateApiKey replaces the key material of an existing API key and returns the new raw key.
 // Old key stops working immediately; the new one is sealed at rest and revealable later.
 func (s *Service) RotateApiKey(ctx context.Context, actor permissions.AuthContext, id string) (string, *model.APIKey, error) {
+	if actor.ActorType != "user" {
+		return "", nil, permissions.ErrScopeDenied
+	}
 	if err := permissions.Authorize(actor, "agents:write"); err != nil {
 		return "", nil, err
 	}
@@ -441,6 +459,16 @@ func (s *Service) RotateApiKey(ctx context.Context, actor permissions.AuthContex
 	}
 	if k.RevokedAt != nil {
 		return "", nil, fmt.Errorf("key is revoked")
+	}
+	if k.ExpiresAt != nil && k.ExpiresAt.Before(time.Now().UTC()) {
+		return "", nil, fmt.Errorf("key expired")
+	}
+	agent, err := s.agentRepo.Get(ctx, k.AgentID)
+	if err != nil {
+		return "", nil, err
+	}
+	if agent == nil || !agent.Enabled || agent.WorkspaceID != actor.WorkspaceID {
+		return "", nil, fmt.Errorf("agent is disabled")
 	}
 	rawKey, prefix, hash := repository.GenerateAPIKey()
 	sealed := ""
@@ -477,6 +505,9 @@ func (s *Service) ListApiKeys(ctx context.Context, actor permissions.AuthContext
 }
 
 func (s *Service) UpdateApiKey(ctx context.Context, actor permissions.AuthContext, id string, in UpdateApiKeyInput) (*model.APIKey, error) {
+	if actor.ActorType != "user" {
+		return nil, permissions.ErrScopeDenied
+	}
 	if err := permissions.Authorize(actor, "agents:write"); err != nil {
 		return nil, err
 	}
@@ -487,17 +518,20 @@ func (s *Service) UpdateApiKey(ctx context.Context, actor permissions.AuthContex
 	if k == nil || k.WorkspaceID != actor.WorkspaceID {
 		return nil, fmt.Errorf("not found")
 	}
+	if k.RevokedAt != nil {
+		return nil, fmt.Errorf("key is revoked")
+	}
+	agent, err := s.agentRepo.Get(ctx, k.AgentID)
+	if err != nil {
+		return nil, err
+	}
+	if agent == nil || !agent.Enabled || agent.WorkspaceID != actor.WorkspaceID {
+		return nil, fmt.Errorf("agent is disabled")
+	}
 	if err := validateGrant(actor, in.Scopes, in.RateLimit); err != nil {
 		return nil, err
 	}
 	if in.Scopes != nil {
-		agent, err := s.agentRepo.Get(ctx, k.AgentID)
-		if err != nil {
-			return nil, err
-		}
-		if agent == nil {
-			return nil, permissions.ErrScopeDenied
-		}
 		for _, scope := range in.Scopes {
 			if !permissions.HasScope(agent.Scopes, scope) {
 				return nil, permissions.ErrScopeDenied
@@ -564,6 +598,9 @@ func (s *Service) RevokeApiKey(ctx context.Context, actor permissions.AuthContex
 
 // DeleteApiKey permanently deletes an API key (hard delete).
 func (s *Service) DeleteApiKey(ctx context.Context, actor permissions.AuthContext, id string) error {
+	if actor.ActorType != "user" {
+		return permissions.ErrScopeDenied
+	}
 	if err := permissions.Authorize(actor, "agents:write"); err != nil {
 		return err
 	}
@@ -626,20 +663,35 @@ func (s *Service) ValidateApiKey(ctx context.Context, hash string) (*model.APIKe
 var ErrRateLimited = errors.New("API key rate limit exceeded")
 
 func (s *Service) allowKey(id string, perMinute int) bool {
+	now := time.Now()
 	s.limitMu.Lock()
 	defer s.limitMu.Unlock()
-	if len(s.keyLimits) >= 10000 {
-		if _, exists := s.keyLimits[id]; !exists {
-			id = "overflow"
+	if now.Sub(s.keyLimitGC) > time.Minute || len(s.keyLimits) >= 10000 {
+		s.keyLimitGC = now
+		for k, v := range s.keyLimits {
+			if now.Sub(v.lastHit) > 15*time.Minute {
+				delete(s.keyLimits, k)
+			}
 		}
 	}
-	limiter := s.keyLimits[id]
-	if limiter == nil {
-		limiter = rate.NewLimiter(rate.Limit(perMinute)/60, min(perMinute, 200))
-		s.keyLimits[id] = limiter
-	} else {
-		limiter.SetLimit(rate.Limit(perMinute) / 60)
-		limiter.SetBurst(min(perMinute, 200))
+	isOverflow := false
+	if _, exists := s.keyLimits[id]; !exists && len(s.keyLimits) >= 10000 {
+		id = "overflow"
+		isOverflow = true
 	}
-	return limiter.Allow()
+	entry := s.keyLimits[id]
+	if entry == nil {
+		entry = &keyRateEntry{
+			limiter: rate.NewLimiter(rate.Limit(perMinute)/60, min(perMinute, 200)),
+			lastHit: now,
+		}
+		s.keyLimits[id] = entry
+	} else {
+		entry.lastHit = now
+		if !isOverflow {
+			entry.limiter.SetLimit(rate.Limit(perMinute) / 60)
+			entry.limiter.SetBurst(min(perMinute, 200))
+		}
+	}
+	return entry.limiter.Allow()
 }

@@ -102,14 +102,19 @@ export CRM_HTTP_PORT=8080
 | `CRM_SECURITY_RATE_LIMIT_BURST` | Burst allowance | `200` |
 | `CRM_SECURITY_MAX_REQUEST_BODY` | Max request body (bytes) | `10485760` |
 | `CRM_SECURITY_MAX_UPLOAD_SIZE` | Max upload size (bytes) | `52428800` |
-| `CRM_SECURITY_CORS_ORIGINS` | Allowed CORS origins | `*` |
+| `CRM_SECURITY_CORS_ORIGINS` | Allowed CORS origins (non-localhost HTTPS in non-local envs) | `http://localhost:5173,...` |
 | `CRM_SECURITY_CORS_CREDENTIALS` | Allow credentials | `true` |
+| `CRM_TRUSTED_PROXIES` | Trusted proxy IPs/CIDRs for `X-Forwarded-For` | `""` |
+| `CRM_OAUTH_SECRET` | HMAC key for MCP OAuth JWTs (min 32 chars in non-local envs) | `""` |
+| `CRM_OAUTH_ISSUER` | OAuth 2.1 issuer URL | `CRM_PUBLIC_URL` fallback |
+| `CRM_SECURITY_ADMIN_EMAILS` | Operator email allowlist (required in non-local envs) | `""` |
+| `CRM_ALLOW_REGISTRATION` | Public `POST /api/v1/auth/register` (`false` in non-local envs) | `true` (local) / `false` |
 | `CRM_SECURITY_SSRF_BLOCK_PRIVATE` | Block private IPs | `true` |
 | `CRM_SECURITY_REQUEST_TIMEOUT` | Request timeout | `30s` |
 | `CRM_SECURITY_HTTP_CLIENT_TIMEOUT` | Outbound HTTP timeout | `30s` |
 | `CRM_SECURITY_HTTP_CLIENT_MAX_RESPONSE` | Max response size | `10485760` |
 | `CRM_SECURITY_IDEMPOTENCY_TTL` | Idempotency key TTL | `24h` |
-| `CRM_SECURITY_AUDIT_MAX_SIZE` | Audit log max size | `1048576` |
+| `CRM_SECURITY_AUDIT_MAX_SIZE` | Audit log max size | `65536` |
 | `CRM_SECURITY_AUDIT_MAX_ENTRIES` | Audit log max entries | `10000` |
 | `CRM_SECURITY_SESSION_COOKIE_NAME` | Session cookie name | `crm_session` |
 | `CRM_SECURITY_SESSION_COOKIE_SECURE` | Secure cookies | `true` |
@@ -143,15 +148,7 @@ export GOMEMLIMIT=400MiB
 
 ### Migrations
 
-Migrations run automatically on startup. To run manually:
-
-```bash
-# Using the binary
-./crm migrate
-
-# Check status
-./crm migrate status
-```
+Migrations run automatically on startup via Goose (`db/migrations/`). There is no standalone `./crm migrate` subcommand; inspect the `goose_db_version` table or `GET /api/v1/admin/schema/migrations` to check applied versions.
 
 ### Backup
 
@@ -209,17 +206,24 @@ sqlite3 /app/data/crm.db "PRAGMA wal_checkpoint(TRUNCATE);"
 
 ### Key Metrics
 
+Exported by `GET /metrics` (`internal/metrics/metrics.go`):
+
 | Metric | Description | Alert Threshold |
 |--------|-------------|-----------------|
-| `crm_http_requests_total` | Total HTTP requests | - |
-| `crm_http_request_duration_seconds` | Request latency histogram | P99 > 1s |
-| `crm_memory_rss_bytes` | RSS memory usage | > 400MB |
-| `crm_goroutines_total` | Goroutine count | > 10000 |
-| `crm_database_open_connections` | Open DB connections | > 8 |
-| `crm_jobs_pending` | Pending background jobs | > 100 |
-| `crm_rate_limit_exceeded_total` | Rate limit hits | > 10/s |
-| `crm_ssrf_blocked_total` | SSRF attempts blocked | > 0 |
-| `crm_auth_failed_total` | Failed login attempts | > 5/s |
+| `crm_up` | Process up gauge | `== 0` |
+| `crm_uptime_seconds` | Process uptime | - |
+| `crm_http_requests_total` | Total HTTP requests by method, route, status | > 5% 5xx |
+| `crm_http_request_duration_microseconds_total` | Cumulative request latency (us) | avg > 1s |
+| `crm_http_requests_in_flight` | Concurrent HTTP requests | - |
+| `crm_go_mem_alloc_bytes` | Heap bytes allocated | - |
+| `crm_go_mem_sys_bytes` | Go runtime memory from OS | > 400 MiB |
+| `crm_go_goroutines` | Goroutine count | > 1000 |
+| `crm_go_gc_runs_total` | Completed GC cycles | - |
+| `crm_jobs_enqueued_total` | Enqueued background jobs | - |
+| `crm_jobs_completed_total` | Completed background jobs | - |
+| `crm_jobs_failed_total` | Failed background jobs | > 10% |
+| `crm_mcp_tool_calls_total` | MCP tool calls by registered tool and status | > 10% errors |
+| `crm_mcp_tool_call_duration_microseconds_total` | Cumulative MCP tool latency (us) | - |
 
 ### Prometheus Alerts
 
@@ -320,13 +324,13 @@ location / {
 ### Audit Log Review
 
 ```bash
-# View recent audit logs
-curl -H "Authorization: Bearer $TOKEN" \
-  https://crm.yourdomain.com/api/v1/admin/audit-logs?limit=50
+# View recent audit logs (requires operator session/allowlist)
+curl -b cookies.txt \
+  https://crm.yourdomain.com/api/v1/admin/audit?limit=50
 
 # Search for specific actions
-curl -H "Authorization: Bearer $TOKEN" \
-  "https://crm.yourdomain.com/api/v1/admin/audit-logs?action=delete&start_from=2024-01-01"
+curl -b cookies.txt \
+  "https://crm.yourdomain.com/api/v1/admin/audit?action=delete&start_from=2024-01-01"
 ```
 
 ### Session Management

@@ -126,23 +126,26 @@ func (r *EmailRepository) Update(ctx context.Context, e *model.Email) error {
             related_id = ?, created_by = ?, approved_by = ?, approved_at = ?,
             sent_at = ?, failed_at = ?, error_message = ?, retry_count = ?,
             updated_at = ?
-        WHERE id = ?`,
+        WHERE id = ? AND workspace_id = ?`,
 		e.To, e.CC, e.BCC, e.Subject, e.Body, e.BodyHTML,
 		e.Status, e.Provider, e.ProviderMessageID, e.RelatedType,
 		e.RelatedID, e.CreatedBy, e.ApprovedBy, e.ApprovedAt,
 		e.SentAt, e.FailedAt, e.ErrorMessage, e.RetryCount,
-		e.UpdatedAt, e.ID)
+		e.UpdatedAt, e.ID, e.WorkspaceID)
 	if err != nil {
 		return fmt.Errorf("update email: %w", err)
 	}
 	return nil
 }
 
-// Delete removes an email (draft only).
+// Delete removes a draft email only.
 func (r *EmailRepository) Delete(ctx context.Context, id string) error {
-	_, err := r.db.ExecContext(ctx, `DELETE FROM emails WHERE id = ?`, id)
+	res, err := r.db.ExecContext(ctx, `DELETE FROM emails WHERE id = ? AND status = 'draft'`, id)
 	if err != nil {
 		return fmt.Errorf("delete email: %w", err)
+	}
+	if n, err := res.RowsAffected(); err == nil && n == 0 {
+		return fmt.Errorf("draft email not found")
 	}
 	return nil
 }
@@ -297,15 +300,18 @@ func emailSort(field string) string {
 
 func scanEmail(row *sql.Row) (*model.Email, error) {
 	e := &model.Email{}
+	var cc, bcc, bodyHTML, providerMsgID, relatedType, relatedID, createdBy, approvedBy, errMsg sql.NullString
 	var approvedAt, sentAt, failedAt *string
 	var createdAt, updatedAt string
 	if err := row.Scan(
-		&e.ID, &e.WorkspaceID, &e.To, &e.CC, &e.BCC, &e.Subject, &e.Body, &e.BodyHTML, &e.Status,
-		&e.Provider, &e.ProviderMessageID, &e.RelatedType, &e.RelatedID, &e.CreatedBy,
-		&e.ApprovedBy, &approvedAt, &sentAt, &failedAt, &e.ErrorMessage, &e.RetryCount,
+		&e.ID, &e.WorkspaceID, &e.To, &cc, &bcc, &e.Subject, &e.Body, &bodyHTML, &e.Status,
+		&e.Provider, &providerMsgID, &relatedType, &relatedID, &createdBy,
+		&approvedBy, &approvedAt, &sentAt, &failedAt, &errMsg, &e.RetryCount,
 		&createdAt, &updatedAt); err != nil {
 		return nil, err
 	}
+	e.CC, e.BCC, e.BodyHTML, e.ProviderMessageID = cc.String, bcc.String, bodyHTML.String, providerMsgID.String
+	e.RelatedType, e.RelatedID, e.CreatedBy, e.ApprovedBy, e.ErrorMessage = relatedType.String, relatedID.String, createdBy.String, approvedBy.String, errMsg.String
 	e.CreatedAt = parseTime(createdAt)
 	e.UpdatedAt = parseTime(updatedAt)
 	if approvedAt != nil {
@@ -325,15 +331,18 @@ func scanEmail(row *sql.Row) (*model.Email, error) {
 
 func scanEmailRows(rows *sql.Rows) (*model.Email, error) {
 	e := &model.Email{}
+	var cc, bcc, bodyHTML, providerMsgID, relatedType, relatedID, createdBy, approvedBy, errMsg sql.NullString
 	var approvedAt, sentAt, failedAt *string
 	var createdAt, updatedAt string
 	if err := rows.Scan(
-		&e.ID, &e.WorkspaceID, &e.To, &e.CC, &e.BCC, &e.Subject, &e.Body, &e.BodyHTML, &e.Status,
-		&e.Provider, &e.ProviderMessageID, &e.RelatedType, &e.RelatedID, &e.CreatedBy,
-		&e.ApprovedBy, &approvedAt, &sentAt, &failedAt, &e.ErrorMessage, &e.RetryCount,
+		&e.ID, &e.WorkspaceID, &e.To, &cc, &bcc, &e.Subject, &e.Body, &bodyHTML, &e.Status,
+		&e.Provider, &providerMsgID, &relatedType, &relatedID, &createdBy,
+		&approvedBy, &approvedAt, &sentAt, &failedAt, &errMsg, &e.RetryCount,
 		&createdAt, &updatedAt); err != nil {
 		return nil, err
 	}
+	e.CC, e.BCC, e.BodyHTML, e.ProviderMessageID = cc.String, bcc.String, bodyHTML.String, providerMsgID.String
+	e.RelatedType, e.RelatedID, e.CreatedBy, e.ApprovedBy, e.ErrorMessage = relatedType.String, relatedID.String, createdBy.String, approvedBy.String, errMsg.String
 	e.CreatedAt = parseTime(createdAt)
 	e.UpdatedAt = parseTime(updatedAt)
 	if approvedAt != nil {

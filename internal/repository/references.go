@@ -20,36 +20,48 @@ func validateEntityReferences(ctx context.Context, db referenceQuerier, record a
 	if err := validateEntityInput(record); err != nil {
 		return err
 	}
+	type refCheck struct{ table, id string }
 	var workspace, pipeline, stage, relatedType, relatedID string
-	refs := map[string]string{}
+	var refs []refCheck
+	addRef := func(table, id string) {
+		if id != "" {
+			refs = append(refs, refCheck{table: table, id: id})
+		}
+	}
 	switch v := record.(type) {
 	case *model.Contact:
 		workspace = v.WorkspaceID
-		refs["companies"] = v.CompanyID
+		addRef("companies", v.CompanyID)
+		addRef("users", v.OwnerID)
 	case *model.Company:
 		workspace = v.WorkspaceID
-		refs["users"] = v.OwnerID
+		addRef("users", v.OwnerID)
 	case *model.Lead:
 		workspace = v.WorkspaceID
-		refs["companies"] = v.CompanyID
+		addRef("companies", v.CompanyID)
+		addRef("users", v.OwnerID)
 	case *model.Deal:
 		workspace = v.WorkspaceID
-		refs["companies"] = v.CompanyID
-		refs["contacts"] = v.PrimaryContactID
-		refs["leads"] = v.LeadID
-		refs["pipelines"] = v.PipelineID
+		addRef("companies", v.CompanyID)
+		addRef("contacts", v.PrimaryContactID)
+		addRef("leads", v.LeadID)
+		addRef("pipelines", v.PipelineID)
+		addRef("users", v.OwnerID)
 		pipeline = v.PipelineID
 		stage = v.StageID
 	case *model.Task:
 		workspace = v.WorkspaceID
-		refs["projects"] = v.ProjectID
+		addRef("projects", v.ProjectID)
+		addRef("users", v.AssigneeID)
 		relatedType = v.RelatedType
 		relatedID = v.RelatedID
 	case *model.Project:
 		workspace = v.WorkspaceID
-		refs["companies"] = v.CompanyID
+		addRef("companies", v.CompanyID)
+		addRef("users", v.OwnerID)
 	case *model.CalendarEvent:
 		workspace = v.WorkspaceID
+		addRef("users", v.OrganizerID)
 		relatedType = v.RelatedType
 		relatedID = v.RelatedID
 	case *model.Email:
@@ -64,20 +76,15 @@ func validateEntityReferences(ctx context.Context, db referenceQuerier, record a
 		if table == "" {
 			return ErrInvalidReference
 		}
-		refs[table] = relatedID
+		addRef(table, relatedID)
 	}
-	for table, id := range refs {
-		if id == "" {
-			continue
-		}
-		query := "SELECT COUNT(*) FROM " + table + " WHERE id = ? AND workspace_id = ?"
-		// archives and pipelines are the two tables without the soft-delete column;
-		// users has no archived_at either, since accounts are removed outright.
-		if table != "pipelines" && table != "archives" && table != "users" {
+	for _, ref := range refs {
+		query := "SELECT COUNT(*) FROM " + ref.table + " WHERE id = ? AND workspace_id = ?"
+		if ref.table != "users" {
 			query += " AND archived_at IS NULL"
 		}
 		var count int
-		if err := db.QueryRowContext(ctx, query, id, workspace).Scan(&count); err != nil {
+		if err := db.QueryRowContext(ctx, query, ref.id, workspace).Scan(&count); err != nil {
 			return fmt.Errorf("validate reference: %w", err)
 		}
 		if count != 1 {

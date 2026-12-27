@@ -56,3 +56,23 @@ func TestRegistryExposition(t *testing.T) {
 		t.Fatalf("POST /metrics: %d", w2.Code)
 	}
 }
+
+func TestRegistryBoundsUnknownMCPToolsAndEscapesLabels(t *testing.T) {
+	reg := New()
+	reg.SetKnownMCPTools([]string{"companies.list"})
+	reg.RecordMCPToolCall("companies.list", "ok", 10)
+	reg.RecordMCPToolCall("attacker\"tool\nname", "error", 20)
+
+	w := httptest.NewRecorder()
+	reg.Handler(w, httptest.NewRequest("GET", "http://example.com/metrics", nil))
+	body := w.Body.String()
+	if !strings.Contains(body, `crm_mcp_tool_calls_total{tool="companies.list",status="ok"} 1`) {
+		t.Fatalf("missing known tool metric: %s", body)
+	}
+	if !strings.Contains(body, `crm_mcp_tool_calls_total{tool="unknown",status="error"} 1`) {
+		t.Fatalf("unknown tool was not bucketed: %s", body)
+	}
+	if strings.Contains(body, "attacker") {
+		t.Fatalf("unregistered tool label leaked into metrics: %s", body)
+	}
+}

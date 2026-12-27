@@ -59,19 +59,20 @@ func (h *ExportHandler) ExportCSV(w http.ResponseWriter, r *http.Request) {
 	}
 	rows, err := h.listFn(r.Context(), actor)
 	if err != nil {
+		if writeKnownServiceError(w, err) {
+			return
+		}
 		jsonutil.Error(w, http.StatusInternalServerError, "internal_error", "failed to export records")
 		return
 	}
-	w.Header().Set("Content-Type", "text/csv")
+	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=\"%s-%s.csv\"", h.svcName, time.Now().UTC().Format("20060102-150405")))
 	cw := csv.NewWriter(w)
 	defer cw.Flush()
-	// Header row
 	if err := cw.Write(h.fields); err != nil {
-		jsonutil.Error(w, http.StatusInternalServerError, "internal_error", "cannot write CSV header")
 		return
 	}
-	// Data rows
 	for _, row := range rows {
 		m, err := structToMap(row)
 		if err != nil {
@@ -84,10 +85,21 @@ func (h *ExportHandler) ExportCSV(w http.ResponseWriter, r *http.Request) {
 				record[i] = ""
 				continue
 			}
-			record[i] = spreadsheetSafeCSVCell(fmt.Sprintf("%v", v))
+			switch val := v.(type) {
+			case []any:
+				parts := make([]string, 0, len(val))
+				for _, item := range val {
+					parts = append(parts, fmt.Sprintf("%v", item))
+				}
+				record[i] = spreadsheetSafeCSVCell(strings.Join(parts, ","))
+			case map[string]any:
+				b, _ := json.Marshal(val)
+				record[i] = spreadsheetSafeCSVCell(string(b))
+			default:
+				record[i] = spreadsheetSafeCSVCell(fmt.Sprintf("%v", v))
+			}
 		}
 		if err := cw.Write(record); err != nil {
-			jsonutil.Error(w, http.StatusInternalServerError, "internal_error", "cannot write CSV row")
 			return
 		}
 	}
@@ -169,7 +181,9 @@ func (h *ExportHandler) ImportCSV(w http.ResponseWriter, r *http.Request) {
 		seenFields[field] = struct{}{}
 		headerFields[i] = field
 	}
+	const maxImportRows = 50000
 	var imported, skipped int
+	var rowErrors []string
 	var lastErr error
 	rowNumber := 1
 	for {
@@ -179,10 +193,19 @@ func (h *ExportHandler) ImportCSV(w http.ResponseWriter, r *http.Request) {
 		}
 		if err != nil {
 			lastErr = fmt.Errorf("CSV row %d parse error: %w", rowNumber+1, err)
+			if len(rowErrors) < 10 {
+				rowErrors = append(rowErrors, lastErr.Error())
+			}
 			break
 		}
 		rowNumber++
-		// Build each record from the columns actually present in the file.
+		if rowNumber-1 > maxImportRows {
+			lastErr = fmt.Errorf("CSV exceeds maximum of %d rows", maxImportRows)
+			if len(rowErrors) < 10 {
+				rowErrors = append(rowErrors, lastErr.Error())
+			}
+			break
+		}
 		row := make(map[string]any)
 		blank := true
 		for i, field := range headerFields {
@@ -196,16 +219,27 @@ func (h *ExportHandler) ImportCSV(w http.ResponseWriter, r *http.Request) {
 		if blank {
 			continue
 		}
-		// Create via service
 		if err := h.createFn(r.Context(), actor, row); err != nil {
 			lastErr = fmt.Errorf("failed to create row %d: %w", rowNumber, err)
+			if len(rowErrors) < 10 {
+				rowErrors = append(rowErrors, lastErr.Error())
+			}
 			skipped++
 			continue
 		}
 		imported++
 	}
 	if lastErr != nil {
-		jsonutil.Error(w, http.StatusUnprocessableEntity, "import_failed", fmt.Sprintf("imported %d, skipped %d: %v", imported, skipped, lastErr))
+		w.WriteHeader(http.StatusUnprocessableEntity)
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"error": map[string]any{
+				"code":    "import_failed",
+				"message": fmt.Sprintf("imported %d, skipped %d: %v", imported, skipped, lastErr),
+				"details": rowErrors,
+			},
+			"imported": imported,
+			"skipped":  skipped,
+		})
 		return
 	}
 	jsonutil.Write(w, http.StatusOK, map[string]any{
@@ -332,6 +366,7 @@ func NewLeadsExportHandler(leadSvc *leads.Service) *ExportHandler {
 				Priority:       getString(row, "priority"),
 				EstimatedValue: getInt64Ptr(row, "estimated_value"),
 				Currency:       getString(row, "currency"),
+				LeadScore:      getIntPtr(row, "lead_score"),
 				ExpectedClose:  getString(row, "expected_close"),
 				FollowUpDate:   getString(row, "follow_up_date"),
 				Tags:           getSlice(row, "tags"),
@@ -340,7 +375,7 @@ func NewLeadsExportHandler(leadSvc *leads.Service) *ExportHandler {
 			})
 			return err
 		},
-		[]string{"display_name", "first_name", "last_name", "email", "phone", "company_name", "company_id", "job_title", "status", "source", "owner_id", "priority", "estimated_value", "currency", "expected_close", "follow_up_date", "tags", "description", "qualification"},
+		[]string{"display_name", "first_name", "last_name", "email", "phone", "company_name", "company_id", "job_title", "status", "source", "owner_id", "priority", "estimated_value", "currency", "lead_score", "expected_close", "follow_up_date", "tags", "description", "qualification"},
 	)
 }
 
@@ -357,6 +392,7 @@ func NewDealsExportHandler(dealSvc *deals.Service) *ExportHandler {
 				Name:             getString(row, "name"),
 				PipelineID:       getString(row, "pipeline_id"),
 				StageID:          getString(row, "stage_id"),
+				Amount:           getInt64Ptr(row, "amount"),
 				Currency:         getString(row, "currency"),
 				Probability:      getInt(row, "probability"),
 				ExpectedClose:    getString(row, "expected_close"),
@@ -370,7 +406,7 @@ func NewDealsExportHandler(dealSvc *deals.Service) *ExportHandler {
 			})
 			return err
 		},
-		[]string{"name", "pipeline_id", "stage_id", "currency", "probability", "expected_close", "company_id", "primary_contact_id", "lead_id", "owner_id", "source", "description", "lost_reason"},
+		[]string{"name", "pipeline_id", "stage_id", "amount", "currency", "probability", "expected_close", "company_id", "primary_contact_id", "lead_id", "owner_id", "source", "description", "lost_reason"},
 	)
 }
 
@@ -482,6 +518,18 @@ func getString(row map[string]any, field string) string {
 	return ""
 }
 
+func getIntPtr(row map[string]any, field string) *int {
+	value := strings.TrimSpace(getString(row, field))
+	if value == "" {
+		return nil
+	}
+	parsed, err := strconv.Atoi(value)
+	if err != nil {
+		return nil
+	}
+	return &parsed
+}
+
 func getInt64Ptr(row map[string]any, field string) *int64 {
 	value := strings.TrimSpace(getString(row, field))
 	if value == "" {
@@ -512,6 +560,10 @@ func getInt(row map[string]any, field string) int {
 		switch val := v.(type) {
 		case int:
 			return val
+		case int64:
+			return int(val)
+		case float64:
+			return int(val)
 		case string:
 			n, _ := strconv.Atoi(val)
 			return n
@@ -525,6 +577,14 @@ func getSlice(row map[string]any, field string) []string {
 		switch val := v.(type) {
 		case []string:
 			return val
+		case []any:
+			out := make([]string, 0, len(val))
+			for _, item := range val {
+				if s := strings.TrimSpace(fmt.Sprintf("%v", item)); s != "" {
+					out = append(out, s)
+				}
+			}
+			return out
 		case string:
 			// Comma-separated
 			parts := strings.Split(val, ",")

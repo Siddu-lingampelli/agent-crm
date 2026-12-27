@@ -5,12 +5,14 @@ import (
 	"crm.local/internal/auth"
 	"crm.local/internal/model"
 	"crm.local/internal/repository"
+	"crm.local/internal/security"
 	"crm.local/internal/uuid"
 	"encoding/json"
 	"log/slog"
 	"net/http"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // auditBodyCaptureLimit caps how much of a create response the middleware
@@ -71,9 +73,41 @@ func auditResourceID(body []byte) string {
 	return strings.TrimSpace(envelope.Data.ID)
 }
 
+func truncateUTF8(s string, maxBytes int) string {
+	if len(s) <= maxBytes {
+		return s
+	}
+	for maxBytes > 0 && !utf8.RuneStart(s[maxBytes]) {
+		maxBytes--
+	}
+	return s[:maxBytes]
+}
+
+func auditAction(method, path string) string {
+	trimmed := strings.TrimPrefix(path, "/api/v1/")
+	parts := strings.Split(trimmed, "/")
+	if len(parts) >= 2 && method == http.MethodPost {
+		last := parts[len(parts)-1]
+		switch last {
+		case "create", "approve", "send", "convert", "complete", "execute", "sync", "test", "retry", "import", "apply", "restore", "reveal", "rotate", "gc", "password":
+			return last
+		}
+	}
+	return strings.ToLower(method)
+}
+
 // Record successful REST writes without request bodies, credentials or tokens.
 // Authentication must wrap this middleware so the verified actor is available.
 func AuditMiddleware(repo *repository.AdminRepository, log *slog.Logger) func(http.Handler) http.Handler {
+	return AuditMiddlewareWithOptions(repo, log, nil, auditBodyCaptureLimit)
+}
+
+// AuditMiddlewareWithOptions records successful REST writes with trusted-proxy
+// client IP resolution and a bounded response-body capture limit.
+func AuditMiddlewareWithOptions(repo *repository.AdminRepository, log *slog.Logger, trustedProxies []string, captureLimit int) func(http.Handler) http.Handler {
+	if captureLimit <= 0 || captureLimit > auditBodyCaptureLimit {
+		captureLimit = auditBodyCaptureLimit
+	}
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if (r.Method != "POST" && r.Method != "PATCH" && r.Method != "DELETE" && r.Method != "PUT") || !strings.HasPrefix(r.URL.Path, "/api/v1/") || r.URL.Path == "/api/v1/mcp" {
@@ -94,18 +128,32 @@ func AuditMiddleware(repo *repository.AdminRepository, log *slog.Logger) func(ht
 			}
 			parts := strings.Split(strings.TrimPrefix(r.URL.Path, "/api/v1/"), "/")
 			resource := parts[0]
-			// Updates and deletes carry the id in the path. Creates do not —
-			// they use a verb segment like /deals/create, so the new record's id
-			// only exists in the response body. Reading it keeps create events
-			// attributable to the record they created instead of "post deals"
-			// with no resource.
 			id := r.PathValue("id")
 			if id == "" {
+				id = r.PathValue("hash")
+			}
+			if id == "" {
+				if len(response.body) > captureLimit {
+					response.body = response.body[:captureLimit]
+				}
 				id = auditResourceID(response.body)
 			}
 			ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 2*time.Second)
 			defer cancel()
-			event := &model.AuditLog{ID: uuid.New(), WorkspaceID: actor.WorkspaceID, ActorType: actor.ActorType, ActorID: actor.ActorID, Action: strings.ToLower(r.Method), ResourceType: resource, ResourceID: id, OldValues: "{}", NewValues: "{}", IPAddress: r.RemoteAddr, UserAgent: r.UserAgent()[:min(len(r.UserAgent()), 512)], CreatedAt: time.Now().UTC()}
+			event := &model.AuditLog{
+				ID:           uuid.New(),
+				WorkspaceID:  actor.WorkspaceID,
+				ActorType:    actor.ActorType,
+				ActorID:      actor.ActorID,
+				Action:       auditAction(r.Method, r.URL.Path),
+				ResourceType: resource,
+				ResourceID:   id,
+				OldValues:    "{}",
+				NewValues:    "{}",
+				IPAddress:    security.ClientIP(r, trustedProxies),
+				UserAgent:    truncateUTF8(r.UserAgent(), 512),
+				CreatedAt:    time.Now().UTC(),
+			}
 			if err := repo.CreateAuditLog(ctx, event); err != nil {
 				log.Error("could not persist REST audit event", "error", err, "resource", resource)
 			}

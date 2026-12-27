@@ -17,4 +17,4 @@ The console at `/agent-console` uses the shared CRM palette and a tool-oriented 
 
 The production frontend build and targeted lint pass. Rendering checks covered disconnected, selected-tool, pending, successful, and failed states; history; escaped output; and stylesheet coverage. Transport checks covered malformed arguments, JSON-RPC errors, tool errors, expired sessions, mismatched IDs, plain-text HTTP failures, and network failures.
 
-A live session through the frontend proxy successfully initialized, discovered 77 tools, and executed the read-only `companies.list` tool. No CRM write tools were executed during verification. Browser visual and interaction checks remain unavailable because the browser preview bridge is not connected.
+A live session through the frontend proxy previously initialized, discovered the registered MCP tools (currently 92 tools), and executed the read-only `companies.list` tool. No CRM write tools were executed during verification. Browser visual and interaction checks remain unavailable because the browser preview bridge is not connected.

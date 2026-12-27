@@ -194,12 +194,14 @@ func integrationSort(field string) string {
 
 func scanIntegration(row *sql.Row) (*model.Integration, error) {
 	i := &model.Integration{}
+	var creds, lastSyncAt, lastError sql.NullString
 	var createdAt, updatedAt string
 	if err := row.Scan(
-		&i.ID, &i.WorkspaceID, &i.Name, &i.Provider, &i.Config, &i.Credentials, &i.Status,
-		&i.LastSyncAt, &i.LastError, &i.Enabled, &createdAt, &updatedAt); err != nil {
+		&i.ID, &i.WorkspaceID, &i.Name, &i.Provider, &i.Config, &creds, &i.Status,
+		&lastSyncAt, &lastError, &i.Enabled, &createdAt, &updatedAt); err != nil {
 		return nil, err
 	}
+	i.Credentials, i.LastSyncAt, i.LastError = creds.String, lastSyncAt.String, lastError.String
 	i.CreatedAt = parseTime(createdAt)
 	i.UpdatedAt = parseTime(updatedAt)
 	return i, nil
@@ -207,12 +209,14 @@ func scanIntegration(row *sql.Row) (*model.Integration, error) {
 
 func scanIntegrationRows(rows *sql.Rows) (*model.Integration, error) {
 	i := &model.Integration{}
+	var creds, lastSyncAt, lastError sql.NullString
 	var createdAt, updatedAt string
 	if err := rows.Scan(
-		&i.ID, &i.WorkspaceID, &i.Name, &i.Provider, &i.Config, &i.Credentials, &i.Status,
-		&i.LastSyncAt, &i.LastError, &i.Enabled, &createdAt, &updatedAt); err != nil {
+		&i.ID, &i.WorkspaceID, &i.Name, &i.Provider, &i.Config, &creds, &i.Status,
+		&lastSyncAt, &lastError, &i.Enabled, &createdAt, &updatedAt); err != nil {
 		return nil, err
 	}
+	i.Credentials, i.LastSyncAt, i.LastError = creds.String, lastSyncAt.String, lastError.String
 	i.CreatedAt = parseTime(createdAt)
 	i.UpdatedAt = parseTime(updatedAt)
 	return i, nil

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"crm.local/internal/permissions"
 	_ "modernc.org/sqlite"
 )
 
@@ -42,6 +43,12 @@ func FuzzSearchQuery(f *testing.F) {
 
 		// Create minimal schema for FTS
 		_, err = db.Exec(`
+			CREATE TABLE companies (id TEXT PRIMARY KEY, workspace_id TEXT, name TEXT, domain TEXT, industry TEXT, archived_at TEXT);
+			CREATE TABLE contacts (id TEXT PRIMARY KEY, workspace_id TEXT, first_name TEXT, last_name TEXT, email TEXT, job_title TEXT, archived_at TEXT);
+			CREATE TABLE leads (id TEXT PRIMARY KEY, workspace_id TEXT, display_name TEXT, email TEXT, company_name TEXT, archived_at TEXT);
+			CREATE TABLE deals (id TEXT PRIMARY KEY, workspace_id TEXT, name TEXT, description TEXT, archived_at TEXT);
+			CREATE TABLE tasks (id TEXT PRIMARY KEY, workspace_id TEXT, title TEXT, description TEXT, archived_at TEXT);
+			CREATE TABLE projects (id TEXT PRIMARY KEY, workspace_id TEXT, name TEXT, description TEXT, archived_at TEXT);
 			CREATE VIRTUAL TABLE fts_companies USING fts5(name, domain, industry, notes);
 			CREATE VIRTUAL TABLE fts_contacts USING fts5(first_name, last_name, email, phone, job_title, notes);
 			CREATE VIRTUAL TABLE fts_leads USING fts5(display_name, first_name, last_name, email, phone, company_name, notes);
@@ -55,9 +62,14 @@ func FuzzSearchQuery(f *testing.F) {
 
 		svc := New(db)
 		opts := SearchOptions{
-			Query:     query,
-			Workspace: "test",
-			Limit:     10,
+			Query: query,
+			Limit: 10,
+			Actor: permissions.AuthContext{
+				ActorType:   "user",
+				ActorID:     "u1",
+				WorkspaceID: "test",
+				Scopes:      []string{"companies:read", "contacts:read", "leads:read", "deals:read", "tasks:read", "projects:read"},
+			},
 		}
 		// Should not panic, should handle gracefully
 		_, _ = svc.Search(context.Background(), opts)

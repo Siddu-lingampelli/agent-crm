@@ -1439,7 +1439,7 @@ const launchSteps = [
   {
     eyebrow: '03 · Open your workspace',
     statement:
-      'Configure your pipeline stages with custom probabilities, connect IMAP/SMTP and CalDAV, and automate follow-ups with workflows and HMAC webhooks.',
+      'Configure your pipeline stages with custom probabilities, connect IMAP/SMTP mailboxes, and automate follow-ups with workflows and HMAC webhooks.',
     title: 'Live CRM Workspace',
     detail: 'Contacts, deals, tasks & audit log',
   },

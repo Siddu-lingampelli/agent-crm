@@ -202,6 +202,7 @@ function QuickComposeDrawer({
   const [subject, setSubject] = useState(initialSubject);
   const [body, setBody] = useState('');
   const [videoUrl, setVideoUrl] = useState('');
+  const [draftId, setDraftId] = useState('');
   const [saving, setSaving] = useState(false);
 
   async function submit(sendNow: boolean) {
@@ -214,11 +215,11 @@ function QuickComposeDrawer({
       const fullBody = videoUrl.trim()
         ? `${body.trim()}\n\nVideo message: ${videoUrl.trim()}`.trim()
         : body.trim();
-      const created = await api.emails.create({
-        to: to.trim(),
-        subject: subject.trim(),
-        body: fullBody,
-      });
+      const payload = { to: to.trim(), subject: subject.trim(), body: fullBody };
+      const created = draftId
+        ? await api.emails.update(draftId, payload)
+        : await api.emails.create(payload);
+      setDraftId(created.id);
       if (sendNow) {
         await api.emails.approve(created.id);
         await api.emails.send(created.id);
@@ -285,6 +286,7 @@ function InboundReader({
   const [replyMode, setReplyMode] = useState<'none' | 'reply' | 'forward'>('none');
   const [replyTo, setReplyTo] = useState(message.from_addr);
   const [replyText, setReplyText] = useState('');
+  const [replyDraftId, setReplyDraftId] = useState('');
   const [activeMediaUrl, setActiveMediaUrl] = useState<string | null>(null);
 
   const mediaItems = useMemo(
@@ -315,13 +317,17 @@ function InboundReader({
     try {
       const prefix = replyMode === 'forward' ? 'Fwd: ' : 'Re: ';
       const subject = message.subject?.startsWith(prefix) ? message.subject : `${prefix}${message.subject || '(no subject)'}`;
-      const created = await api.emails.create({
+      const payload = {
         to: replyTo.trim(),
         subject,
         body: replyText.trim(),
         related_type: message.related_type || undefined,
         related_id: message.related_id || undefined,
-      });
+      };
+      const created = replyDraftId
+        ? await api.emails.update(replyDraftId, payload)
+        : await api.emails.create(payload);
+      setReplyDraftId(created.id);
       if (sendNow) {
         await api.emails.approve(created.id);
         await api.emails.send(created.id);
@@ -331,6 +337,7 @@ function InboundReader({
       }
       setReplyMode('none');
       setReplyText('');
+      setReplyDraftId('');
       onReplySent();
     } catch (err) {
       toastError(errorMessage(err));
@@ -486,6 +493,8 @@ function InboundReader({
             onClick={() => {
               setReplyMode('reply');
               setReplyTo(message.from_addr);
+              setReplyText('');
+              setReplyDraftId('');
             }}
           >
             <Reply size={14} style={{ marginRight: 6 }} />
@@ -497,6 +506,7 @@ function InboundReader({
             onClick={() => {
               setReplyMode('forward');
               setReplyTo('');
+              setReplyDraftId('');
               setReplyText(`\n\n---------- Forwarded message ---------\nFrom: ${message.from_addr}\nSubject: ${message.subject}\n\n${message.body_text || message.snippet || ''}`);
             }}
           >
@@ -590,7 +600,7 @@ export function MailInboxPage() {
   }, [searchParams]);
 
   const isRead = folder === 'unread' ? false : undefined;
-  const isArchived = folder === 'archived' ? true : undefined;
+  const isArchived = folder === 'archived';
   const messages = useAdminData(
     () => api.inbox.list({ q: search || undefined, is_read: isRead, is_archived: isArchived, limit: size, offset: (page - 1) * size }),
     `inbox:${search}:${folder}:${page}:${size}`,
@@ -910,18 +920,21 @@ export function MailInboxPage() {
                 return (
                   <div
                     key={m.id}
-                    role="button"
-                    tabIndex={0}
                     className={`gm-row${m.is_read ? '' : ' is-unread'}`}
                     onClick={() => setSelectedId(m.id)}
-                    onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSelectedId(m.id); } }}
                   >
                     <span className="gm-row-avatar" aria-hidden="true">
                       {(m.from_name || m.from_addr).slice(0, 1).toUpperCase()}
                     </span>
                     <span className="gm-row-sender">{m.from_name || m.from_addr}</span>
                     <span className="gm-row-content">
-                      <span className="gm-row-subject">{m.subject || '(no subject)'}</span>
+                      <button
+                        type="button"
+                        className="gm-row-subject hs-record-link"
+                        onClick={(e) => { e.stopPropagation(); setSelectedId(m.id); }}
+                      >
+                        {m.subject || '(no subject)'}
+                      </button>
                       <span className="gm-row-snippet">— {m.snippet || 'No preview'}</span>
                       {mediaCount > 0 && (
                         <span className="gm-video-badge">

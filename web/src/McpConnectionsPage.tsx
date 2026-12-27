@@ -102,7 +102,7 @@ export function McpConnectionsPage() {
         api.mcp.tokens(),
         api.mcp.stats(sinceHours),
         api.mcp.calls(),
-        api.get<{ items: Agent[] }>('/agents'),
+        api.get<{ items: Agent[] }>('/agents', { params: { limit: 200 } }),
       ]);
       if (seq !== reqSeqRef.current) return;
       setClients(clientsRes.items ?? []);
@@ -375,8 +375,10 @@ export function McpConnectionsPage() {
       <div className={styles.tabsRow}>
         <div className={styles.tabs} role="tablist" aria-label="MCP sections">
           <button
+            id="mcp-tab-clients"
             type="button"
             role="tab"
+            aria-controls="mcp-panel-clients"
             aria-selected={activeTab === 'clients'}
             className={`${styles.tabBtn} ${activeTab === 'clients' ? styles.isActive : ''}`}
             onClick={() => setActiveTab('clients')}
@@ -384,8 +386,10 @@ export function McpConnectionsPage() {
             OAuth clients <span className={styles.tabCount}>{clients.length}</span>
           </button>
           <button
+            id="mcp-tab-tokens"
             type="button"
             role="tab"
+            aria-controls="mcp-panel-tokens"
             aria-selected={activeTab === 'tokens'}
             className={`${styles.tabBtn} ${activeTab === 'tokens' ? styles.isActive : ''}`}
             onClick={() => setActiveTab('tokens')}
@@ -393,8 +397,10 @@ export function McpConnectionsPage() {
             Access tokens <span className={styles.tabCount}>{tokens.length}</span>
           </button>
           <button
+            id="mcp-tab-activity"
             type="button"
             role="tab"
+            aria-controls="mcp-panel-activity"
             aria-selected={activeTab === 'activity'}
             className={`${styles.tabBtn} ${activeTab === 'activity' ? styles.isActive : ''}`}
             onClick={() => setActiveTab('activity')}
@@ -420,7 +426,7 @@ export function McpConnectionsPage() {
 
       {/* Tab 1: OAuth Clients */}
       {activeTab === 'clients' && (
-        <section className={styles.panel} aria-label="Registered OAuth clients">
+        <section id="mcp-panel-clients" role="tabpanel" aria-labelledby="mcp-tab-clients" className={styles.panel}>
           <div className={styles.panelHead}>
             <div>
               <h2>Registered OAuth 2.1 clients</h2>
@@ -515,7 +521,7 @@ export function McpConnectionsPage() {
 
       {/* Tab 2: Issued Access Tokens */}
       {activeTab === 'tokens' && (
-        <section className={styles.panel} aria-label="Issued access tokens">
+        <section id="mcp-panel-tokens" role="tabpanel" aria-labelledby="mcp-tab-tokens" className={styles.panel}>
           <div className={styles.panelHead}>
             <div>
               <h2>Issued access tokens</h2>
@@ -607,7 +613,7 @@ export function McpConnectionsPage() {
 
       {/* Tab 3: Tool Activity */}
       {activeTab === 'activity' && (
-        <div className={styles.activityStack}>
+        <div id="mcp-panel-activity" role="tabpanel" aria-labelledby="mcp-tab-activity" className={styles.activityStack}>
           <section className={styles.panel} aria-label="Per-tool statistics">
             <div className={styles.panelHead}>
               <div>
@@ -691,7 +697,7 @@ export function McpConnectionsPage() {
                     {calls.map((c) => (
                       <tr key={c.id}>
                         <td>{formatTime(c.created_at)}</td>
-                        <td><code className={styles.monoCode}>{c.actor_type}:{c.actor_id.slice(0, 12)}…</code></td>
+                        <td><code className={styles.monoCode}>{c.actor_type}:{(c.actor_id || '').slice(0, 12)}…</code></td>
                         <td><code className={styles.monoCode}>{c.tool}</code></td>
                         <td>{statusBadge(c.status)}</td>
                         <td>{formatDuration(c.duration_us)}</td>

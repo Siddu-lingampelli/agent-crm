@@ -3,6 +3,7 @@
 package auth
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/base64"
@@ -28,7 +29,16 @@ var passwordSlots = make(chan struct{}, 2)
 
 // HashArgon2 produces a PHC-format Argon2id hash of password.
 func HashArgon2(password string) (string, error) {
-	passwordSlots <- struct{}{}
+	return HashArgon2Context(context.Background(), password)
+}
+
+// HashArgon2Context hashes password while respecting ctx cancellation on slot wait.
+func HashArgon2Context(ctx context.Context, password string) (string, error) {
+	select {
+	case passwordSlots <- struct{}{}:
+	case <-ctx.Done():
+		return "", ctx.Err()
+	}
 	defer func() { <-passwordSlots }()
 	salt := make([]byte, argon2SaltLen)
 	if _, err := rand.Read(salt); err != nil {
@@ -47,7 +57,16 @@ func HashArgon2(password string) (string, error) {
 
 // VerifyArgon2 checks password against an Argon2id PHC hash.
 func VerifyArgon2(hashed, password string) (bool, error) {
-	passwordSlots <- struct{}{}
+	return VerifyArgon2Context(context.Background(), hashed, password)
+}
+
+// VerifyArgon2Context checks password while respecting ctx cancellation on slot wait.
+func VerifyArgon2Context(ctx context.Context, hashed, password string) (bool, error) {
+	select {
+	case passwordSlots <- struct{}{}:
+	case <-ctx.Done():
+		return false, ctx.Err()
+	}
 	defer func() { <-passwordSlots }()
 	if !strings.HasPrefix(hashed, prefix) {
 		return false, errors.New("unsupported hash format")
@@ -62,8 +81,11 @@ func VerifyArgon2(hashed, password string) (bool, error) {
 	}
 
 	var memory, time, threads uint32
-	if _, err := fmt.Sscanf(parts[3], "m=%d,t=%d,p=%d", &memory, &time, &threads); err != nil {
-		return false, err
+	if n, err := fmt.Sscanf(parts[3], "m=%d,t=%d,p=%d", &memory, &time, &threads); err != nil || n != 3 {
+		return false, errors.New("invalid argon2 parameter format")
+	}
+	if fmt.Sprintf("m=%d,t=%d,p=%d", memory, time, threads) != parts[3] {
+		return false, errors.New("invalid argon2 parameter format")
 	}
 	if memory < 8 || memory > 256*1024 || time < 1 || time > 10 || threads < 1 || threads > 32 || memory < 8*threads {
 		return false, errors.New("invalid argon2 parameters")

@@ -1,7 +1,5 @@
 # docker-compose.yml - Production deployment with Docker Compose
 
-version: '3.8'
-
 services:
   crm:
     image: crm:${VERSION:-latest}
@@ -14,6 +12,15 @@ services:
         GIT_SHA: ${GIT_SHA:-unknown}
     container_name: crm-app
     restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    env_file:
+      - .env
     ports:
       - "127.0.0.1:8080:8080"
     environment:
@@ -31,7 +38,7 @@ services:
       - CRM_HTTP_IDLE_TIMEOUT=60s
       - CRM_HTTP_SHUTDOWN_TIMEOUT=10s
 
-      # Logging
+      # Logging (stdout JSON collected by Docker log driver)
       - CRM_LOG_FORMAT=json
       - CRM_LOG_LEVEL=info
 
@@ -45,20 +52,20 @@ services:
       - CRM_JOBS_WORKERS=8
       - CRM_JOBS_QUEUE_SIZE=256
 
-      # Security
+      # Security (required production secrets/settings fail fast if missing)
       - CRM_SECURITY_RATE_LIMIT_ENABLED=true
       - CRM_SECURITY_RATE_LIMIT_RPS=100
       - CRM_SECURITY_RATE_LIMIT_BURST=200
       - CRM_SECURITY_MAX_REQUEST_BODY=10485760
       - CRM_SECURITY_MAX_UPLOAD_SIZE=52428800
-      - CRM_SECURITY_CORS_ORIGINS=https://yourdomain.com,https://www.yourdomain.com
+      - CRM_SECURITY_CORS_ORIGINS=${CRM_SECURITY_CORS_ORIGINS:?Set CRM_SECURITY_CORS_ORIGINS to your HTTPS frontend origin}
       - CRM_SECURITY_CORS_CREDENTIALS=true
       - CRM_SECURITY_SSRF_BLOCK_PRIVATE=true
       - CRM_SECURITY_REQUEST_TIMEOUT=30s
       - CRM_SECURITY_HTTP_CLIENT_TIMEOUT=30s
       - CRM_SECURITY_HTTP_CLIENT_MAX_RESPONSE=10485760
       - CRM_SECURITY_IDEMPOTENCY_TTL=24h
-      - CRM_SECURITY_AUDIT_MAX_SIZE=1048576
+      - CRM_SECURITY_AUDIT_MAX_SIZE=65536
       - CRM_SECURITY_AUDIT_MAX_ENTRIES=10000
       - CRM_SECURITY_SESSION_COOKIE_NAME=crm_session
       - CRM_SECURITY_SESSION_COOKIE_SECURE=true
@@ -68,22 +75,27 @@ services:
       - CRM_SECURITY_CSRF_HEADER=X-CSRF-Token
       - CRM_SECURITY_CSRF_COOKIE=csrf_token
       - CRM_SECURITY_CSRF_TOKEN_LENGTH=32
+      - CRM_ALLOW_REGISTRATION=${CRM_ALLOW_REGISTRATION:-false}
+      - CRM_TRUSTED_PROXIES=${CRM_TRUSTED_PROXIES:?Set CRM_TRUSTED_PROXIES to your reverse proxy subnet or IP}
+      - CRM_PUBLIC_URL=${CRM_PUBLIC_URL:?Set CRM_PUBLIC_URL to your HTTPS origin}
+      - CRM_OAUTH_ISSUER=${CRM_OAUTH_ISSUER:?Set CRM_OAUTH_ISSUER to your HTTPS origin}
+      - CRM_OAUTH_SECRET=${CRM_OAUTH_SECRET:?Generate with openssl rand -hex 32}
+      - CRM_SECURITY_ADMIN_EMAILS=${CRM_SECURITY_ADMIN_EMAILS:?Set CRM_SECURITY_ADMIN_EMAILS to operator email(s)}
 
       # Owner bootstrap (set these before first run)
       - CRM_OWNER_EMAIL=${CRM_OWNER_EMAIL:-}
       - CRM_OWNER_PASSWORD=${CRM_OWNER_PASSWORD:-}
 
       # Encryption key for integration credentials (generate with: openssl rand -hex 32)
-      - CRM_ENCRYPTION_KEY=${CRM_ENCRYPTION_KEY:-}
+      - CRM_ENCRYPTION_KEY=${CRM_ENCRYPTION_KEY:?Generate with openssl rand -hex 32}
 
       # Memory
       - GOMEMLIMIT=400MiB
 
     volumes:
       - crm-data:/app/data
-      - crm-logs:/app/logs
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
+      test: ["CMD", "curl", "-f", "http://localhost:8080/ready"]
       interval: 30s
       timeout: 5s
       retries: 3
@@ -113,7 +125,8 @@ services:
       - ./certs:/etc/nginx/certs:ro
       - nginx-cache:/var/cache/nginx
     depends_on:
-      - crm
+      crm:
+        condition: service_healthy
     networks:
       - crm-network
 
@@ -126,6 +139,7 @@ services:
       - "127.0.0.1:9090:9090"
     volumes:
       - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/alerts.yml:/etc/prometheus/rules/alerts.yml:ro
       - prometheus-data:/prometheus
     command:
       - '--config.file=/etc/prometheus/prometheus.yml'
@@ -174,14 +188,14 @@ services:
     profiles:
       - monitoring
 
-  # Optional: Promtail for log shipping
+  # Optional: Promtail for log shipping (configure Docker socket/journal source
+  # in monitoring/promtail-config.yml because crm logs structured JSON to stdout)
   promtail:
     image: grafana/promtail:latest
     container_name: crm-promtail
     restart: unless-stopped
     volumes:
       - ./monitoring/promtail-config.yml:/etc/promtail/config.yml:ro
-      - crm-logs:/app/logs:ro
     networks:
       - crm-network
     profiles:
@@ -189,8 +203,6 @@ services:
 
 volumes:
   crm-data:
-    driver: local
-  crm-logs:
     driver: local
   nginx-cache:
     driver: local

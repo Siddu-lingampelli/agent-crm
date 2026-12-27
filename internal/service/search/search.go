@@ -72,21 +72,20 @@ func (s *Service) Search(ctx context.Context, opts SearchOptions) (SearchRespons
 		}
 		entityResults, err := s.searchEntity(ctx, entity, opts.Query, opts.Actor.WorkspaceID, opts.Limit)
 		if err != nil {
-			continue // Skip failing entity, log in production
+			return SearchResponse{}, fmt.Errorf("search %s: %w", entity, err)
 		}
 		allResults = append(allResults, entityResults...)
 	}
 
-	// Sort by score descending
 	sortByScore(allResults)
-
+	total := len(allResults)
 	if len(allResults) > opts.Limit {
 		allResults = allResults[:opts.Limit]
 	}
 
 	return SearchResponse{
 		Results: allResults,
-		Total:   len(allResults),
+		Total:   total,
 		Query:   opts.Query,
 		Limit:   opts.Limit,
 	}, nil
@@ -108,42 +107,42 @@ func (s *Service) searchEntity(ctx context.Context, entity, query, workspace str
 
 	switch entity {
 	case "companies":
-		sqlText = `SELECT c.id, c.name, COALESCE(c.domain || ' ' || c.industry, ''), 'companies', 1.0
+		sqlText = `SELECT c.id, c.name, TRIM(COALESCE(c.domain, '') || ' ' || COALESCE(c.industry, '')), 'companies', -bm25(fts_companies)
 			FROM fts_companies f
 			JOIN companies c ON c.rowid = f.rowid
 			WHERE fts_companies MATCH ? AND c.workspace_id = ? AND c.archived_at IS NULL
 			ORDER BY bm25(fts_companies) LIMIT ?`
 		args = []any{ftsQuery, workspace, limit}
 	case "contacts":
-		sqlText = `SELECT c.id, c.first_name || ' ' || COALESCE(c.last_name, ''), COALESCE(c.email || ' ' || c.job_title, ''), 'contacts', 1.0
+		sqlText = `SELECT c.id, TRIM(c.first_name || ' ' || COALESCE(c.last_name, '')), TRIM(COALESCE(c.email, '') || ' ' || COALESCE(c.job_title, '')), 'contacts', -bm25(fts_contacts)
 			FROM fts_contacts f
 			JOIN contacts c ON c.rowid = f.rowid
 			WHERE fts_contacts MATCH ? AND c.workspace_id = ? AND c.archived_at IS NULL
 			ORDER BY bm25(fts_contacts) LIMIT ?`
 		args = []any{ftsQuery, workspace, limit}
 	case "leads":
-		sqlText = `SELECT l.id, l.display_name, COALESCE(l.email || ' ' || l.company_name, ''), 'leads', 1.0
+		sqlText = `SELECT l.id, l.display_name, TRIM(COALESCE(l.email, '') || ' ' || COALESCE(l.company_name, '')), 'leads', -bm25(fts_leads)
 			FROM fts_leads f
 			JOIN leads l ON l.rowid = f.rowid
 			WHERE fts_leads MATCH ? AND l.workspace_id = ? AND l.archived_at IS NULL
 			ORDER BY bm25(fts_leads) LIMIT ?`
 		args = []any{ftsQuery, workspace, limit}
 	case "deals":
-		sqlText = `SELECT d.id, d.name, COALESCE(d.description, ''), 'deals', 1.0
+		sqlText = `SELECT d.id, d.name, COALESCE(d.description, ''), 'deals', -bm25(fts_deals)
 			FROM fts_deals f
 			JOIN deals d ON d.rowid = f.rowid
 			WHERE fts_deals MATCH ? AND d.workspace_id = ? AND d.archived_at IS NULL
 			ORDER BY bm25(fts_deals) LIMIT ?`
 		args = []any{ftsQuery, workspace, limit}
 	case "tasks":
-		sqlText = `SELECT t.id, t.title, COALESCE(t.description, ''), 'tasks', 1.0
+		sqlText = `SELECT t.id, t.title, COALESCE(t.description, ''), 'tasks', -bm25(fts_tasks)
 			FROM fts_tasks f
 			JOIN tasks t ON t.rowid = f.rowid
 			WHERE fts_tasks MATCH ? AND t.workspace_id = ? AND t.archived_at IS NULL
 			ORDER BY bm25(fts_tasks) LIMIT ?`
 		args = []any{ftsQuery, workspace, limit}
 	case "projects":
-		sqlText = `SELECT p.id, p.name, COALESCE(p.description, ''), 'projects', 1.0
+		sqlText = `SELECT p.id, p.name, COALESCE(p.description, ''), 'projects', -bm25(fts_projects)
 			FROM fts_projects f
 			JOIN projects p ON p.rowid = f.rowid
 			WHERE fts_projects MATCH ? AND p.workspace_id = ? AND p.archived_at IS NULL
@@ -164,18 +163,14 @@ func (s *Service) searchEntity(ctx context.Context, entity, query, workspace str
 		var id, title, subtitle, entityType string
 		var score float64
 		if err := rows.Scan(&id, &title, &subtitle, &entityType, &score); err != nil {
-			continue
-		}
-		url := fmt.Sprintf("/%s/%s", entityType, id)
-		if entityType == "companies" || entityType == "contacts" || entityType == "leads" || entityType == "deals" || entityType == "tasks" || entityType == "projects" {
-			url = fmt.Sprintf("/api/v1/%s/%s", entityType, id)
+			return nil, err
 		}
 		results = append(results, SearchResult{
 			EntityType: entityType,
 			EntityID:   id,
 			Title:      title,
 			Subtitle:   subtitle,
-			URL:        url,
+			URL:        fmt.Sprintf("/api/v1/%s/%s", entityType, id),
 			Score:      score,
 		})
 	}

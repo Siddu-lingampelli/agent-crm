@@ -1,6 +1,6 @@
 # CRM dashboard UI
 
-The authenticated workspace follows the Zapier-inspired reference in `DESIGN.md`: warm white surfaces, dark sans-serif text, quiet borders, and orange primary actions. The public homepage retains its existing design.
+The authenticated workspace uses warm white surfaces, dark sans-serif text, quiet borders, and orange primary actions defined in `web/src/tokens.css`. The public homepage retains its existing design.
 
 ## Implemented
 

@@ -161,7 +161,7 @@ type SetSettingInput struct {
 	Category    string `json:"category"`
 	Key         string `json:"key"`
 	Value       string `json:"value"`
-	Description string `json:"description"`
+	Description string `json:"description,omitempty"`
 }
 
 // ListSettings returns all settings for a workspace.

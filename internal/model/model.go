@@ -293,11 +293,11 @@ const (
 
 // WorkflowStep represents a single step in a workflow.
 type WorkflowStep struct {
-	ID     string         `json:"id"`
+	ID     string         `json:"id,omitempty"`
 	Name   string         `json:"name"`
 	Type   StepType       `json:"type"`
-	Config map[string]any `json:"config"`
-	Order  int            `json:"order"`
+	Config map[string]any `json:"config,omitempty"`
+	Order  int            `json:"order,omitempty"`
 }
 
 // Workflow represents an automation workflow.

@@ -15,6 +15,7 @@ import {
   Webhook as WebhookIcon,
 } from 'lucide-react';
 import { api, safeHttpUrl } from './api';
+import { useDebouncedSearch } from './automation-data';
 import { CrmDialog } from './CrmUI';
 import { FormField, Input, Textarea, Select, Badge, ConfirmDialog, getStatusBadge } from './components';
 import { useToastActions } from './ToastContext';
@@ -51,8 +52,10 @@ export function WebhooksPage() {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
   const [query, setQuery] = useState('');
+  const debouncedQuery = useDebouncedSearch(query);
   const [statusFilter, setStatusFilter] = useState('');
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState('');
   const [modalOpen, setModalOpen] = useState(false);
   const [editingWebhook, setEditingWebhook] = useState<Webhook | null>(null);
   const [deleteConfirm, setDeleteConfirm] = useState<Webhook | null>(null);
@@ -96,9 +99,10 @@ export function WebhooksPage() {
   const fetchWebhooks = useCallback(async () => {
     const seq = ++reqSeqRef.current;
     setLoading(true);
+    setLoadError('');
     try {
       const response = await api.webhooks.list({
-        q: query.trim() || undefined,
+        q: debouncedQuery.trim() || undefined,
         status: statusFilter || undefined,
         limit: pageSize,
         offset: (page - 1) * pageSize,
@@ -108,12 +112,13 @@ export function WebhooksPage() {
       setTotal(response.total || 0);
     } catch (err) {
       if (seq !== reqSeqRef.current) return;
-      console.error('Failed to fetch webhooks:', err);
-      toastError('Failed to load webhooks');
+      const msg = err instanceof Error ? err.message : 'Failed to load webhooks';
+      setLoadError(msg);
+      toastError(msg);
     } finally {
       if (seq === reqSeqRef.current) setLoading(false);
     }
-  }, [query, statusFilter, page, pageSize, toastError]);
+  }, [debouncedQuery, statusFilter, page, pageSize, toastError]);
 
   useEffect(() => {
     void fetchWebhooks();
@@ -166,8 +171,8 @@ export function WebhooksPage() {
       await api.webhooks.test(webhook.id);
       success('Test webhook sent successfully');
       void fetchWebhooks();
-    } catch {
-      toastError('Failed to test webhook');
+    } catch (err) {
+      toastError(err instanceof Error ? err.message : 'Failed to test webhook');
     } finally {
       setTestLoadingIds((prev) => {
         const next = new Set(prev);
@@ -318,11 +323,20 @@ export function WebhooksPage() {
           </div>
         </div>
 
+        {loadError && (
+          <div className="crm-state crm-error-state" role="alert">
+            <span>{loadError}</span>
+            <button type="button" className="crm-inline-action" onClick={() => void fetchWebhooks()}>
+              Retry
+            </button>
+          </div>
+        )}
+
         {loading && !webhooks.length ? (
           <div className="crm-skeleton-stack" role="status" aria-label="Loading webhooks">
             {[0, 1, 2, 3].map((i) => <div key={i} className="crm-skeleton-row" />)}
           </div>
-        ) : !webhooks.length ? (
+        ) : loadError && !webhooks.length ? null : !webhooks.length ? (
           <div className="crm-state crm-empty-state" role="status">
             <span className="crm-empty-title">{query || statusFilter ? 'No matching webhooks' : 'No webhooks yet'}</span>
             <span>
@@ -383,7 +397,14 @@ export function WebhooksPage() {
                     </td>
                     <td className="hs-col-num">
                       {w.failure_count > 0 ? (
-                        <span className="text-red-600 font-semibold">{w.failure_count}</span>
+                        <div className="flex flex-col items-end">
+                          <span className="text-red-600 font-semibold">{w.failure_count}</span>
+                          {w.last_failure_reason && (
+                            <span className="text-xs text-red-600 max-w-[180px] truncate" title={w.last_failure_reason}>
+                              {w.last_failure_reason}
+                            </span>
+                          )}
+                        </div>
                       ) : (
                         <span className="hs-muted">0</span>
                       )}

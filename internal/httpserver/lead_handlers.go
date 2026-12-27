@@ -142,7 +142,7 @@ func (h *LeadHandler) handleError(w http.ResponseWriter, err error) {
 	case msg == "not found":
 		jsonutil.Error(w, http.StatusNotFound, "not_found", msg)
 	case msg == "lead already converted":
-		jsonutil.Error(w, http.StatusBadRequest, "validation_failed", msg)
+		jsonutil.Error(w, http.StatusConflict, "conflict", msg)
 	default:
 		h.log.Error("lead handler error", "error", err)
 		jsonutil.Error(w, http.StatusInternalServerError, "internal_error", "internal error")

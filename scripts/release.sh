@@ -7,7 +7,7 @@ set -euo pipefail
 VERSION="${VERSION:-$(git describe --tags --always --dirty)}"
 BUILD_ID="${BUILD_ID:-$(date +%Y%m%d%H%M%S)}"
 GIT_SHA="${GIT_SHA:-$(git rev-parse HEAD)}"
-GO_VERSION="${GO_VERSION:-1.26}"
+GO_VERSION="${GO_VERSION:-1.27.5}"
 
 # Colors for output
 RED='\033[0;31m'
@@ -85,7 +85,7 @@ run_tests() {
     go test -race -count=1 ./... 2>&1 | tee "${BUILD_DIR}/test-results.txt"
 
     # Check for test failures
-    if grep -q "FAIL" "${BUILD_DIR}/test-results.txt"; then
+    if grep -qE "^(--- FAIL|FAIL[[:space:]])" "${BUILD_DIR}/test-results.txt"; then
         log_error "Tests failed!"
         exit 1
     fi
@@ -101,9 +101,8 @@ run_security_scans() {
     if command -v govulncheck &> /dev/null; then
         govulncheck ./... 2>&1 | tee "${BUILD_DIR}/govulncheck.txt"
     else
-        log_warn "govulncheck not installed, installing..."
-        go install golang.org/x/vuln/cmd/govulncheck@latest
-        govulncheck ./... 2>&1 | tee "${BUILD_DIR}/govulncheck.txt"
+        log_error "govulncheck not installed; install a pinned version before releasing."
+        exit 1
     fi
 
     # gosec
@@ -111,9 +110,8 @@ run_security_scans() {
     if command -v gosec &> /dev/null; then
         gosec ./... 2>&1 | tee "${BUILD_DIR}/gosec.txt"
     else
-        log_warn "gosec not installed, installing..."
-        go install github.com/securego/gosec/v2/cmd/gosec@latest
-        gosec ./... 2>&1 | tee "${BUILD_DIR}/gosec.txt"
+        log_error "gosec not installed; install a pinned version before releasing."
+        exit 1
     fi
 
     # gitleaks
@@ -121,9 +119,7 @@ run_security_scans() {
     if command -v gitleaks &> /dev/null; then
         gitleaks detect --source . --verbose 2>&1 | tee "${BUILD_DIR}/gitleaks.txt"
     else
-        log_warn "gitleaks not installed, installing..."
-        go install github.com/zricethezav/gitleaks/v8@latest
-        gitleaks detect --source . --verbose 2>&1 | tee "${BUILD_DIR}/gitleaks.txt"
+        log_warn "gitleaks not installed, skipping secret scan"
     fi
 
     # Static analysis
@@ -131,9 +127,8 @@ run_security_scans() {
     if command -v staticcheck &> /dev/null; then
         staticcheck ./... 2>&1 | tee "${BUILD_DIR}/staticcheck.txt"
     else
-        log_warn "staticcheck not installed, installing..."
-        go install honnef.co/go/tools/cmd/staticcheck@latest
-        staticcheck ./... 2>&1 | tee "${BUILD_DIR}/staticcheck.txt"
+        log_error "staticcheck not installed; install a pinned version before releasing."
+        exit 1
     fi
 
     log_success "Security scans completed"
@@ -160,7 +155,6 @@ run_performance_benchmarks() {
         hey -n 500 -c 10 http://localhost:8080/api/v1/dashboard/metrics > "${BUILD_DIR}/bench_dashboard.txt" 2>&1
     else
         log_warn "hey not installed, skipping load tests"
-        go install github.com/rakyll/hey@latest
     fi
 
     # Stop server
@@ -193,10 +187,10 @@ build_go_binary() {
              -X 'main.gitSHA=${GIT_SHA}' \
              -s -w"
 
-    # Build for multiple architectures
+    # Build for multiple architectures (pure-Go modernc.org/sqlite needs no CGO)
     for arch in amd64 arm64; do
         log_info "Building for linux/${arch}..."
-        GOOS=linux GOARCH=${arch} CGO_ENABLED=1 \
+        GOOS=linux GOARCH=${arch} CGO_ENABLED=0 \
             go build -ldflags="${LDFLAGS}" \
             -o "${DIST_DIR}/crm-linux-${arch}" ./cmd/crm
 
@@ -223,6 +217,7 @@ build_frontend() {
     npm run build 2>&1 | tee "${BUILD_DIR}/npm-build.txt"
 
     # Copy to dist
+    mkdir -p "${DIST_DIR}/public"
     cp -r dist/* "${DIST_DIR}/public/"
 
     log_success "Frontend built successfully"
@@ -241,9 +236,9 @@ create_packages() {
     # Copy frontend assets
     cp -r "${DIST_DIR}/public" "${RELEASE_DIR}/"
 
-    # Copy config template
-    if [ -f "config.example.yaml" ]; then
-        cp config.example.yaml "${RELEASE_DIR}/"
+    # Copy env template
+    if [ -f ".env.example" ]; then
+        cp .env.example "${RELEASE_DIR}/"
     fi
 
     # Copy migrations
@@ -270,9 +265,18 @@ create_packages() {
 build_docker_images() {
     cd "${REPO_ROOT}"
 
-    # Build multi-arch Docker image
+    # Build local single-platform Docker image so --load and docker save work cleanly.
+    local arch
+    arch="$(uname -m)"
+    case "${arch}" in
+        x86_64) arch="amd64" ;;
+        aarch64|arm64) arch="arm64" ;;
+    esac
     docker buildx build \
-        --platform linux/amd64,linux/arm64 \
+        --platform "linux/${arch}" \
+        --build-arg "VERSION=${VERSION}" \
+        --build-arg "BUILD_ID=${BUILD_ID}" \
+        --build-arg "GIT_SHA=${GIT_SHA}" \
         --tag "crm:${VERSION}" \
         --tag "crm:latest" \
         --load \
@@ -295,9 +299,12 @@ generate_artifacts() {
         log_warn "syft not installed, skipping SBOM generation"
     fi
 
-    # Generate checksums
+    # Generate checksums (exclude checksums file itself)
     log_info "Generating checksums..."
-    (cd "${ARTIFACTS_DIR}" && sha256sum * > "checksums-${VERSION}.txt")
+    local tmp_sums
+    tmp_sums="$(mktemp)"
+    (cd "${ARTIFACTS_DIR}" && find . -maxdepth 1 -type f ! -name "checksums-*.txt" -exec sha256sum {} + > "${tmp_sums}")
+    mv "${tmp_sums}" "${ARTIFACTS_DIR}/checksums-${VERSION}.txt"
 
     # Sign artifacts (if cosign available)
     if command -v cosign &> /dev/null && [ -n "${COSIGN_PRIVATE_KEY:-}" ]; then

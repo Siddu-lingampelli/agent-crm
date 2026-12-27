@@ -18,16 +18,16 @@ The web UI uses secure, HttpOnly cookies. No additional headers needed.
 ### Bearer Token (API)
 
 ```bash
-# Login to get token
-curl -X POST https://torq.yourdomain.com/api/v1/auth/login \
+# Login sets an HttpOnly session cookie (save it with -c cookies.txt)
+curl -c cookies.txt -X POST https://torq.yourdomain.com/api/v1/auth/login \
   -H "Content-Type: application/json" \
   -d '{"email": "user@example.com", "password": "password123"}'
 
-# Response
-{"success": true, "token": "eyJhbGciOiJIUzI1NiIs...", "user": {...}}
+# Response (raw session token is intentionally not returned in JSON)
+{"success": true, "expires_at": "2026-12-28T00:00:00Z"}
 
-# Use token
-curl -H "Authorization: Bearer eyJhbGciOiJIUzI1NiIs..." \
+# Use the session cookie (add X-CSRF-Token matching csrf_token cookie on writes)
+curl -b cookies.txt \
   https://torq.yourdomain.com/api/v1/companies
 ```
 
@@ -96,7 +96,7 @@ Advanced syntax:
 For mutation endpoints, include `Idempotency-Key` header to safely retry:
 
 ```
-POST /api/v1/contacts
+POST /api/v1/contacts/create
 Idempotency-Key: unique-key-123
 Content-Type: application/json
 

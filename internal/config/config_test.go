@@ -93,3 +93,43 @@ func TestProductionRejectsLocalhostCORSWithCredentials(t *testing.T) {
 		t.Fatalf("error = %v, want it to name the offending origin", err)
 	}
 }
+
+func TestNonLocalStagingEnforcesStrictSecurityGates(t *testing.T) {
+	t.Setenv("CRM_ENV", "staging")
+	t.Setenv("CRM_OAUTH_SECRET", "short-secret")
+	t.Setenv("CRM_SECURITY_ADMIN_EMAILS", "ops@example.com")
+	t.Setenv("CRM_SECURITY_CORS_ORIGINS", "https://staging.example.com")
+	if _, err := Load(); err == nil {
+		t.Fatal("staging accepted short CRM_OAUTH_SECRET")
+	}
+
+	t.Setenv("CRM_OAUTH_SECRET", "0123456789abcdef0123456789abcdef")
+	t.Setenv("CRM_SECURITY_CORS_ORIGINS", "https://localhost:5173")
+	if _, err := Load(); err == nil {
+		t.Fatal("staging accepted credentialed https://localhost CORS origin")
+	}
+
+	t.Setenv("CRM_SECURITY_CORS_ORIGINS", "https://[::1]:5173")
+	if _, err := Load(); err == nil {
+		t.Fatal("staging accepted credentialed IPv6 loopback CORS origin")
+	}
+
+	t.Setenv("CRM_SECURITY_CORS_ORIGINS", "https://staging.example.com")
+	t.Setenv("CRM_MAIL_INSECURE_SKIP_VERIFY", "true")
+	if _, err := Load(); err == nil {
+		t.Fatal("staging accepted CRM_MAIL_INSECURE_SKIP_VERIFY=true")
+	}
+
+	t.Setenv("CRM_MAIL_INSECURE_SKIP_VERIFY", "false")
+	t.Setenv("CRM_HTTP_READ_TIMEOUT", "")
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("staging rejected valid config with empty optional duration: %v", err)
+	}
+	if cfg.Security.AllowRegistration {
+		t.Fatal("non-local staging should default AllowRegistration to false")
+	}
+	if !cfg.Security.SessionCookieSecure {
+		t.Fatal("non-local staging should default SessionCookieSecure to true")
+	}
+}

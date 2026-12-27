@@ -1,6 +1,6 @@
 // Command crm runs the self-hosted CRM application process.
 //
-// One process serves: the embedded React SPA, the REST API under /api/v1,
+// One process serves: the built React SPA from web/dist, the REST API under /api/v1,
 // the MCP Streamable HTTP endpoint, the shared application service layer and
 // the bounded background worker pool. See Tech.md section 1.
 package main

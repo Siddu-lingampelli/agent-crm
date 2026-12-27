@@ -17,7 +17,7 @@ func DefaultSecurityConfig() SecurityConfig {
 		MaxUploadSize:             50 * 1024 * 1024, // 50 MB
 		CORSAllowedOrigins:        []string{"http://localhost:5173", "http://localhost:5174", "http://localhost:5175"},
 		CORSAllowedMethods:        []string{"GET", "POST", "PATCH", "DELETE", "OPTIONS"},
-		CORSAllowedHeaders:        []string{"Content-Type", "Authorization", "X-Requested-With", "X-CSRF-Token", "Idempotency-Key"},
+		CORSAllowedHeaders:        []string{"Content-Type", "Authorization", "X-Requested-With", "X-CSRF-Token", "Idempotency-Key", "MCP-Protocol-Version", "Mcp-Session-Id", "Last-Event-ID"},
 		CORSAllowCredentials:      true,
 		SSRFBlockPrivateIPs:       true,
 		RequestTimeout:            30 * time.Second,
@@ -26,7 +26,7 @@ func DefaultSecurityConfig() SecurityConfig {
 		HTTPClientMaxResponseSize: 10 * 1024 * 1024, // 10 MB
 		IdempotencyKeyHeader:      "Idempotency-Key",
 		IdempotencyTTL:            24 * time.Hour,
-		AuditLogMaxSize:           1024 * 1024, // 1 MB
+		AuditLogMaxSize:           64 * 1024, // 64 KiB
 		AuditLogMaxEntries:        10000,
 		SessionCookieName:         "crm_session",
 		SessionCookieSecure:       false,
@@ -37,6 +37,7 @@ func DefaultSecurityConfig() SecurityConfig {
 		CSRFCookieName:            "csrf_token",
 		CSRFTokenLength:           32,
 		OAuthEnabled:              true,
+		AllowRegistration:         true,
 	}
 }
 
@@ -54,8 +55,9 @@ type SecurityConfig struct {
 	// CORS
 	CORSAllowedOrigins   []string `env:"CRM_SECURITY_CORS_ORIGINS" envDefault:"http://localhost:5173,http://localhost:5174,http://localhost:5175"`
 	CORSAllowedMethods   []string `env:"CRM_SECURITY_CORS_METHODS" envDefault:"GET,POST,PATCH,DELETE,OPTIONS"`
-	CORSAllowedHeaders   []string `env:"CRM_SECURITY_CORS_HEADERS" envDefault:"Content-Type,Authorization,X-Requested-With,X-CSRF-Token,Idempotency-Key"`
+	CORSAllowedHeaders   []string `env:"CRM_SECURITY_CORS_HEADERS" envDefault:"Content-Type,Authorization,X-Requested-With,X-CSRF-Token,Idempotency-Key,MCP-Protocol-Version,Mcp-Session-Id,Last-Event-ID"`
 	CORSAllowCredentials bool     `env:"CRM_SECURITY_CORS_CREDENTIALS" envDefault:"true"`
+	TrustedProxies       []string `env:"CRM_TRUSTED_PROXIES" envDefault:""`
 
 	// SSRF protection
 	SSRFBlockPrivateIPs bool     `env:"CRM_SECURITY_SSRF_BLOCK_PRIVATE" envDefault:"true"`
@@ -75,7 +77,7 @@ type SecurityConfig struct {
 	IdempotencyTTL       time.Duration `env:"CRM_SECURITY_IDEMPOTENCY_TTL" envDefault:"24h"`
 
 	// Audit
-	AuditLogMaxSize    int64 `env:"CRM_SECURITY_AUDIT_MAX_SIZE" envDefault:"1048576"` // 1 MB per entry
+	AuditLogMaxSize    int64 `env:"CRM_SECURITY_AUDIT_MAX_SIZE" envDefault:"65536"` // 64 KiB per entry
 	AuditLogMaxEntries int   `env:"CRM_SECURITY_AUDIT_MAX_ENTRIES" envDefault:"10000"`
 
 	// Session
@@ -99,25 +101,37 @@ type SecurityConfig struct {
 	// addresses, comma-separated. Every human session carries the full
 	// OwnerScopes() set, so a scope check alone cannot restrict these routes:
 	// without this allowlist any registered user in any workspace can reach
-	// them. Empty means no restriction, which is only safe for a genuinely
-	// single-user deployment.
+	// them. Required in all non-local environments.
 	AdminEmails string `env:"CRM_SECURITY_ADMIN_EMAILS" envDefault:""`
+
+	// AllowRegistration enables public POST /api/v1/auth/register. Defaults to
+	// true only in development/local/test and false in all other environments.
+	AllowRegistration bool `env:"CRM_ALLOW_REGISTRATION" envDefault:"true"`
+
+	// MailInsecureSkipVerify mirrors CRM_MAIL_INSECURE_SKIP_VERIFY so startup
+	// validation rejects disabling IMAP TLS verification outside local envs.
+	MailInsecureSkipVerify bool `env:"CRM_MAIL_INSECURE_SKIP_VERIFY" envDefault:"false"`
 }
 
 // ToSecurityConfig converts to internal/security.SecurityConfig
 func (c *SecurityConfig) ToSecurityConfig() security.SecurityConfig {
 	return security.SecurityConfig{
-		RateLimitEnabled:     c.RateLimitEnabled,
-		RateLimitRPS:         c.RateLimitRPS,
-		RateLimitBurst:       c.RateLimitBurst,
-		MaxRequestBodySize:   c.MaxRequestBodySize,
-		MaxUploadSize:        c.MaxUploadSize,
-		CORSAllowedOrigins:   c.CORSAllowedOrigins,
-		CORSAllowedMethods:   c.CORSAllowedMethods,
-		CORSAllowedHeaders:   c.CORSAllowedHeaders,
-		CORSAllowCredentials: c.CORSAllowCredentials,
-		SSRFBlockPrivateIPs:  c.SSRFBlockPrivateIPs,
-		SSRFAllowedCIDRs:     c.SSRFAllowedCIDRs,
-		RequestTimeout:       c.RequestTimeout,
+		RateLimitEnabled:          c.RateLimitEnabled,
+		RateLimitRPS:              c.RateLimitRPS,
+		RateLimitBurst:            c.RateLimitBurst,
+		MaxRequestBodySize:        c.MaxRequestBodySize,
+		MaxUploadSize:             c.MaxUploadSize,
+		CORSAllowedOrigins:        c.CORSAllowedOrigins,
+		CORSAllowedMethods:        c.CORSAllowedMethods,
+		CORSAllowedHeaders:        c.CORSAllowedHeaders,
+		CORSAllowCredentials:      c.CORSAllowCredentials,
+		TrustedProxies:            c.TrustedProxies,
+		SSRFBlockPrivateIPs:       c.SSRFBlockPrivateIPs,
+		SSRFAllowedCIDRs:          c.SSRFAllowedCIDRs,
+		RequestTimeout:            c.RequestTimeout,
+		HTTPClientTimeout:         c.HTTPClientTimeout,
+		HTTPClientMaxResponseSize: c.HTTPClientMaxResponseSize,
+		HTTPClientAllowedCIDRs:    c.HTTPClientAllowedCIDRs,
+		AuditLogMaxSize:           c.AuditLogMaxSize,
 	}
 }

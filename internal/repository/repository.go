@@ -54,3 +54,11 @@ func NewPage[T any](items []T, total, limit, offset int) Page[T] {
 	}
 	return Page[T]{Items: items, Total: total, Limit: limit, Offset: offset}
 }
+
+// escapeLike escapes SQL LIKE wildcards so user input is matched literally with ESCAPE '\'.
+func escapeLike(s string) string {
+	s = strings.ReplaceAll(s, `\`, `\\`)
+	s = strings.ReplaceAll(s, `%`, `\%`)
+	s = strings.ReplaceAll(s, `_`, `\_`)
+	return s
+}

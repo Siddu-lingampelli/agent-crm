@@ -12,6 +12,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/url"
 	"slices"
 	"strings"
@@ -81,16 +82,28 @@ type RegisteredClient struct {
 // RegisterClient registers a new OAuth client. The client is public (PKCE-only)
 // unless registerSecret is true.
 func (s *Service) RegisterClient(ctx context.Context, in RegisterClientInput, workspaceID string, confidential bool) (*RegisteredClient, error) {
-	if len(in.RedirectURIs) == 0 {
-		return nil, fmt.Errorf("redirect_uris required")
+	if len(in.RedirectURIs) == 0 || len(in.RedirectURIs) > 20 {
+		return nil, fmt.Errorf("redirect_uris must contain 1 to 20 entries")
+	}
+	if len(in.ClientName) > 200 {
+		return nil, fmt.Errorf("client_name must be at most 200 characters")
 	}
 	for _, rawURI := range in.RedirectURIs {
 		u, err := url.Parse(rawURI)
-		if err != nil || u.Scheme == "" || u.Host == "" || u.Fragment != "" {
+		if err != nil || u.Scheme == "" || u.Host == "" || u.Fragment != "" || u.User != nil {
 			return nil, fmt.Errorf("invalid redirect_uri %q", rawURI)
 		}
 		scheme := strings.ToLower(u.Scheme)
-		if scheme != "https" && scheme != "http" {
+		switch scheme {
+		case "https":
+		case "http":
+			// OAuth 2.1 / RFC 8252: plain HTTP redirect URIs are restricted to loopback.
+			host := strings.ToLower(u.Hostname())
+			ip := net.ParseIP(host)
+			if host != "localhost" && !(ip != nil && ip.IsLoopback()) {
+				return nil, fmt.Errorf("http redirect_uri must use localhost or a loopback IP (%q)", rawURI)
+			}
+		default:
 			return nil, fmt.Errorf("unsupported redirect_uri scheme %q", u.Scheme)
 		}
 	}
@@ -260,11 +273,8 @@ func (s *Service) verifyClient(ctx context.Context, clientID, secret string) (*m
 		return nil, fmt.Errorf("invalid client")
 	}
 	if client.ClientSecretHash != nil {
-		// confidential client must present the secret. Compare the hashes with
-		// hmac.Equal so the comparison time does not depend on how many leading
-		// characters matched.
 		if secret == "" || !hmac.Equal([]byte(hashString(secret)), []byte(*client.ClientSecretHash)) {
-			return nil, fmt.Errorf("invalid client credentials")
+			return nil, fmt.Errorf("invalid client")
 		}
 	}
 	return client, nil
@@ -287,7 +297,7 @@ func (s *Service) exchangeCode(ctx context.Context, in TokenInput) (*TokenRespon
 	}
 	sum := sha256.Sum256([]byte(in.CodeVerifier))
 	computed := base64.RawURLEncoding.EncodeToString(sum[:])
-	if computed != ac.CodeChallenge {
+	if !hmac.Equal([]byte(computed), []byte(ac.CodeChallenge)) {
 		return nil, fmt.Errorf("invalid_grant: PKCE verification failed")
 	}
 	return s.issueTokens(ctx, ac.ClientID, ac.WorkspaceID, ac.UserID, ac.Scopes)
@@ -297,18 +307,10 @@ func (s *Service) refresh(ctx context.Context, in TokenInput) (*TokenResponse, e
 	if _, err := s.verifyClient(ctx, in.ClientID, in.ClientSecret); err != nil {
 		return nil, err
 	}
-	old, err := s.repo.GetAccessToken(ctx, hashString(in.RefreshToken))
+	old, err := s.repo.ConsumeRefreshToken(ctx, hashString(in.RefreshToken), in.ClientID)
 	if err != nil {
 		return nil, fmt.Errorf("invalid_grant: %v", err)
 	}
-	if old == nil || old.TokenType != "refresh" {
-		return nil, fmt.Errorf("invalid_grant: invalid refresh token")
-	}
-	if old.ClientID != in.ClientID {
-		return nil, fmt.Errorf("invalid_grant: client mismatch")
-	}
-	// rotate: revoke the old refresh token family member
-	_ = s.repo.RevokeAccessToken(ctx, old.TokenHash)
 	return s.issueTokens(ctx, old.ClientID, old.WorkspaceID, old.UserID, old.Scopes)
 }
 
@@ -377,6 +379,17 @@ func (s *Service) ValidateAccessToken(ctx context.Context, raw string) (*permiss
 	if len(parts) != 3 {
 		return nil, fmt.Errorf("malformed token")
 	}
+	hdrBytes, err := base64.RawURLEncoding.DecodeString(parts[0])
+	if err != nil {
+		return nil, fmt.Errorf("invalid token header")
+	}
+	var hdr struct {
+		Alg string `json:"alg"`
+		Typ string `json:"typ"`
+	}
+	if err := json.Unmarshal(hdrBytes, &hdr); err != nil || hdr.Alg != "HS256" || (hdr.Typ != "" && !strings.EqualFold(hdr.Typ, "JWT")) {
+		return nil, fmt.Errorf("unsupported token header")
+	}
 	body := parts[0] + "." + parts[1]
 	mac := hmac.New(sha256.New, s.secret)
 	mac.Write([]byte(body))
@@ -392,6 +405,7 @@ func (s *Service) ValidateAccessToken(ctx context.Context, raw string) (*permiss
 		Sub         string `json:"sub"`
 		Iss         string `json:"iss"`
 		Aud         string `json:"aud"`
+		Iat         int64  `json:"iat"`
 		Exp         int64  `json:"exp"`
 		Scope       string `json:"scope"`
 		ClientID    string `json:"client_id"`
@@ -403,7 +417,8 @@ func (s *Service) ValidateAccessToken(ctx context.Context, raw string) (*permiss
 	if claims.Iss != s.issuer || claims.Aud != s.issuer+"/mcp" {
 		return nil, fmt.Errorf("invalid issuer/audience")
 	}
-	if time.Now().Unix() >= claims.Exp {
+	nowUnix := time.Now().Unix()
+	if nowUnix >= claims.Exp || (claims.Iat > 0 && claims.Iat > nowUnix+60) {
 		return nil, fmt.Errorf("token expired")
 	}
 	// ensure the token is still tracked (not revoked) and is an access token
@@ -414,8 +429,10 @@ func (s *Service) ValidateAccessToken(ctx context.Context, raw string) (*permiss
 	if stored == nil || (stored.TokenType != "" && stored.TokenType != "access") {
 		return nil, fmt.Errorf("invalid access token")
 	}
+	// OAuth 2.1 tokens represent delegated AI/MCP clients, never direct human
+	// approval sessions, so human-only email approval gates remain enforced.
 	return &permissions.AuthContext{
-		ActorType:   "user",
+		ActorType:   "agent",
 		ActorID:     claims.Sub,
 		WorkspaceID: claims.WorkspaceID,
 		Scopes:      strings.Fields(claims.Scope),
@@ -425,6 +442,26 @@ func (s *Service) ValidateAccessToken(ctx context.Context, raw string) (*permiss
 // Revoke invalidates a token by value.
 func (s *Service) Revoke(ctx context.Context, raw string) error {
 	return s.repo.RevokeAccessToken(ctx, hashString(raw))
+}
+
+// RevokeWithClientAuth authenticates confidential clients before revoking (RFC 7009).
+func (s *Service) RevokeWithClientAuth(ctx context.Context, raw, clientID, clientSecret string) error {
+	tokenHash := hashString(raw)
+	tok, err := s.repo.GetAccessToken(ctx, tokenHash)
+	if err != nil || tok == nil {
+		// RFC 7009: revoking unknown/already-revoked tokens is a no-op success.
+		return nil
+	}
+	client, err := s.repo.GetClientByClientID(ctx, tok.ClientID)
+	if err != nil {
+		return err
+	}
+	if client != nil && client.ClientSecretHash != nil {
+		if clientID != client.ClientID || clientSecret == "" || !hmac.Equal([]byte(hashString(clientSecret)), []byte(*client.ClientSecretHash)) {
+			return fmt.Errorf("invalid client")
+		}
+	}
+	return s.repo.RevokeAccessToken(ctx, tokenHash)
 }
 
 // --- Listing (admin/MCP-connections UI) ---
