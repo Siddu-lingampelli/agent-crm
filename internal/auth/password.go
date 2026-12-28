@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"runtime/debug"
 	"strings"
 
 	"golang.org/x/crypto/argon2"
@@ -46,6 +47,7 @@ func HashArgon2Context(ctx context.Context, password string) (string, error) {
 	}
 
 	hash := argon2.IDKey([]byte(password), salt, argon2Time, argon2Memory, argon2Threads, argon2KeyLen)
+	defer debug.FreeOSMemory()
 
 	encoded := fmt.Sprintf("$argon2id$v=19$m=%d,t=%d,p=%d$%s$%s",
 		argon2Memory, argon2Time, argon2Threads,
@@ -104,6 +106,7 @@ func VerifyArgon2Context(ctx context.Context, hashed, password string) (bool, er
 	}
 
 	got := argon2.IDKey([]byte(password), salt, time, memory, uint8(threads), argon2KeyLen)
+	defer debug.FreeOSMemory()
 
 	return subtle.ConstantTimeCompare(got, want) == 1, nil
 }

@@ -17,6 +17,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime/debug"
 	"strings"
 	"syscall"
 	"time"
@@ -37,6 +38,10 @@ func main() {
 }
 
 func run() error {
+	// Default soft memory cap for local runs; explicit GOMEMLIMIT (e.g. Docker/K8s) wins.
+	if strings.TrimSpace(os.Getenv("GOMEMLIMIT")) == "" {
+		debug.SetMemoryLimit(128 << 20)
+	}
 	cfg, err := config.Load()
 	if err != nil {
 		return err

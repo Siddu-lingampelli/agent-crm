@@ -96,13 +96,13 @@ func Defaults() Config {
 			MaxIdleConns:      2,
 			ConnMaxLifetime:   30 * time.Minute,
 			BusyTimeout:       5 * time.Second,
-			CacheSizeKiB:      16000,
+			CacheSizeKiB:      4000,
 			MmapSizeBytes:     64 << 20,
 			PRAGMAForeignKeys: true,
 			PRAGMAJournalMode: "WAL",
 			PRAGMASynchronous: "NORMAL",
 			PRAGMATempStore:   "MEMORY",
-			PRAGMACacheSize:   -16000, // negative = KiB, positive = pages
+			PRAGMACacheSize:   -4000, // negative = KiB, positive = pages
 			PRAGMAPageSize:    4096,
 			PRAGMAMmapSize:    64 << 20,
 		},
