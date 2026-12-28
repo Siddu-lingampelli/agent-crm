@@ -1,0 +1,174 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build & Publish Release
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Validate SemVer tag
+        id: meta
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          if [[ ! "${TAG}" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$ ]]; then
+            echo "Invalid SemVer tag '${TAG}'. Expected vMAJOR.MINOR.PATCH[-prerelease][+build]." >&2
+            exit 1
+          fi
+          VERSION="${TAG#v}"
+          echo "tag=${TAG}" >> "${GITHUB_OUTPUT}"
+          echo "version=${VERSION}" >> "${GITHUB_OUTPUT}"
+          if [[ "${VERSION}" == *-* ]]; then
+            echo "prerelease=true" >> "${GITHUB_OUTPUT}"
+          else
+            echo "prerelease=false" >> "${GITHUB_OUTPUT}"
+          fi
+
+      - name: Ensure release does not already exist
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            echo "Release '${TAG}' already exists. Delete it or push a new version tag." >&2
+            exit 1
+          fi
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Verify backend
+        run: |
+          go vet ./...
+          go test -race -count=1 ./...
+
+      - name: Verify and build frontend
+        working-directory: web
+        run: |
+          npm ci
+          npm run typecheck
+          npm run lint
+          npm run build
+
+      - name: Build and package release archives
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+          BUILD_ID: gh-${{ github.run_id }}
+          GIT_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          REPO_ROOT="${PWD}"
+          OUT_DIR="${REPO_ROOT}/dist/release"
+          STAGE_ROOT="${REPO_ROOT}/dist/stage"
+          mkdir -p "${OUT_DIR}" "${STAGE_ROOT}"
+
+          LDFLAGS="-s -w -X 'main.version=${VERSION}' -X 'main.buildID=${BUILD_ID}' -X 'main.gitSHA=${GIT_SHA}'"
+
+          targets=(
+            "linux amd64 tar.gz"
+            "linux arm64 tar.gz"
+            "darwin arm64 tar.gz"
+            "windows amd64 zip"
+          )
+
+          for target in "${targets[@]}"; do
+            read -r goos goarch format <<< "${target}"
+            pkg_name="torq-crm-${VERSION}-${goos}-${goarch}"
+            pkg_dir="${STAGE_ROOT}/${pkg_name}"
+            bin_name="crm"
+            if [[ "${goos}" == "windows" ]]; then
+              bin_name="crm.exe"
+            fi
+
+            rm -rf "${pkg_dir}"
+            mkdir -p "${pkg_dir}/web/dist"
+
+            echo "Building ${goos}/${goarch}..."
+            CGO_ENABLED=0 GOOS="${goos}" GOARCH="${goarch}" \
+              go build -trimpath -ldflags="${LDFLAGS}" -o "${pkg_dir}/${bin_name}" ./cmd/crm
+
+            cp -r web/dist/* "${pkg_dir}/web/dist/"
+            cp .env.example LICENSE README.md CHANGELOG.md "${pkg_dir}/"
+
+            if [[ "${format}" == "tar.gz" ]]; then
+              tar -czf "${OUT_DIR}/${pkg_name}.tar.gz" -C "${STAGE_ROOT}" "${pkg_name}"
+            else
+              (cd "${STAGE_ROOT}" && zip -rq "${OUT_DIR}/${pkg_name}.zip" "${pkg_name}")
+            fi
+          done
+
+          (cd "${OUT_DIR}" && sha256sum ./*.tar.gz ./*.zip > checksums.txt)
+          ls -lh "${OUT_DIR}"
+
+      - name: Extract changelog notes
+        id: notes
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          python3 - <<'PY'
+          import os, re, pathlib
+
+          version = os.environ["VERSION"]
+          changelog = pathlib.Path("CHANGELOG.md").read_text(encoding="utf-8")
+          pattern = re.compile(
+              rf"^## \[{re.escape(version)}\][^\n]*\n(.*?)(?=^## |^\[[^\]]+\]:\s|\Z)",
+              re.MULTILINE | re.DOTALL,
+          )
+          match = pattern.search(changelog)
+          out_path = os.environ["GITHUB_OUTPUT"]
+          if match and match.group(1).strip():
+              pathlib.Path("dist/release-notes.md").write_text(
+                  match.group(1).strip() + "\n", encoding="utf-8"
+              )
+              with open(out_path, "a", encoding="utf-8") as f:
+                  f.write("has_notes=true\n")
+          else:
+              with open(out_path, "a", encoding="utf-8") as f:
+                  f.write("has_notes=false\n")
+          PY
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          PRERELEASE: ${{ steps.meta.outputs.prerelease }}
+          HAS_NOTES: ${{ steps.notes.outputs.has_notes }}
+        run: |
+          args=(
+            "${TAG}"
+            dist/release/*
+            --title "TORQ CRM ${TAG}"
+            --verify-tag
+          )
+          if [[ "${PRERELEASE}" == "true" ]]; then
+            args+=(--prerelease)
+          fi
+          if [[ "${HAS_NOTES}" == "true" ]]; then
+            args+=(--notes-file dist/release-notes.md)
+          else
+            args+=(--generate-notes)
+          fi
+          gh release create "${args[@]}"

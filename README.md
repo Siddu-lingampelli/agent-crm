@@ -1,12 +1,17 @@
 # TORQ CRM (`agent-crm`)
 
+[![Release](https://img.shields.io/github/v/release/Siddu-lingampelli/agent-crm?include_prereleases&label=release)](https://github.com/Siddu-lingampelli/agent-crm/releases)
+[![CI](https://github.com/Siddu-lingampelli/agent-crm/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/Siddu-lingampelli/agent-crm/actions/workflows/ci.yml)
+[![Stars](https://img.shields.io/github/stars/Siddu-lingampelli/agent-crm?style=flat)](https://github.com/Siddu-lingampelli/agent-crm)
+[![Last Commit](https://img.shields.io/github/last-commit/Siddu-lingampelli/agent-crm/master)](https://github.com/Siddu-lingampelli/agent-crm/commits/master)
+[![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
+
 ![Go](https://img.shields.io/badge/Go-1.27%2B-00ADD8?logo=go&logoColor=white)
 ![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)
 ![TypeScript](https://img.shields.io/badge/TypeScript-7.0-3178C6?logo=typescript&logoColor=white)
 ![SQLite](https://img.shields.io/badge/SQLite-WAL%20%2B%20FTS5-003B57?logo=sqlite&logoColor=white)
 ![Docker](https://img.shields.io/badge/Docker-Ready-2496ED?logo=docker&logoColor=white)
 ![MCP](https://img.shields.io/badge/MCP-Streamable%20HTTP-6E56CF)
-![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)
 
 A self-hosted, modular-monolith CRM built with **Go**, **React + TypeScript**, and **SQLite (FTS5)** — designed for both human teams and AI agents via an integrated **Model Context Protocol (MCP)** server with **OAuth 2.1 + PKCE**.
 
@@ -31,6 +36,8 @@ A self-hosted, modular-monolith CRM built with **Go**, **React + TypeScript**, a
 - [Testing & Verification](#testing--verification)
 - [Project Structure](#project-structure)
 - [Documentation](#documentation)
+- [Versioning & Releases](#versioning--releases)
+- [Contributing & Security](#contributing--security)
 - [License](#license)
 
 ---
@@ -300,6 +307,23 @@ make migrate     # Apply migrations to a scratch DB and run PRAGMA integrity_che
 - [API Docs](docs/api-docs.md)
 - [Security Review](docs/security-review-2026-11-10.md)
 - [Changelog](CHANGELOG.md)
+
+---
+
+## Versioning & Releases
+
+TORQ CRM follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html) (`MAJOR.MINOR.PATCH`) with annotated Git tags (`vMAJOR.MINOR.PATCH`).
+
+- No GitHub Release has been published yet; the planned first tagged release is **`v0.1.0`**.
+- Pushing a `v*` tag triggers automated cross-platform builds (`linux/amd64`, `linux/arm64`, `darwin/arm64`, `windows/amd64`), SHA-256 checksums, and GitHub Release creation via [`.github/workflows/release.yml`](.github/workflows/release.yml).
+- See [CHANGELOG.md](CHANGELOG.md) for unreleased changes and [CONTRIBUTING.md](CONTRIBUTING.md#release-process) for the step-by-step release checklist.
+
+---
+
+## Contributing & Security
+
+- Read [CONTRIBUTING.md](CONTRIBUTING.md) for local setup, commit conventions, PR checks, and the release process.
+- Report security vulnerabilities privately following [SECURITY.md](SECURITY.md) — do not open public issues for security bugs.
 
 ---
 
