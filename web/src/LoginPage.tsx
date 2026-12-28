@@ -44,7 +44,7 @@ export function LoginPage() {
       setError(
         err instanceof ApiError && err.status === 401
           ? 'Email or password is incorrect.'
-          : err instanceof ApiError && err.status === 400
+          : err instanceof ApiError && [400, 403, 429].includes(err.status)
             ? err.message
             : 'Could not sign in. Please try again.'
       );

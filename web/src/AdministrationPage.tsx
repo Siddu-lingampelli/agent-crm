@@ -150,7 +150,7 @@ export function AdministrationPage() {
                     <span className="ap-event-icon"><ScrollText size={14} /></span>
                     <div>
                       <strong>
-                        <code>{record.action.toUpperCase()}</code>
+                        <code>{record.action.toUpperCase()}</code>{' '}
                         {record.resource_type.replace(/_/g, ' ')}
                       </strong>
                       <p>

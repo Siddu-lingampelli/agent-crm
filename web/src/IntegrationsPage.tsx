@@ -73,7 +73,7 @@ function IntegrationEditor({ integration, onClose, onSaved }: { integration: Int
       variant="drawer"
       busy={saving}
     >
-      <form className="hs-drawer-form" onSubmit={save}>
+      <form className="hs-drawer-form" noValidate onSubmit={save}>
         <div className="hs-drawer-body">
           {error && <AutomationMessage message={error} error />}
           <FormField label="Connection name" error={errors.name} required>
@@ -101,7 +101,7 @@ function IntegrationEditor({ integration, onClose, onSaved }: { integration: Int
             />
           </FormField>
           <label className="flex items-center gap-2 cursor-pointer text-sm">
-            <input type="checkbox" checked={enabled} onChange={(event) => setEnabled(event.target.checked)} disabled={saving} className="accent-[#ff5a1f]" />
+            <input type="checkbox" checked={enabled} onChange={(event) => setEnabled(event.target.checked)} disabled={saving} style={{ accentColor: 'var(--color-orange)' }} />
             <span>Enable this connection</span>
           </label>
         </div>
@@ -146,7 +146,7 @@ function CredentialEditor({ integration, onClose, onSaved }: { integration: Inte
 
   return (
     <CrmDialog isOpen onClose={onClose} title={`Credentials · ${integration.name}`} variant="drawer" busy={saving}>
-      <form className="hs-drawer-form" onSubmit={save}>
+      <form className="hs-drawer-form" noValidate onSubmit={save}>
         <div className="hs-drawer-body">
           <p className="text-xs text-muted m-0">Enter replacement credentials for this connection. Existing values are never displayed.</p>
           {error && <AutomationMessage message={error} error />}
@@ -154,7 +154,7 @@ function CredentialEditor({ integration, onClose, onSaved }: { integration: Inte
             <Input type={show ? 'text' : 'password'} value={value} onChange={(event) => setValue(event.target.value)} autoComplete="off" disabled={saving} />
           </FormField>
           <label className="flex items-center gap-2 cursor-pointer text-sm">
-            <input type="checkbox" checked={show} onChange={(event) => setShow(event.target.checked)} disabled={saving} className="accent-[#ff5a1f]" />
+            <input type="checkbox" checked={show} onChange={(event) => setShow(event.target.checked)} disabled={saving} style={{ accentColor: 'var(--color-orange)' }} />
             <span>Show credentials</span>
           </label>
         </div>
@@ -277,7 +277,7 @@ export function IntegrationsPage() {
         </div>
 
         <div className="hs-header-actions">
-          <Link to="/webhooks" className="hs-footer-pill-btn" style={{ textDecoration: 'none' }}>Webhooks</Link>
+          <Link to="/webhooks" className="hs-footer-pill-btn no-underline">Webhooks</Link>
           <button
             type="button"
             className="hs-circle-btn"

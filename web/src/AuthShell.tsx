@@ -122,7 +122,7 @@ export function AuthShell({
               <div className="tl-infra-rows">
                 <div className="tl-infra-row">
                   <Database size={14} className="is-orange" />
-                  <span>SQLite (WAL + FTS5) or Postgres storage</span>
+                  <span>SQLite (WAL + FTS5) single-file storage</span>
                   <Check size={13} className="is-check" aria-hidden="true" />
                 </div>
                 <div className="tl-infra-row">
@@ -169,7 +169,7 @@ export function AuthShell({
 
           <div className="tl-main-content">
             <div className="tl-card">
-              <div className="tl-mode-tabs" role="navigation" aria-label="Authentication mode">
+              <nav className="tl-mode-tabs" aria-label="Authentication mode">
                 <Link
                   to="/login"
                   className={mode === 'login' ? 'is-active' : ''}
@@ -184,7 +184,7 @@ export function AuthShell({
                 >
                   Create account
                 </Link>
-              </div>
+              </nav>
 
               {children}
             </div>

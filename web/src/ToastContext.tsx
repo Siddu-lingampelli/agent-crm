@@ -15,6 +15,8 @@ interface ToastContextValue {
   toasts: Toast[];
   addToast: (toast: Omit<Toast, 'id'>) => void;
   removeToast: (id: number) => void;
+  pauseToast: (id: number) => void;
+  resumeToast: (id: number) => void;
   clearToasts: () => void;
 }
 
@@ -24,11 +26,21 @@ let toastIdCounter = 0;
 
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
-  const timersRef = useRef<Map<number, number>>(new Map());
+  const timersRef = useRef<Map<number, { timerId: number; startedAt: number; remaining: number }>>(new Map());
 
   useEffect(() => () => {
-    timersRef.current.forEach((timerId) => window.clearTimeout(timerId));
+    timersRef.current.forEach(({ timerId }) => window.clearTimeout(timerId));
     timersRef.current.clear();
+  }, []);
+
+  const scheduleRemoval = useCallback((id: number, delay: number) => {
+    const existing = timersRef.current.get(id);
+    if (existing) window.clearTimeout(existing.timerId);
+    const timerId = window.setTimeout(() => {
+      timersRef.current.delete(id);
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, delay);
+    timersRef.current.set(id, { timerId, startedAt: Date.now(), remaining: delay });
   }, []);
 
   const addToast = useCallback((toast: Omit<Toast, 'id'>) => {
@@ -36,35 +48,41 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     const newToast = { ...toast, id };
     setToasts((prev) => [...prev, newToast]);
 
-    // Auto-remove after duration
     const duration = toast.duration ?? 5000;
-    if (duration > 0) {
-      const timerId = window.setTimeout(() => {
-        timersRef.current.delete(id);
-        setToasts((prev) => prev.filter((t) => t.id !== id));
-      }, duration);
-      timersRef.current.set(id, timerId);
-    }
-  }, []);
+    if (duration > 0) scheduleRemoval(id, duration);
+  }, [scheduleRemoval]);
 
   const removeToast = useCallback((id: number) => {
-    const timerId = timersRef.current.get(id);
-    if (timerId !== undefined) {
-      window.clearTimeout(timerId);
+    const entry = timersRef.current.get(id);
+    if (entry) {
+      window.clearTimeout(entry.timerId);
       timersRef.current.delete(id);
     }
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
 
+  const pauseToast = useCallback((id: number) => {
+    const entry = timersRef.current.get(id);
+    if (!entry) return;
+    window.clearTimeout(entry.timerId);
+    entry.remaining = Math.max(0, entry.remaining - (Date.now() - entry.startedAt));
+  }, []);
+
+  const resumeToast = useCallback((id: number) => {
+    const entry = timersRef.current.get(id);
+    if (!entry) return;
+    scheduleRemoval(id, Math.max(1000, entry.remaining));
+  }, [scheduleRemoval]);
+
   const clearToasts = useCallback(() => {
-    timersRef.current.forEach((timerId) => window.clearTimeout(timerId));
+    timersRef.current.forEach(({ timerId }) => window.clearTimeout(timerId));
     timersRef.current.clear();
     setToasts([]);
   }, []);
 
   const value = useMemo(
-    () => ({ toasts, addToast, removeToast, clearToasts }),
-    [toasts, addToast, removeToast, clearToasts]
+    () => ({ toasts, addToast, removeToast, pauseToast, resumeToast, clearToasts }),
+    [toasts, addToast, removeToast, pauseToast, resumeToast, clearToasts]
   );
 
   return <ToastContext.Provider value={value}>{children}</ToastContext.Provider>;
@@ -106,20 +124,25 @@ export function useToastActions() {
 // ============================================
 
 export function ToastContainer() {
-  const { toasts, removeToast } = useToast();
+  const { toasts, removeToast, pauseToast, resumeToast } = useToast();
 
   return createPortal(
     <div className="toast-container" aria-live="polite" aria-label="Notifications">
       {toasts.map((toast) => (
         <div
           key={toast.id}
+          role={toast.type === 'error' ? 'alert' : 'status'}
+          onMouseEnter={() => pauseToast(toast.id)}
+          onMouseLeave={() => resumeToast(toast.id)}
+          onFocus={() => pauseToast(toast.id)}
+          onBlur={() => resumeToast(toast.id)}
           className={`toast toast-${toast.type} flex items-start gap-3 px-4 py-3 rounded-xl shadow-xl border animate-slide-in-right`}
         >
-          <div className="toast-icon flex-shrink-0 mt-0.5">
-            {toast.type === 'success' && <Check className="w-5 h-5 text-emerald-600" />}
-            {toast.type === 'error' && <X className="w-5 h-5 text-red-600" />}
-            {toast.type === 'warning' && <AlertTriangle className="w-5 h-5 text-amber-600" />}
-            {toast.type === 'info' && <Info className="w-5 h-5 text-[#4a38f5]" />}
+          <div className="toast-icon flex-shrink-0 mt-0.5" aria-hidden="true">
+            {toast.type === 'success' && <Check className="w-5 h-5" style={{ color: 'var(--color-success)' }} />}
+            {toast.type === 'error' && <X className="w-5 h-5" style={{ color: 'var(--color-error)' }} />}
+            {toast.type === 'warning' && <AlertTriangle className="w-5 h-5" style={{ color: 'var(--color-warning)' }} />}
+            {toast.type === 'info' && <Info className="w-5 h-5" style={{ color: 'var(--color-purple)' }} />}
           </div>
           <div className="toast-content flex-1 min-w-0">
             {toast.title && <p className="toast-title">{toast.title}</p>}
@@ -127,12 +150,12 @@ export function ToastContainer() {
           </div>
           <div className="flex items-center gap-2">
             {toast.action && (
-              <button onClick={toast.action.onClick} className="text-sm font-medium underline hover:no-underline">
+              <button type="button" onClick={toast.action.onClick} className="text-sm font-medium underline hover:no-underline">
                 {toast.action.label}
               </button>
             )}
             <button type="button" aria-label="Dismiss notification" onClick={() => removeToast(toast.id)} className="toast-close">
-              <X className="w-4 h-4" />
+              <X className="w-4 h-4" aria-hidden="true" />
             </button>
           </div>
         </div>

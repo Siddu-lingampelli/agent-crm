@@ -3,6 +3,170 @@
 @tailwind utilities;
 
 /* ========================================
+   BASE STYLES - Professional SaaS Reset
+   Inside @layer base so Tailwind utilities and @layer components win cleanly.
+   ======================================== */
+
+@layer base {
+  *, *::before, *::after {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+  }
+
+  html {
+    font-size: 16px;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+    scroll-behavior: smooth;
+    max-width: 100%;
+    overflow-x: clip;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    html {
+      scroll-behavior: auto;
+    }
+    *, *::before, *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+
+  body {
+    font-family: var(--font-family);
+    font-size: var(--text-body);
+    font-weight: var(--font-weight-normal);
+    line-height: var(--leading-normal);
+    color: var(--text-primary);
+    background-color: var(--surface-bg);
+    letter-spacing: 0;
+    min-height: 100vh;
+    max-width: 100%;
+    overflow-x: clip;
+  }
+
+  h1, h2, h3, h4, h5, h6 {
+    font-weight: var(--font-weight-bold);
+    line-height: var(--leading-tight);
+    color: var(--text-primary);
+    letter-spacing: -0.02em;
+  }
+
+  h1 { font-size: var(--text-display); line-height: var(--leading-tight); }
+  h2 { font-size: var(--text-4xl); line-height: var(--leading-tight); }
+  h3 { font-size: var(--text-3xl); line-height: var(--leading-snug); }
+  h4 { font-size: var(--text-2xl); line-height: var(--leading-snug); }
+  h5 { font-size: var(--text-xl); line-height: var(--leading-snug); }
+  h6 { font-size: var(--text-lg); line-height: var(--leading-snug); }
+
+  p {
+    margin: 0 0 var(--space-4);
+    line-height: var(--leading-relaxed);
+  }
+
+  a {
+    color: var(--text-link);
+    text-decoration: none;
+    transition: color var(--transition-fast);
+  }
+
+  a:hover {
+    color: var(--text-link-hover);
+  }
+
+  ::selection {
+    background-color: var(--color-orange-light);
+    color: var(--color-black);
+  }
+
+  :focus-visible {
+    outline: none;
+    box-shadow: var(--shadow-focus);
+    border-radius: var(--radius-sm);
+  }
+
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: var(--color-gray-300);
+    border-radius: var(--radius-full);
+    border: 2px solid transparent;
+    background-clip: content-box;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background: var(--color-gray-400);
+  }
+
+  ::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-gray-300) transparent;
+  }
+
+  img, video, canvas {
+    max-width: 100%;
+    height: auto;
+    display: block;
+  }
+
+  svg {
+    display: block;
+    max-width: 100%;
+  }
+
+  [hidden] {
+    display: none !important;
+  }
+
+  button, input, select, textarea {
+    font: inherit;
+    color: inherit;
+  }
+
+  dialog {
+    margin: auto;
+  }
+}
+
+@layer utilities {
+  .visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
+
+  .text-primary { color: var(--text-primary); }
+  .text-secondary { color: var(--text-secondary); }
+  .text-tertiary { color: var(--text-tertiary); }
+  .text-muted { color: var(--text-tertiary); }
+  .text-orange { color: var(--color-orange-ink); }
+  .bg-gray-50 { background-color: var(--color-gray-50); }
+  .bg-gray-100 { background-color: var(--color-gray-100); }
+  .transition-fast { transition: all var(--transition-fast); }
+  .transition-slow { transition: all var(--transition-slow); }
+}
+
+/* ========================================
    COMPONENT LAYER - Professional SaaS
    ======================================== */
 
@@ -614,7 +778,7 @@
 
   .badge-primary {
     background: var(--color-orange-light);
-    color: var(--color-orange);
+    color: var(--color-orange-ink);
   }
 
   .badge-success {
@@ -840,7 +1004,7 @@
   }
 
   .tab-trigger-active {
-    color: var(--color-orange);
+    color: var(--color-orange-ink);
     border-bottom-color: var(--color-orange);
   }
 
@@ -947,17 +1111,16 @@
   }
 
   /* Compact archive confirmation shared by CRM records. */
-  .confirm-dialog { width: min(480px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); border: 1px solid #e1e5eb; border-radius: 10px; background:#fff!important; color:#33475b; color-scheme:light; box-shadow: 0 20px 60px rgba(20,31,48,.18); }
-  .confirm-dialog .modal-header { min-height: 58px; align-items: center; padding: 12px 22px; background: #fff; }
+  .confirm-dialog { width: min(480px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); border: 1px solid var(--surface-border); border-radius: var(--radius-lg); background: var(--surface-card) !important; color: var(--text-primary); color-scheme: light; box-shadow: var(--shadow-xl); }
+  .confirm-dialog .modal-header { min-height: 58px; align-items: center; padding: 14px 22px; background: var(--surface-card); }
   .confirm-dialog-heading { display: flex; min-width: 0; align-items: center; }
-  .confirm-dialog .modal-title { color: #1f2937 !important; font-size: 20px; font-weight: 650; line-height: 1.3; letter-spacing: -.025em; }
+  .confirm-dialog .modal-title { color: var(--text-primary) !important; font-size: 18px; font-weight: 700; line-height: 1.3; letter-spacing: -.02em; }
   .confirm-dialog .modal-close { width: 32px; height: 32px; }
-  .confirm-dialog .modal-body { flex: initial; padding: 18px 22px; background:#fff; }
-  .confirm-dialog .modal-footer { background:#fff; }
-  .confirm-dialog-message { margin: 0; color: #526174; font-size: 14px; line-height: 1.55; overflow-wrap: anywhere; }
-  .confirm-dialog .modal-footer { gap: 8px; padding: 10px 22px; border-radius: 0; background: #fff; }
-  .confirm-dialog .modal-footer > button { min-height: 36px; padding: 0 14px; border-radius: 6px; font-size: 13px; font-weight: 600; }
-  .confirm-dialog .modal-footer .btn-danger { border-color: #b91c1c; background: #b91c1c; color: #fff; }
+  .confirm-dialog .modal-body { flex: initial; padding: 18px 22px; background: var(--surface-card); }
+  .confirm-dialog-message { margin: 0; color: var(--text-secondary); font-size: 13.5px; line-height: 1.55; overflow-wrap: anywhere; }
+  .confirm-dialog .modal-footer { gap: 8px; padding: 12px 22px; border-radius: 0 0 var(--radius-lg) var(--radius-lg); background: var(--color-gray-50); }
+  .confirm-dialog .modal-footer > button { min-height: var(--control-h); padding: 0 14px; border-radius: var(--radius-md); font-size: 13px; font-weight: 600; }
+  .confirm-dialog .modal-footer .btn-danger { border-color: var(--color-error); background: var(--color-error); color: var(--color-white); }
   .confirm-dialog .modal-footer .btn-danger:hover:not(:disabled) { border-color: #991b1b; background: #991b1b; }
 
   /* ========================================

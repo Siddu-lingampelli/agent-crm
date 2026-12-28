@@ -50,6 +50,8 @@ export function WorkspaceShell({ children, navigation, adminNavigation }: { chil
   const closeButton = useRef<HTMLButtonElement>(null);
   const sidebar = useRef<HTMLElement>(null);
   const profileMenuRef = useRef<HTMLDivElement>(null);
+  const profileTriggerRef = useRef<HTMLButtonElement>(null);
+  const profileDropdownRef = useRef<HTMLDivElement>(null);
   const previouslyOpen = useRef(false);
   useEffect(() => {
     try { setSidebarCollapsed(window.localStorage.getItem('torq-sidebar-collapsed') === 'true'); } catch { /* Storage may be unavailable. */ }
@@ -86,14 +88,30 @@ export function WorkspaceShell({ children, navigation, adminNavigation }: { chil
         setProfileMenuOpen(false);
       }
     };
-    const onEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setProfileMenuOpen(false);
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        setProfileMenuOpen(false);
+        profileTriggerRef.current?.focus();
+        return;
+      }
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp' || event.key === 'Home' || event.key === 'End') {
+        const items = Array.from(profileDropdownRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]:not([disabled])') ?? []);
+        if (!items.length) return;
+        event.preventDefault();
+        const idx = items.indexOf(document.activeElement as HTMLElement);
+        const next = event.key === 'Home' ? 0
+          : event.key === 'End' ? items.length - 1
+          : event.key === 'ArrowDown' ? (idx + 1) % items.length
+          : (idx - 1 + items.length) % items.length;
+        items[next]?.focus();
+      }
     };
     window.addEventListener('mousedown', onPointerDown);
-    window.addEventListener('keydown', onEscape);
+    window.addEventListener('keydown', onKeyDown);
     return () => {
       window.removeEventListener('mousedown', onPointerDown);
-      window.removeEventListener('keydown', onEscape);
+      window.removeEventListener('keydown', onKeyDown);
     };
   }, [profileMenuOpen]);
   useEffect(() => {
@@ -172,7 +190,7 @@ export function WorkspaceShell({ children, navigation, adminNavigation }: { chil
   return <div className={`workspace${sidebarCollapsed ? ' is-collapsed' : ''}${eyeProtection ? ' is-eye-protection' : ''}`}>
     {eyeProtection && <div className="ws-eye-overlay" style={{ opacity: eyeIntensity / 100 }} aria-hidden="true" />}
     <a className="ws-skip" href="#workspace-content">Skip to content</a>
-    {sidebarOpen && <button className="ws-backdrop" aria-label="Close navigation" onClick={() => setSidebarOpen(false)} />}
+    {sidebarOpen && <button type="button" className="ws-backdrop" aria-label="Close navigation" onClick={() => setSidebarOpen(false)} />}
     <aside ref={sidebar} id="workspace-navigation" className={`ws-sidebar${sidebarOpen ? ' is-open' : ''}`} aria-label="Workspace navigation">
       <div className="ws-brand-row">
         <Link to="/dashboard" className="ws-brand" aria-label="TORQ dashboard" onClick={navigateAway}>
@@ -181,6 +199,7 @@ export function WorkspaceShell({ children, navigation, adminNavigation }: { chil
         </Link>
         <span className="ws-edition">CRM</span>
         <button
+          type="button"
           className="ws-collapse"
           onClick={toggleSidebar}
           aria-label={sidebarCollapsed ? 'Expand navigation' : 'Collapse navigation'}
@@ -189,7 +208,7 @@ export function WorkspaceShell({ children, navigation, adminNavigation }: { chil
         >
           {sidebarCollapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
         </button>
-        <button ref={closeButton} className="ws-icon-button ws-close" onClick={() => setSidebarOpen(false)} aria-label="Close navigation"><X size={18} /></button>
+        <button ref={closeButton} type="button" className="ws-icon-button ws-close" onClick={() => setSidebarOpen(false)} aria-label="Close navigation"><X size={18} /></button>
       </div>
       <div className="ws-workspace-label" aria-label="Current workspace">
         <span className="ws-workspace-symbol">T</span>
@@ -221,7 +240,7 @@ export function WorkspaceShell({ children, navigation, adminNavigation }: { chil
             <strong>{accountName}</strong>
             <small>{user?.email || 'TORQ account'}</small>
           </div>
-          <button className="ws-icon-button ws-signout-btn" aria-label="Sign out" title="Sign out" disabled={signingOut} onClick={signOut}>
+          <button type="button" className="ws-icon-button ws-signout-btn" aria-label="Sign out" title="Sign out" disabled={signingOut} onClick={signOut}>
             <LogOut size={15} />
           </button>
         </div>
@@ -231,7 +250,7 @@ export function WorkspaceShell({ children, navigation, adminNavigation }: { chil
     <div className="ws-body">
       <header className="ws-header">
         <div className="ws-header-left">
-          <button ref={menuButton} className="ws-icon-button ws-menu" aria-label="Open navigation" aria-expanded={sidebarOpen} aria-controls="workspace-navigation" onClick={() => setSidebarOpen(true)}>
+          <button ref={menuButton} type="button" className="ws-icon-button ws-menu" aria-label="Open navigation" aria-expanded={sidebarOpen} aria-controls="workspace-navigation" onClick={() => setSidebarOpen(true)}>
             <Menu size={19} />
           </button>
           <nav className="ws-breadcrumb" aria-label="Breadcrumb">
@@ -241,7 +260,7 @@ export function WorkspaceShell({ children, navigation, adminNavigation }: { chil
           </nav>
         </div>
         <div className="ws-header-center">
-          <button className="ws-search" aria-label="Search CRM records and pages" onClick={openSearch}>
+          <button type="button" className="ws-search" aria-label="Search CRM records and pages" onClick={openSearch}>
             <Search size={14} />
             <span>Search records, pages...</span>
             <kbd>Ctrl K</kbd>
@@ -287,6 +306,7 @@ export function WorkspaceShell({ children, navigation, adminNavigation }: { chil
           </NavLink>
           <div className="ws-profile-wrap" ref={profileMenuRef}>
             <button
+              ref={profileTriggerRef}
               type="button"
               className={`ws-profile-trigger${profileMenuOpen ? ' is-open' : ''}`}
               aria-label="Account menu"
@@ -299,7 +319,7 @@ export function WorkspaceShell({ children, navigation, adminNavigation }: { chil
               <ChevronDown size={13} className="ws-profile-chevron" />
             </button>
             {profileMenuOpen && (
-              <div className="ws-profile-menu" role="menu" aria-label="Account options">
+              <div ref={profileDropdownRef} className="ws-profile-menu" role="menu" aria-label="Account options">
                 <div className="ws-profile-menu-head">
                   <strong>{accountName}</strong>
                   <small>{user?.email || 'TORQ account'}</small>
@@ -325,7 +345,7 @@ export function WorkspaceShell({ children, navigation, adminNavigation }: { chil
       <main id="workspace-content" tabIndex={-1} className="ws-content">{children}</main>
     </div>
     <dialog ref={dialog} className="ws-command" aria-labelledby="ws-command-title" onClick={event => { if (event.target === event.currentTarget) dialog.current?.close(); }}>
-      <div className="ws-command-heading"><Search size={18} /><h2 id="ws-command-title">Search your CRM</h2><button className="ws-icon-button" aria-label="Close search" onClick={() => dialog.current?.close()}><X size={18} /></button></div>
+      <div className="ws-command-heading"><Search size={18} /><h2 id="ws-command-title">Search your CRM</h2><button type="button" className="ws-icon-button" aria-label="Close search" onClick={() => dialog.current?.close()}><X size={18} /></button></div>
       <input ref={searchInput} value={query} onChange={event => { const value = event.target.value; setQuery(value); setResults([]); setSearchError(''); setSearching(value.trim().length >= 2); }} placeholder="Search contacts, companies, deals, and pages..." aria-label="Search CRM" />
       <div className="ws-command-results"><span className="ws-result-label">PAGES</span>{matchingPages.slice(0, query ? 20 : 6).map(page => <Link key={page.href} to={page.href} onClick={navigateAway}>{page.icon}<span>{page.name}</span><ArrowDownLeft size={12} /></Link>)}
         {query.trim().length >= 2 && <><span className="ws-result-label">RECORDS</span>{searching ? <p className="ws-search-status" role="status"><Loader2 size={14} className="loading-spinner" />Searching your workspace...</p> : searchError ? <p className="ws-search-status" role="alert"><CircleAlert size={14} />{searchError}</p> : results.length === 0 ? <p className="ws-search-status">No matching records.</p> : results.map(result => <Link key={`${result.entity_type}-${result.entity_id}`} to={recordUrl(result.entity_type, result.entity_id) || '/dashboard'} onClick={navigateAway}><Search size={14} /><span>{result.title}<small>{result.subtitle || result.entity_type}</small></span><ArrowUpRight size={13} /></Link>)}</>}

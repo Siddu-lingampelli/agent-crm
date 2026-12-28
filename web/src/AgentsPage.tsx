@@ -73,6 +73,7 @@ export function AgentsPage() {
   const [apiKeys, setApiKeys] = useState<ApiKey[]>([]);
   const [agents, setAgents] = useState<Agent[]>([]);
   const [availableAgents, setAvailableAgents] = useState<Agent[]>([]);
+  const [agentsLoadError, setAgentsLoadError] = useState('');
   const [totalKeys, setTotalKeys] = useState(0);
   const [totalAgents, setTotalAgents] = useState(0);
   const [page, setPage] = useState(1);
@@ -125,8 +126,9 @@ export function AgentsPage() {
     try {
       const response = await api.get<{ items: Agent[]; total: number }>('/agents', { params: { limit: 200 } });
       setAvailableAgents(response.items || []);
-    } catch {
-      // Handled by main list fetch
+      setAgentsLoadError('');
+    } catch (err) {
+      setAgentsLoadError(err instanceof Error ? err.message : 'Failed to load agent choices');
     }
   }, []);
 
@@ -262,13 +264,13 @@ export function AgentsPage() {
         void fetchAgents();
         void fetchAvailableAgents();
       }
-    } catch {
-      toastError('Failed to delete');
-    } finally {
-      setSubmitLoading(false);
       setDeleteConfirm(null);
       setDeleteType(null);
       setPermanentDelete(false);
+    } catch (err) {
+      toastError(err instanceof Error ? err.message : 'Operation failed');
+    } finally {
+      setSubmitLoading(false);
     }
   };
 
@@ -281,7 +283,11 @@ export function AgentsPage() {
     const rateLimit = Number(formData.rate_limit);
     if (isNaN(rateLimit) || rateLimit < 1) errors.rate_limit = 'Rate limit must be positive';
     setFormErrors(errors);
-    return Object.keys(errors).length === 0;
+    if (Object.keys(errors).length > 0) {
+      window.requestAnimationFrame(() => document.querySelector<HTMLElement>('dialog[open] [aria-invalid="true"]')?.focus());
+      return false;
+    }
+    return true;
   };
 
   const handleSubmit = async () => {
@@ -453,9 +459,9 @@ export function AgentsPage() {
         </div>
 
         {revealedKey && (
-          <div className="p-3.5 rounded-lg border flex items-center justify-between gap-3 flex-wrap" style={{ background: '#fff3ee', borderColor: '#ff5a1f' }}>
+          <div className="p-3.5 rounded-lg border flex items-center justify-between gap-3 flex-wrap" style={{ background: 'var(--color-orange-light)', borderColor: 'var(--color-orange)' }}>
             <div className="min-w-0 flex-1">
-              <p className="text-xs font-bold text-black mb-1">Full API Key (stored encrypted; reveal again anytime while active)</p>
+              <p className="text-xs font-bold text-black mb-1">Full API Key (stored encrypted — reveal anytime while active when CRM_ENCRYPTION_KEY is configured)</p>
               <code className="text-xs font-mono break-all bg-white px-2.5 py-1.5 rounded border border-neutral-200 block">{revealedKey}</code>
             </div>
             <div className="flex items-center gap-2">
@@ -527,14 +533,14 @@ export function AgentsPage() {
                         <td><span className="hs-activity-time">{k.last_used_at ? new Date(k.last_used_at).toLocaleString() : 'Never'}</span></td>
                         <td className="hs-col-actions" onClick={(e) => e.stopPropagation()}>
                           <div className="hs-row-actions">
-                            <button type="button" title="Copy key" aria-label="Copy key" onClick={() => void handleKeyAction('copy', k)}><Copy size={13} /></button>
-                            <button type="button" title="Reveal key" aria-label="Reveal key" onClick={() => void handleKeyAction('show', k)}><Eye size={13} /></button>
-                            <button type="button" title="Rotate key" aria-label="Rotate key" onClick={() => void handleKeyAction('rotate', k)}><RotateCw size={13} /></button>
-                            <button type="button" title="Edit key" aria-label="Edit key" onClick={() => handleEditKey(k)}><Pencil size={13} /></button>
+                            <button type="button" title="Copy key" aria-label={`Copy key ${k.name}`} onClick={() => void handleKeyAction('copy', k)}><Copy size={13} /></button>
+                            <button type="button" title="Reveal key" aria-label={`Reveal key ${k.name}`} onClick={() => void handleKeyAction('show', k)}><Eye size={13} /></button>
+                            <button type="button" title="Rotate key" aria-label={`Rotate key ${k.name}`} onClick={() => void handleKeyAction('rotate', k)}><RotateCw size={13} /></button>
+                            <button type="button" title="Edit key" aria-label={`Edit key ${k.name}`} onClick={() => handleEditKey(k)}><Pencil size={13} /></button>
                             {isActive && (
-                              <button type="button" title="Revoke key" aria-label="Revoke key" onClick={() => void handleKeyAction('revoke', k)}><X size={13} /></button>
+                              <button type="button" title="Revoke key" aria-label={`Revoke key ${k.name}`} onClick={() => void handleKeyAction('revoke', k)}><X size={13} /></button>
                             )}
-                            <button type="button" className="is-danger" title="Delete key permanently" aria-label="Delete key permanently" onClick={() => void handleKeyAction('delete', k)}><Trash2 size={13} /></button>
+                            <button type="button" className="is-danger" title="Delete key permanently" aria-label={`Delete key ${k.name} permanently`} onClick={() => void handleKeyAction('delete', k)}><Trash2 size={13} /></button>
                           </div>
                         </td>
                       </tr>
@@ -586,16 +592,16 @@ export function AgentsPage() {
                       <td className="hs-col-actions" onClick={(e) => e.stopPropagation()}>
                         <div className="hs-row-actions">
                           {!a.enabled ? (
-                            <button type="button" title="Restore agent" aria-label="Restore agent" onClick={() => void handleRestoreAgent(a)}>
+                            <button type="button" title="Restore agent" aria-label={`Restore agent ${a.name}`} onClick={() => void handleRestoreAgent(a)}>
                               <RefreshCw size={13} />
                             </button>
                           ) : (
-                            <button type="button" title="Disable agent" aria-label="Disable agent" onClick={() => handleDelete(a, 'agent', false)}>
+                            <button type="button" title="Disable agent" aria-label={`Disable agent ${a.name}`} onClick={() => handleDelete(a, 'agent', false)}>
                               <X size={13} />
                             </button>
                           )}
-                          <button type="button" title="Edit agent" aria-label="Edit agent" onClick={() => handleEditAgent(a)}><Pencil size={13} /></button>
-                          <button type="button" className="is-danger" title="Delete agent permanently" aria-label="Delete agent permanently" onClick={() => handleDelete(a, 'agent', true)}><Trash2 size={13} /></button>
+                          <button type="button" title="Edit agent" aria-label={`Edit agent ${a.name}`} onClick={() => handleEditAgent(a)}><Pencil size={13} /></button>
+                          <button type="button" className="is-danger" title="Delete agent permanently" aria-label={`Delete agent ${a.name} permanently`} onClick={() => handleDelete(a, 'agent', true)}><Trash2 size={13} /></button>
                         </div>
                       </td>
                     </tr>
@@ -631,7 +637,7 @@ export function AgentsPage() {
         variant="drawer"
         busy={submitLoading}
       >
-        <div className="hs-drawer-form">
+        <form className="hs-drawer-form" noValidate onSubmit={(e) => { e.preventDefault(); if (!generatedKey) void handleSubmit(); }}>
           <div className="hs-drawer-body">
             <FormField label="Name" error={formErrors.name} required>
               <Input value={formData.name} onChange={(e) => setFormData({ ...formData, name: e.target.value })} placeholder={activeTab === 'keys' ? 'API key label' : 'Agent name'} />
@@ -669,11 +675,16 @@ export function AgentsPage() {
             {activeTab === 'keys' ? (
               <>
                 {!editingKey && (
-                  <FormField label="Agent" error={formErrors.agent_id} required>
+                  <FormField label="Agent" error={formErrors.agent_id || agentsLoadError} required>
                     <Select value={selectedAgentID} onChange={(e) => setSelectedAgentID(e.target.value)}>
                       <option value="">Select agent</option>
                       {availableAgents.filter((a) => a.enabled).map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
                     </Select>
+                    {agentsLoadError && (
+                      <button type="button" className="crm-inline-action" onClick={() => void fetchAvailableAgents()}>
+                        Retry loading agents
+                      </button>
+                    )}
                   </FormField>
                 )}
                 <FormField label="Rate limit (req/min)" error={formErrors.rate_limit}>
@@ -697,9 +708,9 @@ export function AgentsPage() {
             )}
 
             {generatedKey && (
-              <div className="p-3.5 rounded-lg border" style={{ background: '#fff3ee', borderColor: '#ff5a1f' }}>
+              <div className="p-3.5 rounded-lg border" style={{ background: 'var(--color-orange-light)', borderColor: 'var(--color-orange)' }}>
                 <div className="flex items-center justify-between mb-2">
-                  <span className="text-xs font-bold text-black">Generated API Key (copy now)</span>
+                  <span className="text-xs font-bold text-black">Generated API Key (copy now — stored encrypted)</span>
                   <button type="button" onClick={() => void copyText(generatedKey, 'API key copied')} className="hs-btn-secondary" style={{ height: 26, padding: '0 10px', fontSize: 11.5 }}>
                     <Copy size={12} style={{ marginRight: 4 }} /> Copy
                   </button>
@@ -709,7 +720,7 @@ export function AgentsPage() {
             )}
           </div>
           <div className="hs-drawer-footer">
-            <button type="button" className="hs-btn-create" onClick={() => void handleSubmit()} disabled={submitLoading || !!generatedKey}>
+            <button type="submit" className="hs-btn-create" disabled={submitLoading || !!generatedKey}>
               {submitLoading ? 'Saving...' : editingKey || editingAgent ? 'Save' : 'Create'}
             </button>
             <button
@@ -721,7 +732,7 @@ export function AgentsPage() {
               {generatedKey ? 'Done' : 'Cancel'}
             </button>
           </div>
-        </div>
+        </form>
       </CrmDialog>
 
       <ConfirmDialog

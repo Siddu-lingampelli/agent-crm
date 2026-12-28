@@ -1,3 +1,4 @@
+import './AdminPro.css';
 import './Crm.css';
 import { useEffect, useRef, useState } from 'react';
 import {
@@ -81,7 +82,10 @@ function WorkflowEditor({ workflow, onClose, onSaved }: { workflow: Workflow | n
       return { ...step, name: step.name.trim(), config: value, order: index };
     });
     setErrors(validation);
-    if (Object.keys(validation).length) return;
+    if (Object.keys(validation).length) {
+      window.requestAnimationFrame(() => document.querySelector<HTMLElement>('dialog[open] [aria-invalid="true"]')?.focus());
+      return;
+    }
     setSaving(true);
     setError('');
     try {
@@ -98,7 +102,7 @@ function WorkflowEditor({ workflow, onClose, onSaved }: { workflow: Workflow | n
 
   return (
     <CrmDialog isOpen onClose={onClose} title={workflow ? 'Edit Workflow' : 'Create Workflow'} variant="drawer" busy={saving}>
-      <form className="hs-drawer-form" onSubmit={save}>
+      <form className="hs-drawer-form" noValidate onSubmit={save}>
         <div className="hs-drawer-body">
           {error && <AutomationMessage message={error} error />}
           <FormField label="Workflow name" error={errors.name} required>
@@ -125,9 +129,9 @@ function WorkflowEditor({ workflow, onClose, onSaved }: { workflow: Workflow | n
             <Textarea value={description} onChange={(event) => setDescription(event.target.value)} rows={2} placeholder="What does this workflow automate?" disabled={saving} />
           </FormField>
 
-          <div className="border-t border-[#e5e1d8] pt-4">
+          <div className="border-t pt-4" style={{ borderColor: 'var(--surface-border)' }}>
             <div className="flex items-center justify-between mb-3">
-              <strong className="text-sm font-bold text-[#1c1c1c]">Steps ({steps.length})</strong>
+              <strong className="text-sm font-bold" style={{ color: 'var(--color-black)' }}>Steps ({steps.length})</strong>
               <button
                 type="button"
                 className="hs-btn-secondary"
@@ -143,17 +147,17 @@ function WorkflowEditor({ workflow, onClose, onSaved }: { workflow: Workflow | n
                 <Plus size={13} style={{ marginRight: 4 }} /> Add step
               </button>
             </div>
-            {errors.steps && <p className="au-field-error">{errors.steps}</p>}
+            {errors.steps && <p role="alert" className="au-field-error">{errors.steps}</p>}
             {!steps.length && <p className="text-xs text-muted">No steps yet. Add a step to define the sequence.</p>}
             <div className="flex flex-col gap-3">
               {steps.map((step, index) => (
-                <div className="p-3 rounded-lg border border-[#e5e1d8] bg-[#faf9f7] flex flex-col gap-2.5" key={step.id}>
+                <div className="p-3 rounded-lg border flex flex-col gap-2.5" style={{ borderColor: 'var(--surface-border)', background: 'var(--color-beige)' }} key={step.id}>
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-[#1c1c1c]">Step {index + 1}</span>
+                    <span className="text-xs font-bold" style={{ color: 'var(--color-black)' }}>Step {index + 1}</span>
                     <div className="flex items-center gap-1">
-                      <button type="button" className="p-1" disabled={saving || index === 0} onClick={() => moveStep(index, -1)} aria-label="Move up"><ArrowUp size={13} /></button>
-                      <button type="button" className="p-1" disabled={saving || index === steps.length - 1} onClick={() => moveStep(index, 1)} aria-label="Move down"><ArrowDown size={13} /></button>
-                      <button type="button" className="p-1 text-red-600" disabled={saving} onClick={() => setSteps((previous) => previous.filter((v) => v.id !== step.id))} aria-label="Remove"><X size={13} /></button>
+                      <button type="button" className="p-1" disabled={saving || index === 0} onClick={() => moveStep(index, -1)} aria-label={`Move step ${index + 1} up`}><ArrowUp size={13} /></button>
+                      <button type="button" className="p-1" disabled={saving || index === steps.length - 1} onClick={() => moveStep(index, 1)} aria-label={`Move step ${index + 1} down`}><ArrowDown size={13} /></button>
+                      <button type="button" className="p-1 text-red-600" disabled={saving} onClick={() => setSteps((previous) => previous.filter((v) => v.id !== step.id))} aria-label={`Remove step ${index + 1}`}><X size={13} /></button>
                     </div>
                   </div>
                   <FormField label="Step name" error={errors[step.id]} required>
@@ -172,7 +176,7 @@ function WorkflowEditor({ workflow, onClose, onSaved }: { workflow: Workflow | n
             </div>
           </div>
 
-          <details className="hs-drawer-more">
+          <details className="hs-drawer-more" open={Boolean(errors.config) || undefined}>
             <summary>Trigger configuration (JSON)</summary>
             <div className="hs-drawer-more-fields">
               <FormField label="Trigger JSON" error={errors.config}>
@@ -279,7 +283,7 @@ function ExecutionHistory({ workflowId, workflows }: { workflowId: string; workf
                   <td><span className="hs-activity-time">{automationDate(run.started_at)}</span></td>
                   <td><span className="hs-activity-time">{automationDate(run.completed_at)}</span></td>
                   <td className="hs-col-actions">
-                    <button type="button" className="hs-clear-filters" onClick={() => setSelected(run)}>Details</button>
+                    <button type="button" className="hs-clear-filters" onClick={(e) => { e.stopPropagation(); setSelected(run); }}>Details</button>
                   </td>
                 </tr>
               ))}
@@ -581,22 +585,22 @@ export function WorkflowsPage() {
                     <AutomationStatus status={selected.status} />
                   </div>
                   <div className="ap-panel-body">
-                    <div className="grid grid-cols-3 gap-2 mb-4 pb-3 border-b border-[#f0ede6]">
+                    <div className="grid grid-cols-3 gap-2 mb-4 pb-3 border-b" style={{ borderColor: 'var(--surface-border)' }}>
                       <div><span className="text-xs text-muted block">Total</span><strong className="text-lg font-bold">{selected.run_count ?? 0}</strong></div>
                       <div><span className="text-xs text-muted block">Success</span><strong className="text-lg font-bold">{selected.success_count ?? 0}</strong></div>
                       <div><span className="text-xs text-muted block">Failed</span><strong className="text-lg font-bold">{selected.failure_count ?? 0}</strong></div>
                     </div>
 
                     <div className="flex flex-col gap-2.5 mb-4">
-                      <div className="flex items-center gap-2.5 p-2.5 rounded-lg bg-[#fff3ee] border border-[#ffd5c2]">
-                        <Zap size={15} style={{ color: '#ff5a1f' }} />
+                      <div className="flex items-center gap-2.5 p-2.5 rounded-lg border" style={{ background: 'var(--color-orange-light)', borderColor: 'var(--color-orange-border)' }}>
+                        <Zap size={15} style={{ color: 'var(--color-orange)' }} />
                         <div className="text-xs"><strong>Trigger:</strong> {triggers[selected.trigger_type] ?? selected.trigger_type}</div>
                       </div>
                       {(selected.steps ?? []).map((step, index) => {
                         const Icon = stepIcons[step.type] ?? Zap;
                         return (
-                          <div className="flex items-center gap-2.5 p-2.5 rounded-lg bg-[#f7f5f2] border border-[#e5e1d8]" key={step.id}>
-                            <Icon size={14} style={{ color: '#4a38f5' }} />
+                          <div className="flex items-center gap-2.5 p-2.5 rounded-lg border" style={{ background: 'var(--color-beige)', borderColor: 'var(--surface-border)' }} key={step.id}>
+                            <Icon size={14} style={{ color: 'var(--color-purple)' }} />
                             <div className="text-xs">
                               <strong>{index + 1}. {step.name || 'Unnamed step'}</strong>
                               <span className="text-muted ml-1.5">({stepTypes[step.type] ?? step.type})</span>

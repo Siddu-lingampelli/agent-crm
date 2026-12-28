@@ -71,6 +71,7 @@ function ComposeEditor({
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [error, setError] = useState('');
   const [createdDraftId, setCreatedDraftId] = useState('');
+  const [approvedDraftId, setApprovedDraftId] = useState('');
   const [saving, setSaving] = useState(false);
 
   const update = (key: keyof typeof fields, value: string) => {
@@ -87,11 +88,17 @@ function ComposeEditor({
     if (!fields.body.trim() && !fields.body_html.trim() && !fields.video_url.trim()) {
       validation.body = 'Write a message, add a video link, or provide HTML content.';
     }
+    if (!isTemplate && fields.video_url.trim() && !safeHttpUrl(fields.video_url.trim())) {
+      validation.video_url = 'Enter a valid http:// or https:// video link.';
+    }
     if (!isTemplate && !editor.email && !!fields.related_type !== !!fields.related_id) {
       validation.related_id = 'Choose a record type and ID, or leave both empty.';
     }
     setErrors(validation);
-    if (Object.keys(validation).length) return;
+    if (Object.keys(validation).length) {
+      window.requestAnimationFrame(() => document.querySelector<HTMLElement>('dialog[open] [aria-invalid="true"]')?.focus());
+      return;
+    }
 
     setSaving(true);
     setError('');
@@ -114,13 +121,19 @@ function ComposeEditor({
           body_html: fields.body_html,
         };
         const existingId = editor.email?.id || createdDraftId;
-        record = existingId
-          ? await api.emails.update(existingId, data)
-          : await api.emails.create({ ...data, related_type: fields.related_type, related_id: fields.related_id });
-        if (!existingId) setCreatedDraftId(record.id);
-        if (sendNow) {
-          await api.emails.approve(record.id);
-          await api.emails.send(record.id);
+        if (sendNow && approvedDraftId) {
+          await api.emails.send(approvedDraftId);
+          record = { ...(editor.email ?? ({ id: approvedDraftId } as Email)), ...data, status: 'queued' };
+        } else {
+          record = existingId
+            ? await api.emails.update(existingId, data)
+            : await api.emails.create({ ...data, related_type: fields.related_type, related_id: fields.related_id });
+          if (!existingId) setCreatedDraftId(record.id);
+          if (sendNow) {
+            await api.emails.approve(record.id);
+            setApprovedDraftId(record.id);
+            await api.emails.send(record.id);
+          }
         }
         onSaved(record, sendNow);
       }
@@ -141,6 +154,7 @@ function ComposeEditor({
     >
       <form
         className="hs-drawer-form"
+        noValidate
         onSubmit={(e) => {
           e.preventDefault();
           void save(false);
@@ -193,12 +207,12 @@ function ComposeEditor({
           </FormField>
 
           {!isTemplate && (
-            <FormField label="Video mail link (optional)" helpText="Embeds a Loom, YouTube, Vimeo, or MP4 video card.">
+            <FormField label="Video mail link (optional)" error={errors.video_url} helpText="Embeds a Loom, YouTube, Vimeo, or MP4 video card.">
               <Input value={fields.video_url} onChange={(e) => update('video_url', e.target.value)} placeholder="https://www.loom.com/share/..." disabled={saving} />
             </FormField>
           )}
 
-          <details className="hs-drawer-more">
+          <details className="hs-drawer-more" open={!isTemplate && Boolean(errors.related_id) || undefined}>
             <summary>{isTemplate ? 'HTML content' : 'Cc / Bcc, HTML & CRM link'}</summary>
             <div className="hs-drawer-more-fields">
               {!isTemplate && (
@@ -231,7 +245,6 @@ function ComposeEditor({
               )}
             </div>
           </details>
-          {errors.related_id && <p className="au-field-error">{errors.related_id}</p>}
         </div>
 
         <div className="hs-drawer-footer">
@@ -397,8 +410,8 @@ function EmailReader({
 
       {email.body_html && (
         <div className="cm-body-format" role="group" aria-label="Message format">
-          <button aria-pressed={!html} onClick={() => setHtml(false)}>Plain text</button>
-          <button aria-pressed={html} onClick={() => setHtml(true)}>HTML preview</button>
+          <button type="button" aria-pressed={!html} onClick={() => setHtml(false)}>Plain text</button>
+          <button type="button" aria-pressed={html} onClick={() => setHtml(true)}>HTML preview</button>
           <span>Remote images are blocked.</span>
         </div>
       )}
@@ -679,8 +692,8 @@ export function EmailsPage() {
                       <span>Updated {automationDate(template.updated_at)}</span>
                       <div>
                         <Button primary onClick={() => setEditor({ source: template })}>Use template<ChevronRight size={13} /></Button>
-                        <button aria-label={`Edit ${template.name}`} className="au-icon-button" onClick={() => setEditor({ templateMode: true, template })}><Pencil size={14} /></button>
-                        <button aria-label={`Delete ${template.name}`} className="au-icon-button" onClick={() => confirm({ kind: 'template-delete', template })}><Trash2 size={14} /></button>
+                        <button type="button" aria-label={`Edit ${template.name}`} className="au-icon-button" onClick={() => setEditor({ templateMode: true, template })}><Pencil size={14} /></button>
+                        <button type="button" aria-label={`Delete ${template.name}`} className="au-icon-button" onClick={() => confirm({ kind: 'template-delete', template })}><Trash2 size={14} /></button>
                       </div>
                     </article>
                   ))}
@@ -834,7 +847,12 @@ export function EmailsPage() {
           </div>
           <div className="au-dialog-footer">
             <Button disabled={busy} onClick={() => setAction(null)}>Cancel</Button>
-            <Button primary disabled={busy} onClick={perform}>
+            <Button
+              primary={action.kind !== 'delete' && action.kind !== 'template-delete'}
+              className={action.kind === 'delete' || action.kind === 'template-delete' ? 'au-dialog-danger-action' : ''}
+              disabled={busy}
+              onClick={perform}
+            >
               {busy
                 ? 'Working...'
                 : action.kind === 'send'

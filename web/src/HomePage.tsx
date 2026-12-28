@@ -4,8 +4,23 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
+  type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
 } from 'react';
+
+function handleTablistKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
+  if (!['ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(event.key)) return;
+  const tabs = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]:not([disabled])'));
+  const idx = tabs.indexOf(document.activeElement as HTMLButtonElement);
+  if (idx < 0 || tabs.length === 0) return;
+  event.preventDefault();
+  const next = event.key === 'Home' ? 0
+    : event.key === 'End' ? tabs.length - 1
+    : event.key === 'ArrowRight' ? (idx + 1) % tabs.length
+    : (idx - 1 + tabs.length) % tabs.length;
+  tabs[next]?.click();
+  tabs[next]?.focus();
+}
 import { Link } from 'react-router-dom';
 import { animate, createTimeline, stagger, svg } from 'animejs';
 import {
@@ -355,7 +370,7 @@ function HeroProductShowcase({ reduce }: { reduce: boolean }) {
           </div>
           <div className="tq-chrome-url">
             <span className="tq-chrome-dot-live" aria-hidden="true" />
-            <span>Workspace / {activeNav} (Sample preview)</span>
+            <span>{activeNav === 'Workspace' ? 'Workspace' : `Workspace / ${activeNav}`} (Sample preview)</span>
           </div>
           <div className="tq-chrome-actions">
             <span className="tq-chrome-pill">SAMPLE DATA</span>
@@ -539,10 +554,11 @@ function HeroProductShowcase({ reduce }: { reduce: boolean }) {
       {/* Overlapping Floating MCP / REST API Panel */}
       <div className="tq-floating-copilot" data-hero-copilot>
         <div className="tq-copilot-bar">
-          <div className="tq-copilot-tabs" role="tablist" aria-label="MCP or REST API view">
+          <div className="tq-copilot-tabs" role="tablist" aria-orientation="horizontal" aria-label="MCP or REST API view" onKeyDown={handleTablistKeyDown}>
             <button
               type="button"
               role="tab"
+              tabIndex={overlayTab === 'mcp' ? 0 : -1}
               aria-selected={overlayTab === 'mcp'}
               onClick={() => setOverlayTab('mcp')}
             >
@@ -552,6 +568,7 @@ function HeroProductShowcase({ reduce }: { reduce: boolean }) {
             <button
               type="button"
               role="tab"
+              tabIndex={overlayTab === 'rest' ? 0 : -1}
               aria-selected={overlayTab === 'rest'}
               onClick={() => setOverlayTab('rest')}
             >
@@ -749,7 +766,7 @@ function ShoulderCardRecordsPreview({ reduce }: { reduce: boolean }) {
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => setPaused(false)}
     >
-      <div className="tq-cw-tab-bar" role="tablist" aria-label="Records and pipeline preview">
+      <div className="tq-cw-tab-bar" role="tablist" aria-orientation="horizontal" aria-label="Records and pipeline preview" onKeyDown={handleTablistKeyDown}>
         {[
           { id: 'fts' as const, label: 'FTS5 Search' },
           { id: 'convert' as const, label: 'Lead Convert' },
@@ -759,6 +776,7 @@ function ShoulderCardRecordsPreview({ reduce }: { reduce: boolean }) {
             key={t.id}
             type="button"
             role="tab"
+            tabIndex={mode === t.id ? 0 : -1}
             aria-selected={mode === t.id}
             onClick={() => {
               setPaused(true);
@@ -986,10 +1004,11 @@ function ShoulderCardOpsPreview({ reduce }: { reduce: boolean }) {
 
   return (
     <div className="tq-cw-widget">
-      <div className="tq-cw-tab-bar" role="tablist" aria-label="Reporting and operations views">
+      <div className="tq-cw-tab-bar" role="tablist" aria-orientation="horizontal" aria-label="Reporting and operations views" onKeyDown={handleTablistKeyDown}>
         <button
           type="button"
           role="tab"
+          tabIndex={view === 'reporting' ? 0 : -1}
           aria-selected={view === 'reporting'}
           onClick={() => setView('reporting')}
         >
@@ -998,6 +1017,7 @@ function ShoulderCardOpsPreview({ reduce }: { reduce: boolean }) {
         <button
           type="button"
           role="tab"
+          tabIndex={view === 'ops' ? 0 : -1}
           aria-selected={view === 'ops'}
           onClick={() => setView('ops')}
         >
@@ -1171,12 +1191,13 @@ function ArchitectureShowcase({ reduce }: { reduce: boolean }) {
         </svg>
       </SideNotchFrame>
 
-      <div className="tq-arch-steps" role="tablist" aria-label="Workspace architecture chapters">
+      <div className="tq-arch-steps" role="tablist" aria-orientation="horizontal" aria-label="Workspace architecture chapters" onKeyDown={handleTablistKeyDown}>
         {architectureSteps.map((item, idx) => (
           <button
             key={item.num}
             type="button"
             role="tab"
+            tabIndex={step === idx ? 0 : -1}
             aria-selected={step === idx}
             className={`tq-arch-step${step === idx ? ' is-active' : ''}`}
             onClick={() => setStep(idx)}

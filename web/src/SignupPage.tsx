@@ -13,12 +13,13 @@ export function SignupPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [invalidField, setInvalidField] = useState<'name' | 'email' | 'password' | null>(null);
   const errorRef = useRef<HTMLDivElement>(null);
 
   const requestedPath =
     typeof location.state?.from === 'string'
       ? location.state.from
-      : location.state?.from?.pathname;
+      : location.state?.from?.pathname || new URLSearchParams(location.search).get('next');
   const from = safeInternalPath(requestedPath, '/dashboard');
 
   useEffect(() => {
@@ -37,17 +38,21 @@ export function SignupPage() {
     event.preventDefault();
     if (loading) return;
     if (!name.trim()) {
+      setInvalidField('name');
       setError('Name is required');
       return;
     }
     if (!email.trim()) {
+      setInvalidField('email');
       setError('Email is required');
       return;
     }
     if (password.length < 8) {
+      setInvalidField('password');
       setError('Password must be at least 8 characters');
       return;
     }
+    setInvalidField(null);
     setError(null);
     setLoading(true);
     try {
@@ -55,7 +60,7 @@ export function SignupPage() {
       window.location.assign(from);
     } catch (err) {
       setError(
-        err instanceof ApiError && err.status === 400
+        err instanceof ApiError && [400, 403, 409, 429].includes(err.status)
           ? err.message
           : 'Could not create account. Please try again.'
       );
@@ -71,7 +76,7 @@ export function SignupPage() {
       editorialEyebrow="SELF-HOSTED DEPLOYMENT · OWNER SETUP"
       editorialHeadlineSerif="Create your"
       editorialHeadlineRest="workspace on your stack."
-      editorialCopy="Set up your account on your self-hosted Go + SQLite/Postgres deployment with full REST & MCP access."
+      editorialCopy="Set up your account on your self-hosted Go + SQLite deployment with full REST & MCP access."
     >
       <div className="tl-form-wrap">
         <span className="tl-eyebrow">
@@ -95,6 +100,7 @@ export function SignupPage() {
           id="tl-form"
           onSubmit={handleSubmit}
           className="tl-form"
+          noValidate
           aria-label="Sign up for TORQ"
           aria-busy={loading}
           aria-describedby={error ? 'tl-error' : undefined}
@@ -106,7 +112,8 @@ export function SignupPage() {
               type="text"
               name="name"
               value={name}
-              onChange={(event) => setName(event.target.value)}
+              onChange={(event) => { setName(event.target.value); if (invalidField === 'name') setInvalidField(null); }}
+              aria-invalid={invalidField === 'name' || undefined}
               placeholder="Your name"
               autoComplete="name"
               autoCapitalize="words"
@@ -123,7 +130,8 @@ export function SignupPage() {
               type="email"
               name="email"
               value={email}
-              onChange={(event) => setEmail(event.target.value)}
+              onChange={(event) => { setEmail(event.target.value); if (invalidField === 'email') setInvalidField(null); }}
+              aria-invalid={invalidField === 'email' || undefined}
               placeholder="you@company.com"
               autoComplete="username"
               autoCapitalize="none"
@@ -141,7 +149,8 @@ export function SignupPage() {
                 type={showPassword ? 'text' : 'password'}
                 name="password"
                 value={password}
-                onChange={(event) => setPassword(event.target.value)}
+                onChange={(event) => { setPassword(event.target.value); if (invalidField === 'password') setInvalidField(null); }}
+                aria-invalid={invalidField === 'password' || undefined}
                 placeholder="At least 8 characters"
                 autoComplete="new-password"
                 required

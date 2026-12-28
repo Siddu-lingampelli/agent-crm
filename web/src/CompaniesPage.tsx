@@ -23,7 +23,7 @@ import {
   X,
 } from 'lucide-react';
 import { api, ApiError, Company, CompanyCreateInput, safeHttpUrl } from './api';
-import { FormField, Input, Textarea, Select, Badge, ConfirmDialog, getStatusBadge, Button, Avatar } from './components';
+import { FormField, Input, Textarea, Select, Badge, ConfirmDialog, getStatusBadge, Avatar } from './components';
 import { useToastActions } from './ToastContext';
 
 const DEFAULT_PAGE_SIZE = 25;
@@ -230,7 +230,11 @@ export function CompaniesPage() {
     if (!formData.domain.trim()) errors.domain = 'Domain is required';
     if (!formData.industry.trim()) errors.industry = 'Industry is required';
     setFormErrors(errors);
-    return Object.keys(errors).length === 0;
+    if (Object.keys(errors).length > 0) {
+      window.requestAnimationFrame(() => document.querySelector<HTMLElement>('dialog[open] [aria-invalid="true"], [role="dialog"] [aria-invalid="true"]')?.focus());
+      return false;
+    }
+    return true;
   };
 
   const resetCompanyForm = () => {
@@ -698,7 +702,7 @@ export function CompaniesPage() {
       </section>
 
       <Modal busy={submitLoading} isOpen={modalOpen} onClose={() => setModalOpen(false)} title={editingCompany ? 'Edit Company' : 'Create Company'} size="lg" variant="drawer">
-        <div className="hs-drawer-form">
+        <form className="hs-drawer-form" onSubmit={(e) => { e.preventDefault(); void handleSubmit(false); }} noValidate>
           <div className="hs-drawer-body">
             <FormField label="Company domain name" error={formErrors.domain} required>
               <Input value={formData.domain} onChange={(e) => setFormData({ ...formData, domain: e.target.value })} placeholder="acme.com" />
@@ -723,7 +727,7 @@ export function CompaniesPage() {
             </FormField>
             <FormField label="Account type">
               <label className="flex items-center gap-2 cursor-pointer" style={{ minHeight: '36px' }}>
-                <input type="checkbox" checked={formData.is_client} onChange={(e) => setFormData({ ...formData, is_client: e.target.checked })} className="w-4 h-4 accent-[#ff5a1f]" />
+                <input type="checkbox" checked={formData.is_client} onChange={(e) => setFormData({ ...formData, is_client: e.target.checked })} className="w-4 h-4" style={{ accentColor: 'var(--color-orange)' }} />
                 <span className="text-sm font-medium">Mark as active client</span>
               </label>
             </FormField>
@@ -753,7 +757,7 @@ export function CompaniesPage() {
             </details>
           </div>
           <div className="hs-drawer-footer">
-            <button type="button" className="hs-btn-create" onClick={() => void handleSubmit(false)} disabled={submitLoading}>
+            <button type="submit" className="hs-btn-create" disabled={submitLoading}>
               {submitLoading ? 'Saving...' : editingCompany ? 'Save' : 'Create'}
             </button>
             {!editingCompany && (
@@ -765,7 +769,7 @@ export function CompaniesPage() {
               Cancel
             </button>
           </div>
-        </div>
+        </form>
       </Modal>
 
       <ConfirmDialog

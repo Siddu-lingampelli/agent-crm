@@ -3,22 +3,22 @@
    White/Beige (#ffffff/#f7f5f2), Purple (#4a38f5). */
 
 .gm-mail-page {
-  --gm-orange: #ff5a1f;
-  --gm-orange-hover: #e64d1a;
-  --gm-orange-soft: #fff3ee;
-  --gm-black: #1c1c1c;
-  --gm-charcoal: #262626;
-  --gm-white: #ffffff;
-  --gm-beige: #f7f5f2;
-  --gm-beige-2: #efece6;
-  --gm-purple: #4a38f5;
-  --gm-purple-ink: #3728c9;
-  --gm-purple-soft: #f1efff;
-  --gm-purple-line: #d6d1fe;
-  --gm-ink: #1c1c1c;
-  --gm-ink-2: #44403c;
-  --gm-muted: #6b6560;
-  --gm-line: #e5e1d8;
+  --gm-orange: var(--color-orange);
+  --gm-orange-hover: var(--color-orange-hover);
+  --gm-orange-soft: var(--color-orange-light);
+  --gm-black: var(--color-black);
+  --gm-charcoal: var(--color-charcoal);
+  --gm-white: var(--color-white);
+  --gm-beige: var(--color-beige);
+  --gm-beige-2: var(--color-beige-2);
+  --gm-purple: var(--color-purple);
+  --gm-purple-ink: var(--color-purple-ink);
+  --gm-purple-soft: var(--color-purple-soft);
+  --gm-purple-line: var(--color-purple-line);
+  --gm-ink: var(--text-primary);
+  --gm-ink-2: var(--text-secondary);
+  --gm-muted: var(--text-tertiary);
+  --gm-line: var(--surface-border);
 
   display: flex;
   flex-direction: column;
@@ -533,6 +533,21 @@
 .gm-row:hover .gm-row-hover-actions,
 .gm-row:focus-within .gm-row-hover-actions {
   display: inline-flex;
+}
+
+@media (hover: none) {
+  .gm-row-hover-actions {
+    display: inline-flex;
+  }
+  .gm-row-time {
+    display: none;
+  }
+}
+
+.gm-mail-page :is(button, a, input, select, textarea):focus-visible {
+  outline: 2px solid var(--color-orange);
+  outline-offset: 2px;
+  box-shadow: var(--shadow-focus);
 }
 
 .gm-row:hover .gm-row-time {

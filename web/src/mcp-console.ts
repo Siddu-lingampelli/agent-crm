@@ -1,3 +1,5 @@
+import { getCsrfToken } from './api';
+
 export const MCP_ENDPOINT = '/mcp';
 export const MCP_PROTOCOL = '2025-03-26';
 
@@ -101,11 +103,6 @@ export function resultOutput(response: RpcResponse | null): string {
   return JSON.stringify(result, null, 2);
 }
 
-function readCookie(name: string): string | undefined {
-  const match = document.cookie.match(new RegExp('(?:^|; )' + name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '=([^;]*)'));
-  return match ? decodeURIComponent(match[1]) : undefined;
-}
-
 /** The local server uses stateless Streamable HTTP with JSON responses. */
 export async function sendMcp(request: RpcRequest, options: { protocol?: string; signal?: AbortSignal } = {}): Promise<RpcResponse | null> {
   let response: Response;
@@ -114,7 +111,7 @@ export async function sendMcp(request: RpcRequest, options: { protocol?: string;
     Accept: 'application/json, text/event-stream',
     'MCP-Protocol-Version': options.protocol || MCP_PROTOCOL,
   };
-  const csrf = readCookie('csrf_token');
+  const csrf = getCsrfToken();
   if (csrf) headers['X-CSRF-Token'] = csrf;
   try {
     response = await fetch(MCP_ENDPOINT, {

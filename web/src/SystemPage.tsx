@@ -86,8 +86,8 @@ export function SystemPage() {
           </p>
         </div>
         <div className="ap-header-actions">
-          <label className="flex items-center gap-2 text-xs font-semibold cursor-pointer px-3 py-1.5 rounded-full border border-[#e5e1d8] bg-white">
-            <input type="checkbox" checked={autoRefresh} onChange={(event) => setAutoRefresh(event.target.checked)} className="accent-[#ff5a1f]" />
+          <label className="flex items-center gap-2 text-xs font-semibold cursor-pointer px-3 py-1.5 rounded-full border bg-white" style={{ borderColor: 'var(--surface-border)' }}>
+            <input type="checkbox" checked={autoRefresh} onChange={(event) => setAutoRefresh(event.target.checked)} style={{ accentColor: 'var(--color-orange)' }} />
             Auto-refresh · 30s
           </label>
           <button type="button" className="ap-btn ap-btn-primary" onClick={refresh} disabled={loading}>
@@ -123,13 +123,21 @@ export function SystemPage() {
               <h2>Service checks</h2>
               <p>Availability reported by the application</p>
             </div>
-            <ShieldCheck size={16} style={{ color: '#4a38f5' }} />
+            <ShieldCheck size={16} style={{ color: 'var(--color-purple)' }} />
           </div>
           {health.loading && !health.data ? (
             <div className="ap-panel-body"><AdminLoading /></div>
+          ) : health.error && !health.data ? (
+            <div className="ap-panel-body"><AdminError message={health.error} onRetry={health.refresh} /></div>
+          ) : !health.data?.checks.length ? (
+            <div className="ap-panel-body">
+              <AdminEmpty icon={<ShieldCheck size={24} />} title="No service checks reported.">
+                Refresh this page to re-check backend service status.
+              </AdminEmpty>
+            </div>
           ) : (
             <div className="ap-service-list">
-              {health.data?.checks.map((check) => (
+              {health.data.checks.map((check) => (
                 <div className="ap-service-row" key={check.id || check.name}>
                   <span className="ap-service-icon">
                     {check.name === 'database' ? <Database size={15} /> : <Server size={15} />}
@@ -169,10 +177,12 @@ export function SystemPage() {
             <h2>Background jobs</h2>
             <p>Queue capacity, activity, and processing outcomes</p>
           </div>
-          <Activity size={16} style={{ color: '#ff5a1f' }} />
+          <Activity size={16} style={{ color: 'var(--color-orange)' }} />
         </div>
         {queues.loading && !queues.data ? (
           <div className="ap-panel-body"><AdminLoading /></div>
+        ) : queues.error && !queues.data ? (
+          <div className="ap-panel-body"><AdminError message={queues.error} onRetry={queues.refresh} /></div>
         ) : !queues.data?.queues.length ? (
           <div className="ap-panel-body">
             <AdminEmpty icon={<Activity size={24} />} title="No queue data available.">

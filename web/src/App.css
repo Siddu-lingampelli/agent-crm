@@ -1,226 +1,40 @@
-/* TORQ Application Styles — clean light SaaS surfaces for dialogs, forms, tables, and toasts. */
-.sidebar-item {
-  @apply flex items-center gap-3 px-3 py-2 rounded-lg text-neutral-300 hover:bg-neutral-800 hover:text-white transition-colors;
+/* TORQ Shared Semantic Utilities — single cascade home sits in index.css @layer components.
+   Avoid unlayered overrides of .btn-*, .form-*, .table, .card, .badge, .modal-*, or .toast*. */
+
+.badge-active {
+  background: var(--color-black);
+  color: var(--color-white);
 }
 
-.sidebar-item:focus-visible {
-  @apply outline outline-2 outline-[#FF5A1F] outline-offset-2;
+.badge-inactive,
+.badge-closed {
+  background: var(--surface-muted);
+  color: var(--text-secondary);
 }
 
-.input-field {
-  @apply bg-white border border-neutral-300 rounded-lg text-sm text-neutral-900 placeholder:text-neutral-400 focus:outline-none focus:ring-2 focus:ring-[#FF5A1F] focus:border-[#FF5A1F];
+.badge-won {
+  background: var(--color-success-bg);
+  color: var(--color-success);
 }
 
-.btn-primary {
-  @apply inline-flex items-center justify-center gap-2 px-4 py-2 bg-[#FF5A1F] text-white font-medium rounded-lg hover:bg-[#E64D1A] focus:outline-none focus:ring-2 focus:ring-[#FF5A1F] focus:ring-offset-2 transition-colors disabled:opacity-50 disabled:cursor-not-allowed;
+.badge-lost {
+  background: var(--color-error-bg);
+  color: var(--color-error);
 }
 
-.btn-secondary {
-  @apply inline-flex items-center justify-center gap-2 px-4 py-2 bg-white border border-neutral-300 text-neutral-700 font-medium rounded-lg hover:bg-neutral-50 focus:outline-none focus:ring-2 focus:ring-[#FF5A1F] focus:ring-offset-2 transition-colors disabled:opacity-50 disabled:cursor-not-allowed;
+.badge-pending {
+  background: var(--color-warning-bg);
+  color: var(--color-warning);
 }
 
-.btn-danger {
-  @apply inline-flex items-center justify-center gap-2 px-4 py-2 bg-red-600 text-white font-medium rounded-lg hover:bg-red-700 focus:outline-none focus:ring-2 focus:ring-red-500 focus:ring-offset-2 transition-colors disabled:opacity-50 disabled:cursor-not-allowed;
+.badge-open {
+  background: var(--color-purple-soft);
+  color: var(--color-purple-ink);
 }
 
-.btn-warning {
-  @apply inline-flex items-center justify-center gap-2 px-4 py-2 bg-amber-600 text-white font-medium rounded-lg hover:bg-amber-700 focus:outline-none focus:ring-2 focus:ring-amber-500 focus:ring-offset-2 transition-colors disabled:opacity-50 disabled:cursor-not-allowed;
-}
-
-.btn-ghost {
-  @apply inline-flex items-center justify-center gap-2 px-3 py-1.5 text-sm text-neutral-600 hover:text-neutral-900 hover:bg-neutral-100 rounded-lg transition-colors;
-}
-
-.card {
-  @apply bg-white border border-neutral-200 rounded-xl shadow-sm;
-}
-
-.table-container {
-  @apply overflow-x-auto rounded-lg border border-neutral-200 bg-white;
-}
-
-.table {
-  @apply w-full text-sm text-left;
-}
-
-.table th {
-  @apply px-4 py-3 bg-neutral-50 text-xs font-semibold text-neutral-500 uppercase tracking-wider border-b border-neutral-200;
-}
-
-.table td {
-  @apply px-4 py-3 border-b border-neutral-100 text-neutral-900;
-}
-
-.table tr:last-child td {
-  @apply border-b-0;
-}
-
-.table tr:hover td {
-  @apply bg-neutral-50;
-}
-
-.badge {
-  @apply inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium;
-}
-
-.badge-active { @apply bg-[#1c1c1c] text-white; }
-.badge-inactive { @apply bg-neutral-100 text-neutral-600; }
-.badge-won { @apply bg-[#fff3ee] text-[#c2410c]; }
-.badge-lost { @apply bg-red-100 text-red-800; }
-.badge-pending { @apply bg-amber-100 text-amber-800; }
-.badge-open { @apply bg-[#f1efff] text-[#3728c9]; }
-.badge-closed { @apply bg-neutral-100 text-neutral-600; }
-
-.form-group {
-  @apply space-y-1.5;
-}
-
-.form-label {
-  @apply block text-sm font-medium text-neutral-700;
-}
-
-.form-input {
-  @apply w-full px-3 py-2 bg-white border border-neutral-300 rounded-lg text-sm text-neutral-900 placeholder:text-neutral-400 focus:outline-none focus:ring-2 focus:ring-[#FF5A1F]/25 focus:border-[#FF5A1F] transition-colors;
-}
-
-.form-input:disabled {
-  @apply bg-neutral-100 cursor-not-allowed opacity-60;
-}
-
-.form-textarea {
-  @apply form-input min-h-[80px] resize-y;
-}
-
-.form-select {
-  @apply form-input appearance-none bg-no-repeat bg-right pr-10;
-}
-
-.modal-overlay {
-  @apply fixed inset-0 bg-neutral-950/45 backdrop-blur-[2px] z-[90] flex items-center justify-center p-4;
-}
-
-.modal-content {
-  @apply bg-white text-neutral-900 border border-neutral-200 rounded-xl shadow-2xl max-w-lg w-full max-h-[90vh] overflow-y-auto;
-}
-
-.modal-header {
-  @apply flex items-center justify-between px-6 py-4 border-b border-neutral-200 bg-white;
-}
-
-.modal-title {
-  @apply text-lg font-semibold text-neutral-900;
-}
-
-.modal-body {
-  @apply p-6 space-y-4 bg-white text-neutral-800;
-}
-
-.modal-footer {
-  @apply flex items-center justify-end gap-3 px-6 py-4 border-t border-neutral-200 bg-neutral-50/70;
-}
-
-.confirm-dialog-message {
-  @apply text-sm text-neutral-600 leading-relaxed m-0;
-}
-
-.page-header {
-  @apply flex items-center justify-between mb-6;
-}
-
-.page-title {
-  @apply text-2xl font-bold text-neutral-900 flex items-center gap-2;
-}
-
-.kpi-card {
-  @apply card p-6;
-}
-
-.kpi-title {
-  @apply text-sm font-medium text-neutral-500;
-}
-
-.kpi-value {
-  @apply text-3xl font-bold text-neutral-900 mt-2;
-}
-
-.kpi-icon {
-  @apply p-2 rounded-lg;
-}
-
-.activity-item {
-  @apply flex items-start gap-3 p-3 bg-neutral-50 rounded-lg;
-}
-
-.activity-dot {
-  @apply w-2 h-2 rounded-full bg-[#FF5A1F] mt-1.5 flex-shrink-0;
-}
-
-.activity-content {
-  @apply flex-1 min-w-0;
-}
-
-.activity-text {
-  @apply text-sm text-neutral-900;
-}
-
-.activity-time {
-  @apply text-xs text-neutral-500 mt-0.5;
-}
-
-.pipeline-stage {
-  @apply flex items-center justify-between p-3 bg-neutral-50 rounded-lg;
-}
-
-.pipeline-stage-info {
-  @apply flex items-center gap-3;
-}
-
-.pipeline-stage-dot {
-  @apply w-2 h-2 rounded-full bg-[#4a38f5];
-}
-
-.pipeline-stage-stats {
-  @apply flex items-center gap-4 text-sm text-neutral-600;
-}
-
-.empty-state {
-  @apply text-center py-12;
-}
-
-.empty-state-icon {
-  @apply w-12 h-12 text-neutral-300 mx-auto mb-4;
-}
-
-.empty-state-title {
-  @apply text-lg font-medium text-neutral-900 mb-2;
-}
-
-.empty-state-text {
-  @apply text-neutral-500;
-}
-
+/* Applied directly to Lucide SVG icons (<Loader2 />, <RefreshCw />); do not draw a border ring. */
 .loading-spinner {
-  @apply animate-spin rounded-full border-2 border-neutral-200 border-t-[#FF5A1F];
-}
-
-.toast {
-  @apply bg-white text-neutral-900 border border-neutral-200 rounded-xl shadow-xl;
-}
-
-.toast-success {
-  @apply border-l-4 border-l-emerald-600;
-}
-
-.toast-error {
-  @apply border-l-4 border-l-red-600;
-}
-
-.toast-warning {
-  @apply border-l-4 border-l-amber-500;
-}
-
-.toast-info {
-  @apply border-l-4 border-l-[#4a38f5];
+  animation: spin 1s linear infinite;
 }
 
 @keyframes slide-in {

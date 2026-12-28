@@ -276,7 +276,11 @@ export function LeadsPage() {
     if (!formData.email.trim()) errors.email = 'Email is required';
     else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.email)) errors.email = 'Invalid email format';
     setFormErrors(errors);
-    return Object.keys(errors).length === 0;
+    if (Object.keys(errors).length > 0) {
+      window.requestAnimationFrame(() => document.querySelector<HTMLElement>('dialog[open] [aria-invalid="true"], [role="dialog"] [aria-invalid="true"]')?.focus());
+      return false;
+    }
+    return true;
   };
 
   const resetLeadForm = () => {
@@ -761,7 +765,7 @@ export function LeadsPage() {
                   </div>
                   <div className="flex items-center gap-2 text-xs text-secondary">
                     <span className="truncate">{lead.email}</span>
-                    {lead.estimated_value != null && (
+                    {lead.estimated_value != null && lead.estimated_value > 0 && (
                       <span className="font-medium text-primary">{crmMoney(lead.estimated_value, lead.currency)}</span>
                     )}
                   </div>
@@ -874,7 +878,7 @@ export function LeadsPage() {
       </section>
 
       <Modal busy={submitLoading} isOpen={modalOpen} onClose={() => setModalOpen(false)} title={editingLead ? 'Edit Lead' : 'Create Lead'} size="lg" variant="drawer">
-        <div className="hs-drawer-form">
+        <form className="hs-drawer-form" onSubmit={(e) => { e.preventDefault(); void handleSubmit(false); }} noValidate>
           <div className="hs-drawer-body">
             <FormField label="Email" error={formErrors.email} required>
               <Input type="email" value={formData.email} onChange={(e) => setFormData({ ...formData, email: e.target.value })} placeholder="jane@company.com" />
@@ -948,7 +952,7 @@ export function LeadsPage() {
             </details>
           </div>
           <div className="hs-drawer-footer">
-            <button type="button" className="hs-btn-create" onClick={() => void handleSubmit(false)} disabled={submitLoading}>
+            <button type="submit" className="hs-btn-create" disabled={submitLoading}>
               {submitLoading ? 'Saving...' : editingLead ? 'Save' : 'Create'}
             </button>
             {!editingLead && (
@@ -965,33 +969,35 @@ export function LeadsPage() {
               </button>
             )}
           </div>
-        </div>
+        </form>
       </Modal>
 
       <Modal busy={submitLoading} isOpen={convertModalOpen} onClose={() => setConvertModalOpen(false)} title="Convert Lead" size="md">
-        <div className="space-y-4">
-          {conversionError && <p className="form-error" role="alert">{conversionError}</p>}
-          <p className="text-secondary">Create a contact, company, and deal from this lead.</p>
-          <FormField label="Deal Name" required>
-            <Input value={convertData.deal_name} onChange={(e) => setConvertData({ ...convertData, deal_name: e.target.value })} placeholder="Deal name" />
-          </FormField>
-          <FormField label="Pipeline" required>
-            <Select value={convertData.pipeline_id} onChange={e => setConvertData({ ...convertData, pipeline_id: e.target.value, stage_id: pipelines.find(item => item.id === e.target.value)?.stages[0]?.id || '' })}><option value="">Choose pipeline</option>{pipelines.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</Select>
-          </FormField>
-          <FormField label="Stage" required>
-            <Select value={convertData.stage_id} onChange={e => setConvertData({ ...convertData, stage_id: e.target.value })}><option value="">Choose stage</option>{pipelines.find(item => item.id === convertData.pipeline_id)?.stages.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</Select>
-          </FormField>
-          <FormField label={`Amount (${convertData.currency})`} required>
-            <Input type="number" step="0.01" value={String(convertData.amount)} onChange={(e) => setConvertData({ ...convertData, amount: Number(e.target.value) || 0 })} placeholder="0" />
-          </FormField>
-          <FormField label="Expected Close Date" required>
-            <Input type="date" value={convertData.expected_close} onChange={(e) => setConvertData({ ...convertData, expected_close: e.target.value })} />
-          </FormField>
-        </div>
-        <div className="modal-footer">
-          <Button variant="secondary" onClick={() => setConvertModalOpen(false)} disabled={submitLoading}>Cancel</Button>
-          <Button variant="primary" onClick={handleConvertSubmit} disabled={submitLoading} loading={submitLoading}>Convert</Button>
-        </div>
+        <form onSubmit={(e) => { e.preventDefault(); void handleConvertSubmit(); }} noValidate>
+          <div className="space-y-4">
+            {conversionError && <p className="form-error" role="alert">{conversionError}</p>}
+            <p className="text-secondary">Create a contact, company, and deal from this lead.</p>
+            <FormField label="Deal Name" required>
+              <Input value={convertData.deal_name} onChange={(e) => setConvertData({ ...convertData, deal_name: e.target.value })} placeholder="Deal name" />
+            </FormField>
+            <FormField label="Pipeline" required>
+              <Select value={convertData.pipeline_id} onChange={e => setConvertData({ ...convertData, pipeline_id: e.target.value, stage_id: pipelines.find(item => item.id === e.target.value)?.stages[0]?.id || '' })}><option value="">Choose pipeline</option>{pipelines.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</Select>
+            </FormField>
+            <FormField label="Stage" required>
+              <Select value={convertData.stage_id} onChange={e => setConvertData({ ...convertData, stage_id: e.target.value })}><option value="">Choose stage</option>{pipelines.find(item => item.id === convertData.pipeline_id)?.stages.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</Select>
+            </FormField>
+            <FormField label={`Amount (${convertData.currency})`} required>
+              <Input type="number" step="0.01" value={String(convertData.amount)} onChange={(e) => setConvertData({ ...convertData, amount: Number(e.target.value) || 0 })} placeholder="0" />
+            </FormField>
+            <FormField label="Expected Close Date" required>
+              <Input type="date" value={convertData.expected_close} onChange={(e) => setConvertData({ ...convertData, expected_close: e.target.value })} />
+            </FormField>
+          </div>
+          <div className="modal-footer">
+            <Button type="button" variant="secondary" onClick={() => setConvertModalOpen(false)} disabled={submitLoading}>Cancel</Button>
+            <Button type="submit" variant="primary" disabled={submitLoading} loading={submitLoading}>Convert</Button>
+          </div>
+        </form>
       </Modal>
 
       <ConfirmDialog

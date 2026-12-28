@@ -527,11 +527,11 @@ export function Modal({
             if (closeOnEscape && !busy) onClose();
           }
           if (event.key === 'Tab') {
-            const focusable = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])'));
+            const focusable = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])')).filter(el => el.getClientRects().length > 0);
             if (!focusable.length) { event.preventDefault(); return; }
             const first = focusable[0];
             const last = focusable[focusable.length - 1];
-            if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+            if (event.shiftKey && (document.activeElement === first || document.activeElement === event.currentTarget)) { event.preventDefault(); last.focus(); }
             else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
           }
         }}
@@ -545,6 +545,7 @@ export function Modal({
           <h2 id={titleId} className="modal-title">{title}</h2>
           {showCloseButton && (
             <button
+              type="button"
               onClick={onClose}
               className="modal-close"
               aria-label="Close"
@@ -567,63 +568,68 @@ export function Modal({
 // FORM COMPONENTS
 // ============================================
 
-const FormFieldContext = createContext<{ id: string; labelId: string; descriptionId?: string; invalid: boolean } | null>(null);
+const FormFieldContext = createContext<{ id: string; descriptionId?: string; invalid: boolean; required: boolean } | null>(null);
 
-export function FormField({ label, error, required, children, helpText, className }: FormFieldProps) {
+export function FormField({ label, error, required = false, children, helpText, className }: FormFieldProps) {
   const id = useId();
-  const labelId = `${id}-label`;
   const descriptionId = error || helpText ? `${id}-description` : undefined;
   return (
     <div className={`form-group ${className || ''}`}>
-      <label className="form-label" id={labelId} htmlFor={id}>{label} {required && <span className="text-red-600">*</span>}</label>
-      <FormFieldContext.Provider value={{ id, labelId, descriptionId, invalid: !!error }}>{children}</FormFieldContext.Provider>
-      {error && <p id={descriptionId} className="form-error"><X className="w-3 h-3" /> {error}</p>}
+      <label className="form-label" htmlFor={id}>{label} {required && <span className="text-red-600" aria-hidden="true">*</span>}</label>
+      <FormFieldContext.Provider value={{ id, descriptionId, invalid: !!error, required }}>{children}</FormFieldContext.Provider>
+      {error && <p id={descriptionId} className="form-error" role="alert"><X className="w-3 h-3" aria-hidden="true" /> {error}</p>}
       {helpText && !error && <p id={descriptionId} className="form-help">{helpText}</p>}
     </div>
   );
 }
 
-export function Input({ error, className, icon, ...props }: React.InputHTMLAttributes<HTMLInputElement> & { error?: string; icon?: React.ReactNode }) {
+export function Input({ error, className, icon, id, required, ...props }: React.InputHTMLAttributes<HTMLInputElement> & { error?: string; icon?: React.ReactNode }) {
   const field = useContext(FormFieldContext);
+  const inputRequired = required ?? field?.required;
   return (
     <div className="relative">
       {icon && <div className="input-icon-left" aria-hidden="true">{icon}</div>}
       <input
-        id={field?.id}
-        aria-labelledby={field?.labelId}
-        aria-describedby={field?.descriptionId}
+        {...props}
+        id={id ?? field?.id}
+        required={inputRequired}
+        aria-required={inputRequired || undefined}
+        aria-describedby={props['aria-describedby'] ?? field?.descriptionId}
         aria-invalid={!!error || field?.invalid || undefined}
         className={`form-input ${error ? 'form-input-error' : ''} ${icon ? 'pl-10' : ''} ${className || ''}`}
-        {...props}
       />
     </div>
   );
 }
 
-export function Textarea({ error, className, ...props }: React.TextareaHTMLAttributes<HTMLTextAreaElement> & { error?: string }) {
+export function Textarea({ error, className, id, required, ...props }: React.TextareaHTMLAttributes<HTMLTextAreaElement> & { error?: string }) {
   const field = useContext(FormFieldContext);
+  const inputRequired = required ?? field?.required;
   return (
     <textarea
-      id={field?.id}
-      aria-labelledby={field?.labelId}
-      aria-describedby={field?.descriptionId}
+      {...props}
+      id={id ?? field?.id}
+      required={inputRequired}
+      aria-required={inputRequired || undefined}
+      aria-describedby={props['aria-describedby'] ?? field?.descriptionId}
       aria-invalid={!!error || field?.invalid || undefined}
       className={`form-textarea ${error ? 'form-textarea-error' : ''} ${className || ''}`}
-      {...props}
     />
   );
 }
 
-export function Select({ error, className, ...props }: React.SelectHTMLAttributes<HTMLSelectElement> & { error?: string }) {
+export function Select({ error, className, id, required, ...props }: React.SelectHTMLAttributes<HTMLSelectElement> & { error?: string }) {
   const field = useContext(FormFieldContext);
+  const inputRequired = required ?? field?.required;
   return (
     <select
-      id={field?.id}
-      aria-labelledby={field?.labelId}
-      aria-describedby={field?.descriptionId}
+      {...props}
+      id={id ?? field?.id}
+      required={inputRequired}
+      aria-required={inputRequired || undefined}
+      aria-describedby={props['aria-describedby'] ?? field?.descriptionId}
       aria-invalid={!!error || field?.invalid || undefined}
       className={`form-select ${error ? 'form-select-error' : ''} ${className || ''}`}
-      {...props}
     />
   );
 }
@@ -661,6 +667,7 @@ export function Switch({ checked, onChange, className = '', id, label, ...props 
     <label className={`switch ${className}`}>
       <input
         type="checkbox"
+        role="switch"
         checked={checked}
         onChange={(e) => onChange(e.target.checked)}
         id={id}
@@ -904,23 +911,24 @@ export function ConfirmDialog({ isOpen, onClose, onConfirm, title, message, conf
       <div ref={dialogRef} className={`modal-content confirm-dialog${destructive ? ' is-destructive' : ''}`} onClick={(e) => e.stopPropagation()} onKeyDown={event => {
         if (event.key === 'Escape') { event.preventDefault(); if (!loading) onClose(); }
         if (event.key === 'Tab') {
-          const focusable = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('button:not([disabled]),a[href],[tabindex]:not([tabindex="-1"])'));
+          const focusable = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('button:not([disabled]),a[href],[tabindex]:not([tabindex="-1"])')).filter(el => el.getClientRects().length > 0);
           if (!focusable.length) { event.preventDefault(); return; }
           const first = focusable[0]; const last = focusable[focusable.length - 1];
-          if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+          if (event.shiftKey && (document.activeElement === first || document.activeElement === event.currentTarget)) { event.preventDefault(); last.focus(); }
           else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
         }
       }} role="alertdialog" aria-modal="true" aria-labelledby={titleId} aria-describedby={messageId} tabIndex={-1}>
         <div className="modal-header">
           <div className="confirm-dialog-heading"><h2 id={titleId} className="modal-title">{title}</h2></div>
-          <button onClick={onClose} disabled={loading} className="modal-close" aria-label="Close confirmation"><X className="w-5 h-5" /></button>
+          <button type="button" onClick={onClose} disabled={loading} className="modal-close" aria-label="Close confirmation"><X className="w-5 h-5" /></button>
         </div>
         <div className="modal-body">
           <p id={messageId} className="confirm-dialog-message">{message}</p>
         </div>
         <div className="modal-footer">
-          <button onClick={onClose} disabled={loading} className="btn-secondary">{cancelText}</button>
+          <button type="button" onClick={onClose} disabled={loading} className="btn-secondary">{cancelText}</button>
           <button
+            type="button"
             onClick={onConfirm}
             disabled={loading}
             className={variantClasses[variant]}
@@ -948,8 +956,11 @@ export function ConfirmDialog({ isOpen, onClose, onConfirm, title, message, conf
 export function Dropdown({ trigger, items, align = 'right', offset = 4 }: DropdownProps) {
   const [isOpen, setIsOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    if (!isOpen) return;
     const handleClickOutside = (event: MouseEvent) => {
       if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
         setIsOpen(false);
@@ -957,7 +968,20 @@ export function Dropdown({ trigger, items, align = 'right', offset = 4 }: Dropdo
     };
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
+        event.preventDefault();
         setIsOpen(false);
+        triggerRef.current?.focus();
+        return;
+      }
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        const menuItems = Array.from(menuRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not([disabled])') ?? []);
+        if (!menuItems.length) return;
+        event.preventDefault();
+        const index = menuItems.indexOf(document.activeElement as HTMLButtonElement);
+        const next = event.key === 'ArrowDown'
+          ? (index + 1) % menuItems.length
+          : (index - 1 + menuItems.length) % menuItems.length;
+        menuItems[next]?.focus();
       }
     };
 
@@ -967,19 +991,23 @@ export function Dropdown({ trigger, items, align = 'right', offset = 4 }: Dropdo
       document.removeEventListener('mousedown', handleClickOutside);
       document.removeEventListener('keydown', handleKeyDown);
     };
-  }, []);
+  }, [isOpen]);
 
   return (
     <div className="dropdown" ref={dropdownRef}>
-      <div
+      <button
+        ref={triggerRef}
+        type="button"
+        className="dropdown-trigger"
         onClick={() => setIsOpen(!isOpen)}
         aria-expanded={isOpen}
         aria-haspopup="menu"
       >
         {trigger}
-      </div>
+      </button>
       {isOpen && (
         <div
+          ref={menuRef}
           className={`dropdown-menu ${align === 'right' ? 'right-0' : 'left-0'}`}
           style={{ marginTop: offset }}
           role="menu"
@@ -994,7 +1022,8 @@ export function Dropdown({ trigger, items, align = 'right', offset = 4 }: Dropdo
             return (
               <button
                 key={index}
-                onClick={() => { item.onClick(); setIsOpen(false); }}
+                type="button"
+                onClick={() => { item.onClick(); setIsOpen(false); triggerRef.current?.focus(); }}
                 disabled={item.disabled}
                 className={`dropdown-item w-full text-left ${item.danger ? 'text-red-600 hover:bg-red-50' : ''} ${item.disabled ? 'opacity-50 cursor-not-allowed' : ''}`}
                 role="menuitem"
@@ -1037,12 +1066,28 @@ export function Tabs({ tabs, activeTab, onChange, variant = 'default', className
 
   return (
     <div className={className}>
-      <div className={`tabs-list flex ${variantStyles[variant]}`} role="tablist">
+      <div className={`tabs-list flex ${variantStyles[variant]}`} role="tablist" aria-orientation="horizontal">
         {tabs.map((tab) => (
           <button
             key={tab.id}
+            type="button"
             onClick={() => !tab.disabled && onChange(tab.id)}
+            onKeyDown={(event) => {
+              const enabled = tabs.filter(t => !t.disabled);
+              const idx = enabled.findIndex(t => t.id === tab.id);
+              if (idx < 0) return;
+              let next: TabConfig | undefined;
+              if (event.key === 'ArrowRight') next = enabled[(idx + 1) % enabled.length];
+              else if (event.key === 'ArrowLeft') next = enabled[(idx - 1 + enabled.length) % enabled.length];
+              else if (event.key === 'Home') next = enabled[0];
+              else if (event.key === 'End') next = enabled[enabled.length - 1];
+              if (!next) return;
+              event.preventDefault();
+              onChange(next.id);
+              document.getElementById(`${baseId}-tab-${next.id}`)?.focus();
+            }}
             disabled={tab.disabled}
+            tabIndex={activeTab === tab.id ? 0 : -1}
             className={`tab-trigger ${triggerStyles[variant]} ${activeTab === tab.id ? activeStyles[variant] : ''} ${tab.disabled ? 'opacity-50 cursor-not-allowed' : ''}`}
             role="tab"
             aria-selected={activeTab === tab.id}

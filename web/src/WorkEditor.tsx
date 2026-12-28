@@ -234,7 +234,6 @@ export function WorkEditor({
               )}
             </div>
           </details>
-          {errors.related_id && <p className="au-field-error" role="alert">{errors.related_id}</p>}
         </div>
 
         <div className="hs-drawer-footer">

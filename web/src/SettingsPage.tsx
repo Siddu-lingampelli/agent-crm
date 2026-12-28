@@ -1,4 +1,5 @@
 import './AdminPro.css';
+import './Crm.css';
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
@@ -20,7 +21,7 @@ import {
   Upload,
   Webhook,
 } from 'lucide-react';
-import { api } from './api';
+import { api, getCsrfToken } from './api';
 import { ConfirmDialog, FormField, Input } from './components';
 import { AdminError, AdminLoading } from './AdminArea';
 import { useAdminData, type AccountIdentity } from './admin-data';
@@ -81,14 +82,14 @@ export function SettingsPage() {
     setBackupError('');
     setBackupMsg('');
     try {
-      const csrf = document.cookie.match(/(?:^|; )csrf_token=([^;]*)/)?.[1];
+      const csrf = getCsrfToken();
       const form = new FormData();
       form.append('database', pendingImport);
       const res = await fetch('/api/v1/admin/backup/import', {
         method: 'POST',
         credentials: 'include',
         body: form,
-        headers: csrf ? { 'X-CSRF-Token': decodeURIComponent(csrf) } : undefined,
+        headers: csrf ? { 'X-CSRF-Token': csrf } : undefined,
       });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(body?.error?.message || 'Import failed');
@@ -107,6 +108,7 @@ export function SettingsPage() {
 
   const changePassword = async (event: React.FormEvent) => {
     event.preventDefault();
+    if (saving) return;
     setError('');
     setSuccess('');
     if (password !== confirm) {
@@ -217,7 +219,7 @@ export function SettingsPage() {
                 <h2>Sign-in security</h2>
                 <p>Update your password and revoke other active sessions.</p>
               </div>
-              <LockKeyhole size={17} style={{ color: '#ff5a1f' }} />
+              <LockKeyhole size={17} style={{ color: 'var(--color-orange)' }} />
             </div>
             <div className="ap-panel-body">
               <form className="ap-form-stack" onSubmit={changePassword} aria-busy={saving}>
@@ -317,7 +319,7 @@ export function SettingsPage() {
             <div className="ap-panel-body">
               <div className="ap-backup-row">
                 <div className="ap-backup-copy">
-                  <h4><Database size={16} style={{ color: '#ff5a1f' }} /> Download backup</h4>
+                  <h4><Database size={16} style={{ color: 'var(--color-orange)' }} /> Download backup</h4>
                   <p>Exports the complete SQLite database file with all CRM records, users, agents, keys, mailboxes, and settings.</p>
                 </div>
                 <button type="button" className="ap-btn" onClick={downloadBackup} disabled={backupBusy !== null}>
@@ -328,9 +330,9 @@ export function SettingsPage() {
 
               <div className="ap-backup-row">
                 <div className="ap-backup-copy">
-                  <h4><Upload size={16} style={{ color: '#4a38f5' }} /> Restore from backup</h4>
+                  <h4><Upload size={16} style={{ color: 'var(--color-purple)' }} /> Restore from backup</h4>
                   <p>
-                    <AlertTriangle size={13} style={{ display: 'inline', marginRight: 4, color: '#ff5a1f' }} />
+                    <AlertTriangle size={13} style={{ display: 'inline', marginRight: 4, color: 'var(--color-orange)' }} />
                     Replaces CRM records in this workspace. Your account, password, and mailboxes stay unchanged.
                   </p>
                 </div>
@@ -379,7 +381,9 @@ export function SettingsPage() {
       <ConfirmDialog
         isOpen={confirmRestoreOpen}
         onClose={() => {
+          if (backupBusy === 'import') return;
           setConfirmRestoreOpen(false);
+          setPendingImport(null);
           if (fileInputRef.current) fileInputRef.current.value = '';
         }}
         onConfirm={() => void importBackup()}

@@ -1,23 +1,24 @@
 /* TORQ Administration & Settings — Clean 4-color Workspace
    Orange (#ff5a1f), Black/Charcoal (#1c1c1c/#262626), White/Beige (#ffffff/#f7f5f2), Purple (#4a38f5). */
 
-.ap-page {
-  --ap-orange: #ff5a1f;
-  --ap-orange-hover: #e64d1a;
-  --ap-orange-soft: #fff3ee;
-  --ap-black: #1c1c1c;
-  --ap-charcoal: #262626;
-  --ap-white: #ffffff;
-  --ap-beige: #f7f5f2;
-  --ap-beige-2: #efece6;
-  --ap-purple: #4a38f5;
-  --ap-purple-ink: #3728c9;
-  --ap-purple-soft: #f1efff;
-  --ap-purple-line: #d6d1fe;
-  --ap-ink: #1c1c1c;
-  --ap-ink-2: #44403c;
-  --ap-muted: #6b6560;
-  --ap-line: #e5e1d8;
+.ap-page,
+.ap-panel {
+  --ap-orange: var(--color-orange);
+  --ap-orange-hover: var(--color-orange-hover);
+  --ap-orange-soft: var(--color-orange-light);
+  --ap-black: var(--color-black);
+  --ap-charcoal: var(--color-charcoal);
+  --ap-white: var(--color-white);
+  --ap-beige: var(--color-beige);
+  --ap-beige-2: var(--color-beige-2);
+  --ap-purple: var(--color-purple);
+  --ap-purple-ink: var(--color-purple-ink);
+  --ap-purple-soft: var(--color-purple-soft);
+  --ap-purple-line: var(--color-purple-line);
+  --ap-ink: var(--text-primary);
+  --ap-ink-2: var(--text-secondary);
+  --ap-muted: var(--text-tertiary);
+  --ap-line: var(--surface-border);
 
   display: flex;
   flex-direction: column;
@@ -82,7 +83,10 @@
 }
 
 .ap-btn:disabled {
-  opacity: 0.55;
+  background: var(--color-beige-2);
+  border-color: var(--surface-border-strong);
+  color: var(--text-tertiary);
+  opacity: 1;
   cursor: not-allowed;
 }
 
@@ -624,10 +628,20 @@
   font-weight: 500;
 }
 
+.ap-btn:focus-visible,
+.ap-btn:focus-within,
+.ap-page :is(a, button, input, select, textarea, summary):focus-visible {
+  outline: 2px solid var(--color-orange);
+  outline-offset: 2px;
+  box-shadow: var(--shadow-focus);
+}
+
 .ap-footer {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
   padding-top: 8px;
   font-size: 12px;
   color: var(--ap-muted);

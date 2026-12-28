@@ -17,7 +17,7 @@ export function NotFoundPage() {
   const path = location.pathname + location.search
 
   return (
-    <main className="notfound" role="main">
+    <main className="notfound">
       <section className="notfound-card">
         <img src="/torq-mark.svg" alt="" aria-hidden="true" />
         <p className="notfound-code">404</p>

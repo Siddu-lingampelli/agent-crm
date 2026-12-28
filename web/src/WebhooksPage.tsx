@@ -156,12 +156,12 @@ export function WebhooksPage() {
     try {
       await api.webhooks.archive(deleteConfirm.id);
       success('Webhook deleted successfully');
+      setDeleteConfirm(null);
       void fetchWebhooks();
-    } catch {
-      toastError('Failed to delete webhook');
+    } catch (err) {
+      toastError(err instanceof Error ? err.message : 'Failed to delete webhook');
     } finally {
       setSubmitLoading(false);
-      setDeleteConfirm(null);
     }
   };
 
@@ -200,7 +200,11 @@ export function WebhooksPage() {
     }
     if (!editingWebhook && !formData.secret?.trim()) errors.secret = 'Secret is required';
     setFormErrors(errors);
-    return Object.keys(errors).length === 0;
+    if (Object.keys(errors).length > 0) {
+      window.requestAnimationFrame(() => document.querySelector<HTMLElement>('dialog[open] [aria-invalid="true"]')?.focus());
+      return false;
+    }
+    return true;
   };
 
   const handleSubmit = async () => {
@@ -369,7 +373,7 @@ export function WebhooksPage() {
                   <tr key={w.id} onClick={() => handleEdit(w)}>
                     <td>
                       <div className="hs-name-cell">
-                        <WebhookIcon size={15} style={{ color: '#ff5a1f', flexShrink: 0 }} />
+                        <WebhookIcon size={15} style={{ color: 'var(--color-orange)', flexShrink: 0 }} />
                         <button
                           type="button"
                           className="hs-record-link"
@@ -380,7 +384,7 @@ export function WebhooksPage() {
                       </div>
                     </td>
                     <td>
-                      <code className="text-xs font-mono" style={{ color: '#3728c9' }}>{w.url}</code>
+                      <code className="text-xs font-mono" style={{ color: 'var(--color-purple-ink)' }}>{w.url}</code>
                     </td>
                     <td>
                       <div className="flex items-center gap-1.5 flex-wrap">
@@ -479,7 +483,7 @@ export function WebhooksPage() {
         variant="drawer"
         busy={submitLoading}
       >
-        <div className="hs-drawer-form">
+        <form className="hs-drawer-form" noValidate onSubmit={(e) => { e.preventDefault(); void handleSubmit(); }}>
           <div className="hs-drawer-body">
             <FormField label="Name" error={formErrors.name} required>
               <Input value={formData.name} onChange={(e) => setFormData({ ...formData, name: e.target.value })} placeholder="e.g. CRM Lead Sync" />
@@ -506,14 +510,14 @@ export function WebhooksPage() {
             </FormField>
           </div>
           <div className="hs-drawer-footer">
-            <button type="button" className="hs-btn-create" onClick={() => void handleSubmit()} disabled={submitLoading}>
+            <button type="submit" className="hs-btn-create" disabled={submitLoading}>
               {submitLoading ? 'Saving...' : editingWebhook ? 'Save' : 'Create'}
             </button>
             <button type="button" className="hs-btn-secondary" onClick={() => setModalOpen(false)} disabled={submitLoading}>
               Cancel
             </button>
           </div>
-        </div>
+        </form>
       </CrmDialog>
 
       <ConfirmDialog

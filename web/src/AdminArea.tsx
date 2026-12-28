@@ -3,7 +3,6 @@ import { Link, useLocation } from 'react-router-dom';
 import { ArrowUpRight, CircleAlert, Loader2 } from 'lucide-react';
 import { adminSections } from './admin-navigation';
 import './Administration.css';
-import './SaasUnified.css';
 
 export function AdminArea({ children }: { children: ReactNode }) {
   const { pathname } = useLocation();
@@ -24,10 +23,10 @@ export function AdminPanel({ title, description, action, children, className = '
 export function AdminLink({ to, children }: { to: string; children: ReactNode }) { return <Link className="ad-text-link" to={to}>{children}<ArrowUpRight size={12} /></Link>; }
 export function AdminStatus({ status }: { status: string }) {
   const names: Record<string, string> = { healthy: 'Healthy', down: 'Unavailable', degraded: 'Needs attention', unknown: 'Not available', enabled: 'Enabled', disabled: 'Disabled' };
-  return <span className={`ad-status ad-status-${status}`}><i />{names[status] || status}</span>;
+  return <span className={`ad-status ad-status-${status}`}><i aria-hidden="true" />{names[status] || status}</span>;
 }
 export function AdminError({ message, onRetry }: { message: string; onRetry: () => void }) {
-  return <div className="ad-error" role="alert"><CircleAlert size={16} /><span>{message}</span><button onClick={onRetry}>Try again</button></div>;
+  return <div className="ad-error" role="alert"><CircleAlert size={16} aria-hidden="true" /><span>{message}</span><button type="button" onClick={onRetry}>Try again</button></div>;
 }
 export function AdminLoading({ label = 'Loading administration data' }: { label?: string }) {
   return <div className="ad-loading" role="status"><Loader2 size={19} className="loading-spinner" />{label}</div>;

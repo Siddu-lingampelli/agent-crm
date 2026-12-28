@@ -2,7 +2,6 @@ import { createBrowserRouter, RouterProvider, Navigate, Outlet, useRouteError, u
 import { lazy, Suspense, useState, useEffect } from 'react'
 import { api } from './api'
 import { LayoutDashboard, Users, DollarSign, Contact, Building2, CheckSquare, FolderKanban, Mail, Send, Calendar as CalendarIcon, Bot, GitBranch, Plug, Key, ClipboardList, Monitor, Settings, Zap, Loader2 } from 'lucide-react'
-import './index.css'
 import { WorkspaceShell } from './WorkspaceShell'
 import { AdminArea } from './AdminArea'
 import { isAdminPath } from './admin-navigation'

@@ -3,20 +3,20 @@
    White/Beige (#ffffff/#f7f5f2), Purple (#4a38f5). */
 
 .dashboard {
-  --db-orange: #ff5a1f;
-  --db-orange-hover: #e64d1a;
-  --db-orange-soft: #fff3ee;
-  --db-black: #1c1c1c;
-  --db-charcoal: #262626;
-  --db-white: #ffffff;
-  --db-beige: #f7f5f2;
-  --db-beige-2: #efece6;
-  --db-purple: #4a38f5;
-  --db-purple-ink: #3728c9;
-  --db-purple-soft: #f1efff;
-  --db-purple-line: #d6d1fe;
-  --db-muted: #6b6560;
-  --db-line: #e5e1d8;
+  --db-orange: var(--color-orange);
+  --db-orange-hover: var(--color-orange-hover);
+  --db-orange-soft: var(--color-orange-light);
+  --db-black: var(--color-black);
+  --db-charcoal: var(--color-charcoal);
+  --db-white: var(--color-white);
+  --db-beige: var(--color-beige);
+  --db-beige-2: var(--color-beige-2);
+  --db-purple: var(--color-purple);
+  --db-purple-ink: var(--color-purple-ink);
+  --db-purple-soft: var(--color-purple-soft);
+  --db-purple-line: var(--color-purple-line);
+  --db-muted: var(--text-tertiary);
+  --db-line: var(--surface-border);
 
   display: flex;
   flex-direction: column;
@@ -672,4 +672,23 @@
   .hubGridTwo {
     grid-template-columns: 1fr;
   }
+}
+
+@media (max-width: 640px) {
+  .hubHeader {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+  }
+
+  .hubHeaderActions {
+    width: 100%;
+    flex-wrap: wrap;
+  }
+}
+
+.dashboard :is(a, button, select, input):focus-visible {
+  outline: 2px solid var(--color-orange);
+  outline-offset: 2px;
+  box-shadow: var(--shadow-focus);
 }

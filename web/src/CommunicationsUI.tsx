@@ -1,7 +1,6 @@
 import { useRef, useState, type ReactNode } from 'react';
 import { ArrowDownToLine, ArrowUpFromLine, Loader2 } from 'lucide-react';
 import './Communications.css';
-import './SaasUnified.css';
 export function CommunicationsHeader({
   title,
   description,
@@ -40,24 +39,24 @@ export function CommunicationsHeader({
       </div>
       <div className="au-header-actions">
         {onExport && (
-          <button className="au-button" onClick={onExport}>
+          <button type="button" className="au-button" onClick={onExport}>
             <ArrowDownToLine size={14} /> Export
           </button>
         )}
         {onImport && (
           <>
             <input type="file" ref={fileInputRef} accept=".csv" hidden onChange={e => setImportFile(e.target.files?.[0] || null)} disabled={importing} />
-            <button className="au-button" onClick={() => fileInputRef.current?.click()} disabled={importing}>
+            <button type="button" className="au-button" onClick={() => fileInputRef.current?.click()} disabled={importing}>
               <ArrowUpFromLine size={14} /> Import
             </button>
             {importFile && (
               <div className="cm-import-status">
                 <span>{importFile.name}</span>
-                <button className="au-button cm-upload-button" onClick={handleImport} disabled={importing}>
+                <button type="button" className="au-button cm-upload-button" onClick={handleImport} disabled={importing}>
                   {importing ? <Loader2 size={12} className="loading-spinner" /> : 'Upload'}
                 </button>
-                {importError && <span className="is-error">{importError}</span>}
-                {importSuccess && <span className="is-success">{importSuccess}</span>}
+                {importError && <span role="alert" className="is-error">{importError}</span>}
+                {importSuccess && <span role="status" className="is-success">{importSuccess}</span>}
               </div>
             )}
           </>

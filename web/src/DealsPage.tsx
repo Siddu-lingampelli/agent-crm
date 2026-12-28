@@ -26,7 +26,7 @@ import {
 } from 'lucide-react';
 import { api, ApiError, Deal, Company } from './api';
 import type { Contact, PipelineChoice } from './api';
-import { FormField, Input, Textarea, Select, Badge, ConfirmDialog, getStatusBadge, Button, Avatar, KanbanBoard } from './components';
+import { FormField, Input, Textarea, Select, Badge, ConfirmDialog, getStatusBadge, Avatar, KanbanBoard } from './components';
 import { useToastActions } from './ToastContext';
 
 const DEFAULT_PAGE_SIZE = 25;
@@ -184,19 +184,19 @@ export function DealsPage() {
     try {
       const response = await api.companies.list({ limit: 1000, status: 'active' });
       setCompanies(response.items);
-    } catch (error) {
-      console.error('Failed to fetch companies:', error);
+    } catch {
+      toastError('Could not load company options');
     }
-  }, []);
+  }, [toastError]);
 
   const fetchContacts = useCallback(async () => {
     try {
       const response = await api.contacts.list({ limit: 1000, status: 'active' });
       setContacts(response.items);
-    } catch (error) {
-      console.error('Failed to fetch contacts:', error);
+    } catch {
+      toastError('Could not load contact options');
     }
-  }, []);
+  }, [toastError]);
 
   useEffect(() => {
     fetchDeals();
@@ -325,7 +325,11 @@ export function DealsPage() {
     if (!Number.isFinite(amount) || amount < 0) errors.amount = 'Enter a valid, nonnegative amount';
     if (!Number.isFinite(probability) || probability < 0 || probability > 100) errors.probability = 'Probability must be between 0 and 100';
     setFormErrors(errors);
-    return Object.keys(errors).length === 0;
+    if (Object.keys(errors).length > 0) {
+      window.requestAnimationFrame(() => document.querySelector<HTMLElement>('dialog[open] [aria-invalid="true"], [role="dialog"] [aria-invalid="true"]')?.focus());
+      return false;
+    }
+    return true;
   };
 
   const resetDealForm = () => {
@@ -881,7 +885,7 @@ export function DealsPage() {
       </section>
 
       <Modal busy={submitLoading} isOpen={modalOpen} onClose={() => setModalOpen(false)} title={editingDeal ? 'Edit Deal' : 'Create Deal'} size="lg" variant="drawer">
-        <div className="hs-drawer-form">
+        <form className="hs-drawer-form" onSubmit={(e) => { e.preventDefault(); void handleSubmit(false); }} noValidate>
           <div className="hs-drawer-body">
             {pipelineError && <p className="form-error deal-dialog-error" role="alert">{pipelineError}</p>}
             <FormField label="Deal name" error={formErrors.name} required>
@@ -947,7 +951,7 @@ export function DealsPage() {
             </details>
           </div>
           <div className="hs-drawer-footer">
-            <button type="button" className="hs-btn-create" onClick={() => void handleSubmit(false)} disabled={submitLoading}>
+            <button type="submit" className="hs-btn-create" disabled={submitLoading}>
               {submitLoading ? 'Saving...' : editingDeal ? 'Save' : 'Create'}
             </button>
             {!editingDeal && (
@@ -959,7 +963,7 @@ export function DealsPage() {
               Cancel
             </button>
           </div>
-        </div>
+        </form>
       </Modal>
 
       <ConfirmDialog

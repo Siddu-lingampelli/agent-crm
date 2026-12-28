@@ -282,6 +282,7 @@ export function CrmDialog({
   isOpen,
   onClose,
   title,
+  description,
   children,
   size = 'lg',
   variant = 'dialog',
@@ -290,31 +291,55 @@ export function CrmDialog({
   isOpen: boolean;
   onClose: () => void;
   title: string;
+  description?: string;
   children: ReactNode;
   size?: string;
   variant?: 'dialog' | 'drawer';
   busy?: boolean;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const openerRef = useRef<HTMLElement | null>(null);
   const titleId = useId();
+  const descId = useId();
   useEffect(() => {
     const dialog = ref.current;
-    if (isOpen && !dialog?.open) dialog?.showModal();
-    else if (!isOpen && dialog?.open) dialog.close();
+    if (isOpen && dialog && !dialog.open) {
+      openerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      dialog.showModal();
+    } else if (!isOpen && dialog?.open) {
+      dialog.close();
+      openerRef.current?.focus();
+      openerRef.current = null;
+    }
   }, [isOpen]);
+  useEffect(() => {
+    const dialog = ref.current;
+    return () => {
+      if (dialog?.open) dialog.close();
+      openerRef.current?.focus();
+      openerRef.current = null;
+    };
+  }, []);
 
   return (
     <dialog
       ref={ref}
       className={`crm-dialog crm-dialog-${size}${variant === 'drawer' ? ' crm-drawer' : ''}`}
       aria-labelledby={titleId}
+      aria-describedby={description ? descId : undefined}
+      onClick={(event) => {
+        if (event.target === event.currentTarget && !busy) onClose();
+      }}
       onCancel={(event) => {
         event.preventDefault();
         if (!busy) onClose();
       }}
     >
       <div className="crm-dialog-heading">
-        <h2 id={titleId}>{title}</h2>
+        <div>
+          <h2 id={titleId}>{title}</h2>
+          {description && <p id={descId}>{description}</p>}
+        </div>
         <button type="button" aria-label="Close dialog" onClick={onClose} disabled={busy}>
           <X size={18} />
         </button>

@@ -489,9 +489,19 @@ export function TasksPage() {
               title={filtered ? 'No matching tasks' : 'No tasks yet'}
               description={filtered ? 'Try another search or clear the filters.' : 'Create a task and assign its next action.'}
             >
-              <button className="wm-add-action" onClick={() => setEditor({ record: null })}>
-                <Plus size={15} />Add task
-              </button>
+              {filtered ? (
+                <button
+                  type="button"
+                  className="hs-clear-filters"
+                  onClick={() => { setQuery(''); setStatus(''); setPriority(''); setProject(''); setScope('all'); resetPage(); }}
+                >
+                  Clear filters
+                </button>
+              ) : (
+                <button type="button" className="wm-add-action" onClick={() => setEditor({ record: null })}>
+                  <Plus size={15} />Add task
+                </button>
+              )}
             </WorkEmpty>
           </section>
         ) : view === 'list' ? (
@@ -584,6 +594,7 @@ export function TasksPage() {
                 {columns.map(([value, label]) => (
                   <section
                     key={value}
+                    aria-label={label}
                     className={`wm-board-column${dropTarget === value ? ' is-drop-target' : ''}`}
                     onDragOver={(e) => { e.preventDefault(); setDropTarget(value); }}
                     onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setDropTarget(''); }}

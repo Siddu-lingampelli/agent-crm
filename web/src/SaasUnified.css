@@ -3,20 +3,20 @@
 
 .admin-area,
 .automation-area:not(.hs-crm-page) {
-  --saas-orange: #ff5a1f;
-  --saas-orange-hover: #e64d1a;
-  --saas-orange-soft: #fff3ee;
-  --saas-black: #1c1c1c;
-  --saas-charcoal: #262626;
-  --saas-white: #ffffff;
-  --saas-beige: #f7f5f2;
-  --saas-beige-2: #efece6;
-  --saas-purple: #4a38f5;
-  --saas-purple-ink: #3728c9;
-  --saas-purple-soft: #f1efff;
-  --saas-purple-line: #d6d1fe;
-  --saas-muted: #6b6560;
-  --saas-line: #e5e1d8;
+  --saas-orange: var(--color-orange);
+  --saas-orange-hover: var(--color-orange-hover);
+  --saas-orange-soft: var(--color-orange-light);
+  --saas-black: var(--color-black);
+  --saas-charcoal: var(--color-charcoal);
+  --saas-white: var(--color-white);
+  --saas-beige: var(--color-beige);
+  --saas-beige-2: var(--color-beige-2);
+  --saas-purple: var(--color-purple);
+  --saas-purple-ink: var(--color-purple-ink);
+  --saas-purple-soft: var(--color-purple-soft);
+  --saas-purple-line: var(--color-purple-line);
+  --saas-muted: var(--text-tertiary);
+  --saas-line: var(--surface-border);
 
   color: var(--saas-black);
 }
@@ -429,11 +429,31 @@
 
 /* ---------- Unified Dialogs (.au-dialog) ---------- */
 .au-dialog {
-  border: 1px solid #e5e1d8;
+  margin: auto;
+  border: 1px solid var(--surface-border);
   border-radius: 14px;
-  background: #ffffff;
-  color: #1c1c1c;
+  background: var(--color-white);
+  color: var(--color-black);
   box-shadow: 0 20px 50px rgb(28 28 28 / 0.18);
+  padding: 0;
+  overflow: hidden;
+  max-width: min(560px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+}
+
+.au-dialog::backdrop {
+  background: rgb(28 28 28 / 0.48);
+  backdrop-filter: blur(2px);
+}
+
+.au-dialog-danger-action {
+  background: var(--color-error) !important;
+  border-color: var(--color-error) !important;
+  color: var(--color-white) !important;
+}
+
+.au-dialog-danger-action:hover:not(:disabled) {
+  filter: brightness(0.92);
 }
 
 .au-dialog-heading {
@@ -470,8 +490,8 @@
 }
 
 .au-dialog :is(.form-input, .form-textarea, .form-select):focus {
-  border-color: #4a38f5;
-  box-shadow: 0 0 0 2px rgb(74 56 245 / 0.18);
+  border-color: var(--color-orange);
+  box-shadow: var(--shadow-focus);
   outline: none;
 }
 

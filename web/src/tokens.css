@@ -1,42 +1,53 @@
 :root {
   /* ========================================
-     COLOR PALETTE - Black, White, Orange
+     COLOR PALETTE - TORQ 4-Color System
+     Charcoal/Black, White/Warm Beige, Orange, Secondary Indigo/Purple
      ======================================== */
-  --color-black: #000000;
+  --color-black: #1C1C1C;
+  --color-charcoal: #262626;
   --color-white: #FFFFFF;
+  --color-beige: #F7F5F2;
+  --color-beige-2: #EFECE6;
   --color-orange: #FF5A1F;
   --color-orange-hover: #E64D1A;
-  --color-orange-light: #FFF3F0;
+  --color-orange-ink: #B93819;
+  --color-orange-light: #FFF3EE;
+  --color-orange-border: #FFD5C2;
+  --color-purple: #4A38F5;
+  --color-purple-ink: #3728C9;
+  --color-purple-soft: #F1EFFF;
+  --color-purple-line: #D6D1FE;
 
   /* Neutral Grays */
-  --color-gray-50: #F9FAFB;
-  --color-gray-100: #F3F4F6;
-  --color-gray-200: #E5E7EB;
-  --color-gray-300: #D1D5DB;
+  --color-gray-50: #FAF9F7;
+  --color-gray-100: #F7F5F2;
+  --color-gray-200: #E5E1D8;
+  --color-gray-300: #CFC9BE;
   --color-gray-400: #9CA3AF;
-  --color-gray-500: #6B7280;
-  --color-gray-600: #4B5563;
+  --color-gray-500: #6B6560;
+  --color-gray-600: #44403C;
   --color-gray-700: #374151;
-  --color-gray-800: #1F2937;
-  --color-gray-900: #111827;
+  --color-gray-800: #262626;
+  --color-gray-900: #1C1C1C;
 
-  /* Semantic status colors, constrained to the charcoal / white / orange
-     system. Success is orange-branded (not green), warning is a deeper
-     orange step, error is a red-tinted neutral for genuine alarm. No green,
-     blue, purple or cyan anywhere. */
-  --color-success: #C2410C;
-  --color-success-bg: #FFF7ED;
-  --color-success-border: #FED7AA;
+  /* Semantic status colors (WCAG AA compliant on light surfaces) */
+  --color-success: #15803D;
+  --color-success-bg: #DCFCE7;
+  --color-success-border: #BBF7D0;
   --color-warning: #9A3412;
   --color-warning-bg: #FFF7ED;
   --color-warning-border: #FDBA74;
   --color-error: #B91C1C;
   --color-error-bg: #FEF2F2;
   --color-error-border: #FECACA;
-  /* "Info" is a neutral surface, never a blue accent. */
-  --color-info: #1F2937;
-  --color-info-bg: #F3F4F6;
-  --color-info-border: #D1D5DB;
+  --color-info: #3728C9;
+  --color-info-bg: #F1EFFF;
+  --color-info-border: #D6D1FE;
+
+  /* Standardized control dimensions */
+  --control-h-sm: 32px;
+  --control-h: 36px;
+  --control-h-lg: 40px;
 
   /* Surface Colors */
   --surface-bg: var(--color-white);
@@ -51,8 +62,8 @@
   --text-secondary: var(--color-gray-600);
   --text-tertiary: var(--color-gray-500);
   --text-inverse: var(--color-white);
-  --text-link: var(--color-orange);
-  --text-link-hover: #E64D1A;
+  --text-link: var(--color-purple-ink);
+  --text-link-hover: var(--color-purple);
 
   /* Accent Colors */
   --color-accent: var(--color-orange);
@@ -226,16 +237,4 @@
   --shadow-card: var(--shadow-sm);
   --tracking-display: -0.02em;
   --display-weight: var(--font-weight-bold);
-}
-
-/* ========================================
-   FONT FACE (Inter) - Optional Local
-   ======================================== */
-@font-face {
-  font-family: 'Inter';
-  font-style: normal;
-  font-weight: 400 700;
-  font-display: swap;
-  src: url('https://fonts.gstatic.com/s/inter/v18/UcCO3FwrK3iLTeHuS_fvQtMwCp50KnMw2boKoduKmMEVuLyfAZ9hjp-Ek-_EeA.woff2') format('woff2');
-  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+2074, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }

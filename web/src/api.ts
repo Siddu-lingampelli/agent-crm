@@ -71,6 +71,10 @@ function readCookie(name: string): string | undefined {
   return match ? decodeURIComponent(match[1]) : undefined;
 }
 
+export function getCsrfToken(): string | undefined {
+  return readCookie('csrf_token');
+}
+
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS', 'TRACE']);
 
 async function request<T>(path: string, options: RequestInit = {}): Promise<T> {

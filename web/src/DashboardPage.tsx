@@ -7,7 +7,6 @@ import {
   Circle,
   CircleAlert,
   Clock3,
-  Copy,
   ExternalLink,
   Info,
   Loader2,
@@ -20,7 +19,7 @@ import {
   Video,
   X,
 } from 'lucide-react';
-import { api, type CalendarEvent, type PipelineChoice, type Task } from './api';
+import { api, type CalendarEvent, type Task } from './api';
 import { useAdminData, type AdminPage, type AuditRecord } from './admin-data';
 import { AutomationDialog } from './AutomationUI';
 import { actorLabel, resourceLabel, shortID } from './audit-data';
@@ -118,8 +117,6 @@ export function DashboardPage() {
     () => api.deals.list(dashboardDealParams(dealView, today, now)),
     `dashboard-deals:${today}:${dealView}:${now.toISOString().slice(0, 10)}`,
   );
-  const pipelines = useAdminData(() => api.get<{ items: PipelineChoice[] }>('/pipelines'), 'dashboard-pipelines');
-  const leads = useAdminData(() => api.leads.list({ status: 'new', sort: 'created_at', order: 'desc', limit: 5 }), 'dashboard-leads');
   const agenda = useAdminData(
     () =>
       api.calendar.list({
@@ -164,7 +161,7 @@ export function DashboardPage() {
   const wonLastMonth = financial?.won_last_month ?? 0;
   const monthDelta = wonLastMonth > 0 ? Math.round(((wonThisMonth - wonLastMonth) / wonLastMonth) * 100) : null;
 
-  const resources = [metrics, tasks, deals, pipelines, leads, agenda, history];
+  const resources = [metrics, tasks, deals, agenda, history];
   const refreshing = resources.some((resource) => resource.loading);
 
   function update(key: string, value: string) {
@@ -239,15 +236,10 @@ export function DashboardPage() {
         </div>
 
         <div className={styles.hubHeaderActions}>
-          <div className={styles.hubSplitBtn}>
-            <button type="button" onClick={copyShareLink}>
-              <Share2 size={13} />
-              Share
-            </button>
-            <button type="button" onClick={copyShareLink} title="Copy dashboard link" aria-label="Copy link">
-              <Copy size={13} />
-            </button>
-          </div>
+          <button type="button" className={styles.secondaryButton} onClick={copyShareLink} title="Copy dashboard link">
+            <Share2 size={13} />
+            Copy link
+          </button>
           <Link className={styles.secondaryButton} to="/tasks?create=1">
             <Plus size={14} />
             Add task
@@ -542,7 +534,7 @@ export function DashboardPage() {
             ))}
           </div>
 
-          {taskError && <ErrorMessage message={taskError} retry={() => setTaskError('')} />}
+          {taskError && <ErrorMessage message={taskError} retry={() => { setTaskError(''); tasks.refresh(); }} />}
 
           <ResourceContent resource={tasks} rows={4}>
             {(data) =>
@@ -664,7 +656,7 @@ export function DashboardPage() {
                         style={{ border: 0, background: 'transparent', padding: 0, textAlign: 'left', cursor: 'pointer' }}
                         onClick={() => setEvent(item)}
                       >
-                        <CalendarDays size={13} style={{ display: 'inline', marginRight: 6, color: '#ff5a1f' }} />
+                        <CalendarDays size={13} style={{ display: 'inline', marginRight: 6, color: 'var(--color-orange)' }} />
                         {item.title}
                       </button>
                       <span className={styles.rowMeta}>{eventTime(item)}</span>
@@ -684,7 +676,7 @@ export function DashboardPage() {
                   {data.items.slice(0, 4).map((record) => (
                     <div className={styles.rowItem} key={record.id}>
                       <Link className={styles.rowItemLink} to={`/audit?event=${encodeURIComponent(record.id)}`}>
-                        <ScrollText size={13} style={{ display: 'inline', marginRight: 6, color: '#4a38f5' }} />
+                        <ScrollText size={13} style={{ display: 'inline', marginRight: 6, color: 'var(--color-purple)' }} />
                         {actorLabel(record.actor_type)} · {record.action} {resourceLabel(record.resource_type)} ({shortID(record.resource_id)})
                       </Link>
                       <span className={styles.rowMeta}>{relativeAuditTime(record.created_at)}</span>

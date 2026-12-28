@@ -367,9 +367,19 @@ export function ProjectsPage() {
               title={filtered ? 'No matching projects' : 'No projects yet'}
               description={filtered ? 'Try another search or clear the filters.' : 'Create a project to track its scope, dates, and progress.'}
             >
-              <button className="wm-add-action" onClick={() => setEditor({ record: null })}>
-                <Plus size={15} />Add project
-              </button>
+              {filtered ? (
+                <button
+                  type="button"
+                  className="hs-clear-filters"
+                  onClick={() => { setQuery(''); setStatus(''); setPriority(''); setCompany(''); resetPage(); }}
+                >
+                  Clear filters
+                </button>
+              ) : (
+                <button type="button" className="wm-add-action" onClick={() => setEditor({ record: null })}>
+                  <Plus size={15} />Add project
+                </button>
+              )}
             </WorkEmpty>
           </section>
         ) : view === 'cards' ? (

@@ -24,7 +24,7 @@ import {
   X,
 } from 'lucide-react';
 import { api, ApiError, Contact, ContactCreateInput, Company } from './api';
-import { FormField, Input, Textarea, Select, Badge, ConfirmDialog, getStatusBadge, Button, Avatar } from './components';
+import { FormField, Input, Textarea, Select, Badge, ConfirmDialog, getStatusBadge, Avatar } from './components';
 import { useToastActions } from './ToastContext';
 
 const DEFAULT_PAGE_SIZE = 25;
@@ -118,10 +118,10 @@ export function ContactsPage() {
     try {
       const response = await api.companies.list({ limit: 1000, status: 'active' });
       setCompanies(response.items);
-    } catch (error) {
-      console.error('Failed to fetch companies:', error);
+    } catch {
+      toastError('Could not load company options');
     }
-  }, []);
+  }, [toastError]);
 
   useEffect(() => {
     fetchContacts();
@@ -220,7 +220,11 @@ export function ContactsPage() {
     if (!formData.email.trim()) errors.email = 'Email is required';
     else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.email)) errors.email = 'Invalid email format';
     setFormErrors(errors);
-    return Object.keys(errors).length === 0;
+    if (Object.keys(errors).length > 0) {
+      window.requestAnimationFrame(() => document.querySelector<HTMLElement>('dialog[open] [aria-invalid="true"], [role="dialog"] [aria-invalid="true"]')?.focus());
+      return false;
+    }
+    return true;
   };
 
   const resetContactForm = () => {
@@ -697,7 +701,7 @@ export function ContactsPage() {
       </section>
 
       <Modal busy={submitLoading} isOpen={modalOpen} onClose={() => setModalOpen(false)} title={editingContact ? 'Edit Contact' : 'Create Contact'} size="lg" variant="drawer">
-        <div className="hs-drawer-form">
+        <form className="hs-drawer-form" onSubmit={(e) => { e.preventDefault(); void handleSubmit(false); }} noValidate>
           <div className="hs-drawer-body">
             <FormField label="Email" error={formErrors.email} required>
               <Input type="email" value={formData.email} onChange={(e) => setFormData({ ...formData, email: e.target.value })} placeholder="jane@company.com" />
@@ -739,7 +743,7 @@ export function ContactsPage() {
             </details>
           </div>
           <div className="hs-drawer-footer">
-            <button type="button" className="hs-btn-create" onClick={() => void handleSubmit(false)} disabled={submitLoading}>
+            <button type="submit" className="hs-btn-create" disabled={submitLoading}>
               {submitLoading ? 'Saving...' : editingContact ? 'Save' : 'Create'}
             </button>
             {!editingContact && (
@@ -751,7 +755,7 @@ export function ContactsPage() {
               Cancel
             </button>
           </div>
-        </div>
+        </form>
       </Modal>
 
       <ConfirmDialog

@@ -19,15 +19,14 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { api, type McpClient, type McpToken, type McpToolStat, type McpToolCall, ApiError } from './api';
+import { api, getCsrfToken, type McpClient, type McpToken, type McpToolStat, type McpToolCall, ApiError } from './api';
 import { Agent } from './AgentsPage';
 import { CrmDialog } from './CrmUI';
-import { ConfirmDialog, FormField, Input, Select } from './components';
+import { Badge, ConfirmDialog, FormField, Input, Select, Textarea } from './components';
 import {
   AdminHeader,
   AdminLoading,
   AdminError,
-  AdminStatus,
 } from './AdminArea';
 import { useToastActions } from './ToastContext';
 import styles from './McpConnectionsPage.module.css';
@@ -48,11 +47,6 @@ const OAUTH_SCOPE_OPTIONS = [
   'deals:write',
   'tasks:write',
 ];
-
-function readCsrfCookie(): string {
-  const match = document.cookie.match(/(?:^|;\s*)csrf_token=([^;]+)/);
-  return match ? decodeURIComponent(match[1]) : '';
-}
 
 export function McpConnectionsPage() {
   const { success, error: toastError } = useToastActions();
@@ -96,32 +90,33 @@ export function McpConnectionsPage() {
     const seq = ++reqSeqRef.current;
     setLoading(true);
     setError(null);
-    try {
-      const [clientsRes, tokensRes, statsRes, callsRes, agentsRes] = await Promise.all([
-        api.mcp.clients(),
-        api.mcp.tokens(),
-        api.mcp.stats(sinceHours),
-        api.mcp.calls(),
-        api.get<{ items: Agent[] }>('/agents', { params: { limit: 200 } }),
-      ]);
-      if (seq !== reqSeqRef.current) return;
-      setClients(clientsRes.items ?? []);
-      setTokens(tokensRes.items ?? []);
-      setStats(statsRes.items ?? []);
-      setCalls(callsRes.items ?? []);
-      setAgents(agentsRes.items ?? []);
-      setNowMs(Date.now());
-    } catch (err) {
-      if (seq !== reqSeqRef.current) return;
-      if (err instanceof ApiError && err.status === 404) {
-        setError('MCP observability not enabled on this server.');
-      } else {
-        setError(err instanceof Error ? err.message : 'Failed to load MCP connections');
-      }
-    } finally {
-      if (seq === reqSeqRef.current) setLoading(false);
+    const results = await Promise.allSettled([
+      api.mcp.clients(),
+      api.mcp.tokens(),
+      api.mcp.stats(sinceHours),
+      api.mcp.calls(),
+      api.get<{ items: Agent[] }>('/agents', { params: { limit: 200 } }),
+    ]);
+    if (seq !== reqSeqRef.current) return;
+    const [clientsRes, tokensRes, statsRes, callsRes, agentsRes] = results;
+    if (clientsRes.status === 'fulfilled') setClients(clientsRes.value.items ?? []);
+    if (tokensRes.status === 'fulfilled') setTokens(tokensRes.value.items ?? []);
+    if (statsRes.status === 'fulfilled') setStats(statsRes.value.items ?? []);
+    if (callsRes.status === 'fulfilled') setCalls(callsRes.value.items ?? []);
+    if (agentsRes.status === 'fulfilled') setAgents(agentsRes.value.items ?? []);
+    setNowMs(Date.now());
+    const rejected = results.filter((r): r is PromiseRejectedResult => r.status === 'rejected');
+    if (rejected.length === results.length) {
+      const first = rejected[0].reason;
+      setError(first instanceof ApiError && first.status === 404
+        ? 'MCP observability not enabled on this server.'
+        : first instanceof Error ? first.message : 'Failed to load MCP connections');
+    } else if (rejected.length > 0) {
+      const first = rejected[0].reason;
+      toastError(first instanceof Error ? `Partial load failure: ${first.message}` : 'Some MCP sections failed to refresh');
     }
-  }, [sinceHours]);
+    setLoading(false);
+  }, [sinceHours, toastError]);
 
   useEffect(() => { fetchAll(); }, [fetchAll]);
 
@@ -170,8 +165,12 @@ export function McpConnectionsPage() {
   };
 
   const statusBadge = (status: 'ok' | 'error') => (
-    <AdminStatus status={status === 'ok' ? 'enabled' : 'disabled'} />
+    <Badge variant={status === 'ok' ? 'success' : 'error'} size="sm" dot>
+      {status === 'ok' ? 'OK' : 'Error'}
+    </Badge>
   );
+
+  const hasEnabledAgent = agents.some((a) => a.enabled);
 
   const activeTokenCount = tokens.filter(isTokenAlive).length;
   const totalCalls = stats.reduce((sum, item) => sum + item.calls, 0);
@@ -208,7 +207,7 @@ export function McpConnectionsPage() {
     setRegError(null);
     try {
       const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-      const csrf = readCsrfCookie();
+      const csrf = getCsrfToken();
       if (csrf) headers['X-CSRF-Token'] = csrf;
       const res = await fetch('/oauth/register', {
         method: 'POST',
@@ -261,7 +260,7 @@ export function McpConnectionsPage() {
               type="button"
               className="ad-button ad-button-primary"
               onClick={openGenerateKey}
-              disabled={agents.length === 0}
+              disabled={!hasEnabledAgent}
             >
               <Key size={14} /> Generate API key
             </button>
@@ -373,11 +372,30 @@ export function McpConnectionsPage() {
 
       {/* Tabs */}
       <div className={styles.tabsRow}>
-        <div className={styles.tabs} role="tablist" aria-label="MCP sections">
+        <div
+          className={styles.tabs}
+          role="tablist"
+          aria-orientation="horizontal"
+          aria-label="MCP sections"
+          onKeyDown={(e) => {
+            const order: McpTab[] = ['clients', 'tokens', 'activity'];
+            const idx = order.indexOf(activeTab);
+            let next: McpTab | undefined;
+            if (e.key === 'ArrowRight') next = order[(idx + 1) % order.length];
+            else if (e.key === 'ArrowLeft') next = order[(idx - 1 + order.length) % order.length];
+            else if (e.key === 'Home') next = order[0];
+            else if (e.key === 'End') next = order[order.length - 1];
+            if (!next) return;
+            e.preventDefault();
+            setActiveTab(next);
+            document.getElementById(`mcp-tab-${next}`)?.focus();
+          }}
+        >
           <button
             id="mcp-tab-clients"
             type="button"
             role="tab"
+            tabIndex={activeTab === 'clients' ? 0 : -1}
             aria-controls="mcp-panel-clients"
             aria-selected={activeTab === 'clients'}
             className={`${styles.tabBtn} ${activeTab === 'clients' ? styles.isActive : ''}`}
@@ -389,6 +407,7 @@ export function McpConnectionsPage() {
             id="mcp-tab-tokens"
             type="button"
             role="tab"
+            tabIndex={activeTab === 'tokens' ? 0 : -1}
             aria-controls="mcp-panel-tokens"
             aria-selected={activeTab === 'tokens'}
             className={`${styles.tabBtn} ${activeTab === 'tokens' ? styles.isActive : ''}`}
@@ -400,6 +419,7 @@ export function McpConnectionsPage() {
             id="mcp-tab-activity"
             type="button"
             role="tab"
+            tabIndex={activeTab === 'activity' ? 0 : -1}
             aria-controls="mcp-panel-activity"
             aria-selected={activeTab === 'activity'}
             className={`${styles.tabBtn} ${activeTab === 'activity' ? styles.isActive : ''}`}
@@ -447,7 +467,7 @@ export function McpConnectionsPage() {
                 <button type="button" className="ad-button ad-button-primary" onClick={openRegisterClient}>
                   <Plus size={14} /> Register client
                 </button>
-                <button type="button" className="ad-button" onClick={openGenerateKey} disabled={agents.length === 0}>
+                <button type="button" className="ad-button" onClick={openGenerateKey} disabled={!hasEnabledAgent}>
                   <Key size={14} /> Generate API key
                 </button>
               </div>
@@ -476,7 +496,7 @@ export function McpConnectionsPage() {
                             type="button"
                             className="ad-icon-button"
                             onClick={() => void copyToClipboard(c.client_id, 'Client ID copied')}
-                            aria-label="Copy client ID"
+                            aria-label={`Copy client ID for ${c.name}`}
                             title="Copy client ID"
                           >
                             <Copy size={12} />
@@ -485,7 +505,9 @@ export function McpConnectionsPage() {
                       </td>
                       <td><strong>{c.name}</strong></td>
                       <td>
-                        <AdminStatus status={c.token_endpoint_auth_method === 'none' ? 'enabled' : 'disabled'} />
+                        <Badge variant={c.token_endpoint_auth_method === 'none' ? 'info' : 'neutral'} size="sm">
+                          {c.token_endpoint_auth_method === 'none' ? 'Public (PKCE)' : 'Confidential'}
+                        </Badge>
                       </td>
                       <td>
                         <div className={styles.scopeList}>
@@ -494,7 +516,7 @@ export function McpConnectionsPage() {
                       </td>
                       <td>
                         <div className={styles.uris}>
-                          {c.redirect_uris.map((u, i) => <code key={i} className={styles.monoCode}>{u}</code>)}
+                          {c.redirect_uris.map((u) => <code key={u} className={styles.monoCode}>{u}</code>)}
                         </div>
                       </td>
                       <td>{formatTime(c.created_at)}</td>
@@ -566,11 +588,11 @@ export function McpConnectionsPage() {
                         </td>
                         <td>
                           {alive ? (
-                            <AdminStatus status="enabled" />
+                            <Badge variant="success" size="sm" dot>Active</Badge>
                           ) : t.revoked_at ? (
-                            <AdminStatus status="disabled" />
+                            <Badge variant="neutral" size="sm" dot>Revoked</Badge>
                           ) : (
-                            <AdminStatus status="degraded" />
+                            <Badge variant="warning" size="sm" dot>Expired</Badge>
                           )}
                         </td>
                         <td>{formatTime(t.expires_at)}</td>
@@ -582,7 +604,7 @@ export function McpConnectionsPage() {
                                 type="button"
                                 className="ad-icon-button ad-danger"
                                 onClick={() => setDeleteTokenAction({ hash: t.token_hash, hard: false })}
-                                aria-label="Revoke token"
+                                aria-label={`Revoke token ${t.token_hash}`}
                                 title="Revoke token"
                                 disabled={loading}
                               >
@@ -593,7 +615,7 @@ export function McpConnectionsPage() {
                               type="button"
                               className="ad-icon-button ad-danger"
                               onClick={() => setDeleteTokenAction({ hash: t.token_hash, hard: true })}
-                              aria-label="Delete token"
+                              aria-label={`Delete token ${t.token_hash}`}
                               title="Delete token"
                               disabled={loading}
                             >
@@ -727,12 +749,31 @@ export function McpConnectionsPage() {
         variant="drawer"
         busy={genLoading}
       >
-        <div className="hs-drawer-form">
+        <form
+          className="hs-drawer-form"
+          noValidate
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (genKey || genLoading || !genAgent) return;
+            setGenLoading(true);
+            setGenError(null);
+            try {
+              const res = await api.apiKeys.createMCPKey(genAgent, genName);
+              setGenKey(res.key);
+              success('MCP API key created');
+              void fetchAll();
+            } catch (err: unknown) {
+              setGenError(err instanceof Error ? err.message : 'Failed to generate key');
+            } finally {
+              setGenLoading(false);
+            }
+          }}
+        >
           <div className="hs-drawer-body">
             {genKey ? (
               <div className={styles.secretReveal}>
                 <p className="text-sm text-neutral-700 m-0">
-                  Key created successfully. Copy it now — it will not be shown again in full here.
+                  Key created. Copy it now — stored encrypted and revealable in Agents &amp; API Keys when CRM_ENCRYPTION_KEY is configured.
                 </p>
                 <div className={styles.secretRow}>
                   <code>{genKey}</code>
@@ -762,7 +803,7 @@ export function McpConnectionsPage() {
                     placeholder="MCP agent key"
                   />
                 </FormField>
-                {genError && <p className="text-sm text-red-600 m-0">{genError}</p>}
+                {genError && <p role="alert" className="text-sm text-red-600 m-0">{genError}</p>}
               </>
             )}
           </div>
@@ -778,22 +819,9 @@ export function McpConnectionsPage() {
             ) : (
               <>
                 <button
-                  type="button"
+                  type="submit"
                   className="hs-btn-create"
                   disabled={genLoading || !genAgent}
-                  onClick={async () => {
-                    setGenLoading(true);
-                    setGenError(null);
-                    try {
-                      const res = await api.apiKeys.createMCPKey(genAgent, genName);
-                      setGenKey(res.key);
-                      success('MCP API key created');
-                    } catch (e: unknown) {
-                      setGenError(e instanceof Error ? e.message : 'Failed to generate key');
-                    } finally {
-                      setGenLoading(false);
-                    }
-                  }}
                 >
                   {genLoading ? 'Generating…' : 'Generate key'}
                 </button>
@@ -808,7 +836,7 @@ export function McpConnectionsPage() {
               </>
             )}
           </div>
-        </div>
+        </form>
       </CrmDialog>
 
       {/* Drawer: Register OAuth 2.1 Client */}
@@ -819,7 +847,7 @@ export function McpConnectionsPage() {
         variant="drawer"
         busy={regLoading}
       >
-        <div className="hs-drawer-form">
+        <form className="hs-drawer-form" noValidate onSubmit={(e) => { e.preventDefault(); if (!regResult && !regLoading) void handleRegisterClient(); }}>
           <div className="hs-drawer-body">
             {regResult ? (
               <div className={styles.secretReveal}>
@@ -863,7 +891,8 @@ export function McpConnectionsPage() {
                   />
                 </FormField>
                 <FormField label="Redirect URIs (comma or newline separated)" required>
-                  <Input
+                  <Textarea
+                    rows={3}
                     value={regRedirect}
                     onChange={(e) => setRegRedirect(e.target.value)}
                     placeholder="http://localhost:3000/callback"
@@ -877,6 +906,7 @@ export function McpConnectionsPage() {
                         <button
                           key={scope}
                           type="button"
+                          aria-pressed={active}
                           className={`${styles.scopeChip} ${active ? styles.isSelected : ''}`}
                           onClick={() =>
                             setRegScopes((prev) =>
@@ -898,7 +928,7 @@ export function McpConnectionsPage() {
                   />
                   Confidential client (issue client_secret)
                 </label>
-                {regError && <p className="text-sm text-red-600 m-0">{regError}</p>}
+                {regError && <p role="alert" className="text-sm text-red-600 m-0">{regError}</p>}
               </>
             )}
           </div>
@@ -914,10 +944,9 @@ export function McpConnectionsPage() {
             ) : (
               <>
                 <button
-                  type="button"
+                  type="submit"
                   className="hs-btn-create"
                   disabled={regLoading}
-                  onClick={() => void handleRegisterClient()}
                 >
                   {regLoading ? 'Registering…' : 'Register client'}
                 </button>
@@ -932,7 +961,7 @@ export function McpConnectionsPage() {
               </>
             )}
           </div>
-        </div>
+        </form>
       </CrmDialog>
 
       <ConfirmDialog

@@ -11,7 +11,6 @@ import {
   Film,
   Forward,
   Inbox,
-  Link2,
   MailPlus,
   MousePointerClick,
   Pencil,
@@ -43,8 +42,12 @@ function useOAuthConnect() {
   const [providers, setProviders] = useState<OAuthProvider[] | null>(null);
   const [busyProvider, setBusyProvider] = useState('');
   const [error, setError] = useState('');
-  useEffect(() => {
+  const loadProviders = () => {
+    setError('');
     api.mail.oauthProviders().then((d) => setProviders(d.providers)).catch((err) => setError(errorMessage(err)));
+  };
+  useEffect(() => {
+    loadProviders();
   }, []);
   async function connect(provider: string) {
     if (busyProvider) return;
@@ -64,7 +67,7 @@ function useOAuthConnect() {
       setBusyProvider('');
     }
   }
-  return { providers, busyProvider, error, connect, clearError: () => setError('') };
+  return { providers, busyProvider, error, connect, retry: loadProviders, clearError: () => setError('') };
 }
 
 function ConnectionEditor({ editor, onClose, onSaved }: { editor: NonNullable<EditorState>; onClose: () => void; onSaved: () => void }) {
@@ -167,7 +170,7 @@ function ConnectionEditor({ editor, onClose, onSaved }: { editor: NonNullable<Ed
                 <Input value={fields.mailbox} onChange={(e) => update('mailbox', e.target.value)} placeholder="INBOX" disabled={saving} />
               </FormField>
               <label className="flex items-center gap-2 cursor-pointer text-sm">
-                <input type="checkbox" checked={fields.use_tls} onChange={(e) => update('use_tls', e.target.checked)} disabled={saving} className="accent-[#ff5a1f]" />
+                <input type="checkbox" checked={fields.use_tls} onChange={(e) => update('use_tls', e.target.checked)} disabled={saving} style={{ accentColor: 'var(--color-orange)' }} />
                 <span>Use TLS (recommended for port 993)</span>
               </label>
             </div>
@@ -203,29 +206,44 @@ function QuickComposeDrawer({
   const [body, setBody] = useState('');
   const [videoUrl, setVideoUrl] = useState('');
   const [draftId, setDraftId] = useState('');
+  const [approvedDraftId, setApprovedDraftId] = useState('');
+  const [errors, setErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
 
   async function submit(sendNow: boolean) {
-    if (!to.trim() || !subject.trim() || (!body.trim() && !videoUrl.trim())) {
-      toastError('Enter recipient, subject, and a message or video link.');
+    if (saving) return;
+    const nextErrors: Record<string, string> = {};
+    if (!to.trim()) nextErrors.to = 'Enter a recipient.';
+    if (!subject.trim()) nextErrors.subject = 'Enter a subject.';
+    if (!body.trim() && !videoUrl.trim()) nextErrors.body = 'Write a message or add a video link.';
+    if (videoUrl.trim() && !safeHttpUrl(videoUrl.trim())) nextErrors.videoUrl = 'Enter a valid http:// or https:// link.';
+    setErrors(nextErrors);
+    if (Object.keys(nextErrors).length) {
+      window.requestAnimationFrame(() => document.querySelector<HTMLElement>('dialog[open] [aria-invalid="true"]')?.focus());
       return;
     }
     setSaving(true);
     try {
-      const fullBody = videoUrl.trim()
-        ? `${body.trim()}\n\nVideo message: ${videoUrl.trim()}`.trim()
-        : body.trim();
-      const payload = { to: to.trim(), subject: subject.trim(), body: fullBody };
-      const created = draftId
-        ? await api.emails.update(draftId, payload)
-        : await api.emails.create(payload);
-      setDraftId(created.id);
-      if (sendNow) {
-        await api.emails.approve(created.id);
-        await api.emails.send(created.id);
+      if (sendNow && approvedDraftId) {
+        await api.emails.send(approvedDraftId);
         success('Email queued for delivery.');
       } else {
-        success('Saved to Outbox drafts.');
+        const fullBody = videoUrl.trim()
+          ? `${body.trim()}\n\nVideo message: ${videoUrl.trim()}`.trim()
+          : body.trim();
+        const payload = { to: to.trim(), subject: subject.trim(), body: fullBody };
+        const created = draftId
+          ? await api.emails.update(draftId, payload)
+          : await api.emails.create(payload);
+        setDraftId(created.id);
+        if (sendNow) {
+          await api.emails.approve(created.id);
+          setApprovedDraftId(created.id);
+          await api.emails.send(created.id);
+          success('Email queued for delivery.');
+        } else {
+          success('Saved to Outbox drafts.');
+        }
       }
       onCreated();
       onClose();
@@ -238,23 +256,23 @@ function QuickComposeDrawer({
 
   return (
     <CrmDialog isOpen onClose={onClose} title="New Message" variant="drawer" busy={saving}>
-      <div className="hs-drawer-form">
+      <form className="hs-drawer-form" noValidate onSubmit={(e) => { e.preventDefault(); void submit(true); }}>
         <div className="hs-drawer-body">
-          <FormField label="To" required>
-            <Input value={to} onChange={(e) => setTo(e.target.value)} placeholder="recipient@company.com" disabled={saving} />
+          <FormField label="To" error={errors.to} required>
+            <Input value={to} onChange={(e) => { setTo(e.target.value); setErrors((p) => ({ ...p, to: '' })); }} placeholder="recipient@company.com" disabled={saving} />
           </FormField>
-          <FormField label="Subject" required>
-            <Input value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="Subject" disabled={saving} />
+          <FormField label="Subject" error={errors.subject} required>
+            <Input value={subject} onChange={(e) => { setSubject(e.target.value); setErrors((p) => ({ ...p, subject: '' })); }} placeholder="Subject" disabled={saving} />
           </FormField>
-          <FormField label="Message" required>
-            <Textarea value={body} onChange={(e) => setBody(e.target.value)} placeholder="Write your message..." rows={7} disabled={saving} />
+          <FormField label="Message" error={errors.body} required>
+            <Textarea value={body} onChange={(e) => { setBody(e.target.value); setErrors((p) => ({ ...p, body: '' })); }} placeholder="Write your message..." rows={7} disabled={saving} />
           </FormField>
-          <FormField label="Video mail link (optional)" helpText="Paste a Loom, YouTube, Vimeo, or MP4 link.">
-            <Input value={videoUrl} onChange={(e) => setVideoUrl(e.target.value)} placeholder="https://www.loom.com/share/..." disabled={saving} />
+          <FormField label="Video mail link (optional)" error={errors.videoUrl} helpText="Paste a Loom, YouTube, Vimeo, or MP4 link.">
+            <Input value={videoUrl} onChange={(e) => { setVideoUrl(e.target.value); setErrors((p) => ({ ...p, videoUrl: '' })); }} placeholder="https://www.loom.com/share/..." disabled={saving} />
           </FormField>
         </div>
         <div className="hs-drawer-footer">
-          <button type="button" className="hs-btn-create" onClick={() => void submit(true)} disabled={saving}>
+          <button type="submit" className="hs-btn-create" disabled={saving}>
             {saving ? 'Sending...' : 'Send'}
           </button>
           <button type="button" className="hs-btn-secondary" onClick={() => void submit(false)} disabled={saving}>
@@ -264,7 +282,7 @@ function QuickComposeDrawer({
             Cancel
           </button>
         </div>
-      </div>
+      </form>
     </CrmDialog>
   );
 }
@@ -287,6 +305,7 @@ function InboundReader({
   const [replyTo, setReplyTo] = useState(message.from_addr);
   const [replyText, setReplyText] = useState('');
   const [replyDraftId, setReplyDraftId] = useState('');
+  const [approvedReplyId, setApprovedReplyId] = useState('');
   const [activeMediaUrl, setActiveMediaUrl] = useState<string | null>(null);
 
   const mediaItems = useMemo(
@@ -315,29 +334,36 @@ function InboundReader({
     }
     setBusy(true);
     try {
-      const prefix = replyMode === 'forward' ? 'Fwd: ' : 'Re: ';
-      const subject = message.subject?.startsWith(prefix) ? message.subject : `${prefix}${message.subject || '(no subject)'}`;
-      const payload = {
-        to: replyTo.trim(),
-        subject,
-        body: replyText.trim(),
-        related_type: message.related_type || undefined,
-        related_id: message.related_id || undefined,
-      };
-      const created = replyDraftId
-        ? await api.emails.update(replyDraftId, payload)
-        : await api.emails.create(payload);
-      setReplyDraftId(created.id);
-      if (sendNow) {
-        await api.emails.approve(created.id);
-        await api.emails.send(created.id);
+      if (sendNow && approvedReplyId) {
+        await api.emails.send(approvedReplyId);
         success('Reply queued for delivery.');
       } else {
-        success('Reply saved as draft in Outbox.');
+        const prefix = replyMode === 'forward' ? 'Fwd: ' : 'Re: ';
+        const subject = message.subject?.startsWith(prefix) ? message.subject : `${prefix}${message.subject || '(no subject)'}`;
+        const payload = {
+          to: replyTo.trim(),
+          subject,
+          body: replyText.trim(),
+          related_type: message.related_type || undefined,
+          related_id: message.related_id || undefined,
+        };
+        const created = replyDraftId
+          ? await api.emails.update(replyDraftId, payload)
+          : await api.emails.create(payload);
+        setReplyDraftId(created.id);
+        if (sendNow) {
+          await api.emails.approve(created.id);
+          setApprovedReplyId(created.id);
+          await api.emails.send(created.id);
+          success('Reply queued for delivery.');
+        } else {
+          success('Reply saved as draft in Outbox.');
+        }
       }
       setReplyMode('none');
       setReplyText('');
       setReplyDraftId('');
+      setApprovedReplyId('');
       onReplySent();
     } catch (err) {
       toastError(errorMessage(err));
@@ -495,6 +521,7 @@ function InboundReader({
               setReplyTo(message.from_addr);
               setReplyText('');
               setReplyDraftId('');
+              setApprovedReplyId('');
             }}
           >
             <Reply size={14} style={{ marginRight: 6 }} />
@@ -507,6 +534,7 @@ function InboundReader({
               setReplyMode('forward');
               setReplyTo('');
               setReplyDraftId('');
+              setApprovedReplyId('');
               setReplyText(`\n\n---------- Forwarded message ---------\nFrom: ${message.from_addr}\nSubject: ${message.subject}\n\n${message.body_text || message.snippet || ''}`);
             }}
           >
@@ -523,12 +551,13 @@ function InboundReader({
             </button>
           </div>
           {replyMode === 'forward' && (
-            <div style={{ padding: '8px 14px', borderBottom: '1px solid #f0ede6' }}>
-              <Input value={replyTo} onChange={(e) => setReplyTo(e.target.value)} placeholder="Forward to email..." />
+            <div style={{ padding: '8px 14px', borderBottom: '1px solid var(--surface-border)' }}>
+              <Input aria-label="Forward recipient email" value={replyTo} onChange={(e) => setReplyTo(e.target.value)} placeholder="Forward to email..." />
             </div>
           )}
           <textarea
             rows={5}
+            aria-label={replyMode === 'forward' ? 'Forward message body' : `Reply to ${message.from_addr}`}
             value={replyText}
             onChange={(e) => setReplyText(e.target.value)}
             placeholder="Write your reply..."
@@ -586,15 +615,19 @@ export function MailInboxPage() {
   useEffect(() => {
     const connected = searchParams.get('mail_connected');
     const mailError = searchParams.get('mail_error');
-    if (connected) {
-      setNotice(`Connected ${connected}. Syncing inbox…`);
-      connections.refresh();
-      messages.refresh();
-      setSearchParams({}, { replace: true });
-    }
-    if (mailError) {
-      setError(`Mail connect failed: ${mailError}`);
-      setSearchParams({}, { replace: true });
+    if (connected || mailError) {
+      if (connected) {
+        setNotice(`Connected ${connected}. Syncing inbox…`);
+        connections.refresh();
+        messages.refresh();
+      }
+      if (mailError) setError(`Mail connect failed: ${mailError}`);
+      setSearchParams((prev) => {
+        const next = new URLSearchParams(prev);
+        next.delete('mail_connected');
+        next.delete('mail_error');
+        return next;
+      }, { replace: true });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams]);
@@ -638,20 +671,28 @@ export function MailInboxPage() {
   }
 
   async function toggleReadRow(m: InboundMessage) {
+    if (busy) return;
+    setBusy(true);
     try {
       await api.inbox.update(m.id, { is_read: !m.is_read });
       messages.refresh();
     } catch (err) {
       setError(errorMessage(err));
+    } finally {
+      setBusy(false);
     }
   }
 
   async function toggleArchiveRow(m: InboundMessage) {
+    if (busy) return;
+    setBusy(true);
     try {
       await api.inbox.update(m.id, { is_archived: !m.is_archived });
       messages.refresh();
     } catch (err) {
       setError(errorMessage(err));
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -747,7 +788,8 @@ export function MailInboxPage() {
       </header>
 
       {notice && <Message message={notice} onClose={() => setNotice('')} />}
-      {(error || oauth.error) && <Message message={error || oauth.error} error onClose={() => { setError(''); oauth.clearError(); }} />}
+      {error && <Message message={error} error onClose={() => setError('')} />}
+      {oauth.error && <Message message={oauth.error} error onRetry={oauth.retry} onClose={oauth.clearError} />}
 
       {conns.length > 0 && showConnections && (
         <section className="au-panel cm-connections-panel" aria-label="Connected inboxes">
@@ -772,7 +814,7 @@ export function MailInboxPage() {
                   <Button onClick={() => void testConn(c.id)} disabled={busy}><Plug size={14} />Test</Button>
                   <Button onClick={() => void toggleConn(c)} disabled={busy}>{c.enabled ? 'Disable' : 'Enable'}</Button>
                   <Button onClick={() => setEditor({ connection: c })} disabled={busy}>Edit</Button>
-                  <button className="au-icon-button" aria-label={`Delete ${c.name}`} onClick={() => setDeleting(c)}><Trash2 size={15} /></button>
+                  <button type="button" className="au-icon-button" aria-label={`Delete ${c.name}`} onClick={() => setDeleting(c)}><Trash2 size={15} /></button>
                 </div>
               </div>
             ))}
@@ -792,7 +834,7 @@ export function MailInboxPage() {
               { id: 'all', label: 'Inbox', icon: Inbox },
               { id: 'unread', label: 'Unread', icon: Eye },
               { id: 'video', label: 'Video & media', icon: Video },
-              { id: 'archived', label: 'Archived', icon: Link2 },
+              { id: 'archived', label: 'Archived', icon: Archive },
             ].map((f) => (
               <button
                 key={f.id}
@@ -834,10 +876,12 @@ export function MailInboxPage() {
                   { id: 'all', label: 'All mail' },
                   { id: 'unread', label: 'Unread' },
                   { id: 'video', label: 'Video mail' },
+                  { id: 'archived', label: 'Archived' },
                 ].map((chip) => (
                   <button
                     key={chip.id}
                     type="button"
+                    aria-pressed={folder === chip.id}
                     className={`gm-chip-filter${folder === chip.id ? ' is-active' : ''}`}
                     onClick={() => { setFolder(chip.id as Folder); setPage(1); }}
                   >
@@ -846,7 +890,7 @@ export function MailInboxPage() {
                 ))}
               </div>
               <div className="gm-list-meta">
-                <span>{items.length} of {messages.data?.total ?? 0}</span>
+                <span>{items.length} of {messages.data?.total ?? 0}{folder === 'video' ? ' (on this page)' : ''}</span>
               </div>
             </div>
           )}
@@ -1014,7 +1058,7 @@ export function MailInboxPage() {
           </div>
           <div className="au-dialog-footer">
             <Button disabled={busy} onClick={() => setDeleting(null)}>Cancel</Button>
-            <Button primary disabled={busy} onClick={removeConn}>{busy ? 'Deleting...' : 'Delete connection'}</Button>
+            <Button className="au-dialog-danger-action" disabled={busy} onClick={removeConn}>{busy ? 'Deleting...' : 'Delete connection'}</Button>
           </div>
         </Dialog>
       )}
