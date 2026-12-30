@@ -317,3 +317,110 @@ func TestIsAuthErrorDoesNotMatchNetworkErrors(t *testing.T) {
 		t.Fatal("explicit IMAP auth failure was not classified as auth error")
 	}
 }
+
+func TestWorkspaceOAuthConfigSaveResolveDelete(t *testing.T) {
+	db := openTestDB(t)
+	if _, err := db.Exec(`CREATE TABLE IF NOT EXISTS settings (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		category TEXT NOT NULL,
+		key TEXT NOT NULL,
+		value TEXT NOT NULL DEFAULT '',
+		description TEXT DEFAULT '',
+		created_at TEXT NOT NULL,
+		updated_at TEXT NOT NULL,
+		UNIQUE(workspace_id, category, key)
+	)`); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CRM_MAIL_OAUTH_GOOGLE_CLIENT_ID", "")
+	t.Setenv("CRM_MAIL_OAUTH_GOOGLE_CLIENT_SECRET", "")
+
+	mock := mockProviderServer(t)
+	restore := SetProvidersForTest([]Provider{{
+		ID:               "google",
+		Name:             "Google (Gmail)",
+		AuthEndpoint:     mock.URL + "/auth",
+		TokenEndpoint:    mock.URL + "/token",
+		UserInfoEndpoint: mock.URL + "/userinfo",
+		IMAPHost:         "imap.gmail.com",
+		IMAPPort:         993,
+		Scopes:           []string{"https://mail.google.com/"},
+	}})
+	defer restore()
+
+	svc := newOAuthTestService(t, db, "https://crm.example.com")
+	svc.SetSettingsRepo(repository.NewAdminRepository(db))
+	actor := permissions.AuthContext{ActorType: "user", ActorID: "u1", WorkspaceID: "ws1", Scopes: []string{"integrations:read", "integrations:write"}}
+	ctx := context.Background()
+
+	initial, err := svc.GetOAuthConfig(ctx, actor, "google")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if initial.Configured || initial.Source != "none" || !initial.PublicURLConfigured || initial.RedirectURI != "https://crm.example.com/api/v1/mail/oauth/callback" {
+		t.Fatalf("unexpected initial config: %+v", initial)
+	}
+
+	saved, err := svc.SaveOAuthConfig(ctx, actor, "google", "google-client-id.apps.googleusercontent.com", "super-secret-value")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !saved.Configured || saved.Source != "workspace" || !saved.HasClientSecret || saved.ClientID != "google-client-id.apps.googleusercontent.com" {
+		t.Fatalf("unexpected saved config: %+v", saved)
+	}
+
+	// Verify DB row stores sealed ciphertext, never plaintext.
+	rawSetting, err := svc.settings.GetSetting(ctx, "ws1", OAuthSettingsCategory, "google")
+	if err != nil || rawSetting == nil {
+		t.Fatalf("setting not stored: %v", err)
+	}
+	if strings.Contains(rawSetting.Value, "super-secret-value") || !strings.Contains(rawSetting.Value, "enc:v1:") {
+		t.Fatalf("client secret was not sealed in settings row: %s", rawSetting.Value)
+	}
+
+	// Blank secret preserves the previously stored sealed secret.
+	updated, err := svc.SaveOAuthConfig(ctx, actor, "google", "updated-id.apps.googleusercontent.com", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated.ClientID != "updated-id.apps.googleusercontent.com" || !updated.Configured || !updated.HasClientSecret {
+		t.Fatalf("updating client ID without secret broke config: %+v", updated)
+	}
+	p, source, ok := svc.resolveProvider(ctx, "ws1", "google")
+	if !ok || source != "workspace" || p.ClientSecret != "super-secret-value" {
+		t.Fatalf("resolveProvider failed to preserve secret: source=%q secret=%q", source, p.ClientSecret)
+	}
+
+	// BeginConnect uses the saved workspace client ID.
+	authURL, err := svc.BeginConnect(ctx, actor, "google")
+	if err != nil {
+		t.Fatal(err)
+	}
+	u, _ := url.Parse(authURL)
+	if u.Query().Get("client_id") != "updated-id.apps.googleusercontent.com" {
+		t.Fatalf("BeginConnect did not use workspace client ID: %s", authURL)
+	}
+
+	// Workspace isolation: ws2 does not see ws1 credentials.
+	other := permissions.AuthContext{ActorType: "user", ActorID: "u2", WorkspaceID: "ws2", Scopes: []string{"integrations:read"}}
+	ws2Cfg, err := svc.GetOAuthConfig(ctx, other, "google")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ws2Cfg.Configured {
+		t.Fatalf("workspace isolation broken: ws2 saw ws1 config: %+v", ws2Cfg)
+	}
+
+	// Delete removes saved override.
+	if err := svc.DeleteOAuthConfig(ctx, actor, "google"); err != nil {
+		t.Fatal(err)
+	}
+	after, err := svc.GetOAuthConfig(ctx, actor, "google")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after.Configured || after.Source != "none" {
+		t.Fatalf("expected unconfigured after delete: %+v", after)
+	}
+}

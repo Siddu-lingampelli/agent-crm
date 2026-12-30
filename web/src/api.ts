@@ -294,6 +294,11 @@ export const api = {
   // Mail connections (IMAP inboxes) + OAuth connect flow
   mail: {
     oauthProviders: () => request<{ providers: { id: string; name: string; configured: boolean }[] }>(`/mail/oauth/providers`),
+    oauthConfig: (provider = 'google') => request<MailOAuthConfig>(`/mail/oauth/config?provider=${encodeURIComponent(provider)}`),
+    saveOAuthConfig: (data: { provider?: string; client_id: string; client_secret?: string }) =>
+      request<MailOAuthConfig>(`/mail/oauth/config`, { method: 'POST', body: JSON.stringify({ provider: data.provider ?? 'google', client_id: data.client_id, client_secret: data.client_secret ?? '' }) }),
+    deleteOAuthConfig: (provider = 'google') =>
+      request<void>(`/mail/oauth/config?provider=${encodeURIComponent(provider)}`, { method: 'DELETE' }),
     oauthConnect: (provider: string) => request<{ authorization_url: string; provider: string }>(`/mail/oauth/connect`, { method: 'POST', body: JSON.stringify({ provider }) }),
     listConnections: () => request<{ items: MailConnection[] }>(`/mail/connections`),
     createConnection: (data: MailConnectionCreateInput) => request<MailConnection>(`/mail/connections/create`, { method: 'POST', body: JSON.stringify(data) }),
@@ -965,6 +970,16 @@ export interface WorkflowExecution {
 }
 
 // Mail connections / inbox / tracking
+export interface MailOAuthConfig {
+  provider: string;
+  client_id: string;
+  has_client_secret: boolean;
+  source: 'workspace' | 'env' | 'none';
+  configured: boolean;
+  redirect_uri: string;
+  public_url_configured: boolean;
+}
+
 export interface MailConnection {
   id: string;
   workspace_id: string;

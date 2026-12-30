@@ -925,27 +925,40 @@ export function MailInboxPage() {
                   : conns.length
                     ? 'Run "Sync now" to fetch recent emails, Looms, and meeting threads.'
                     : oauthProviders.some((p) => p.configured)
-                      ? 'Connect Gmail/Outlook with one click or link an IMAP mailbox.'
+                      ? 'Connect Gmail with one click or link an IMAP mailbox.'
                       : 'Connect your Gmail or custom IMAP mailbox to start receiving mail and video replies.'}
               </p>
               {!conns.length && (
                 <div className="gm-oauth-grid">
                   {oauthProviders.map((p) => (
-                    <button
-                      key={p.id}
-                      type="button"
-                      className="gm-oauth-card"
-                      disabled={!p.configured || !!oauth.busyProvider}
-                      onClick={() => void oauth.connect(p.id)}
-                    >
-                      <strong className="flex items-center gap-2 text-sm">
-                        <span className={`cm-oauth-mark is-${p.id}`} aria-hidden="true">{p.name.slice(0, 1)}</span>
-                        {p.name}
-                      </strong>
-                      <span className="text-xs text-muted">
-                        {p.configured ? 'One-click OAuth connection' : 'Not configured on this server'}
-                      </span>
-                    </button>
+                    p.configured ? (
+                      <button
+                        key={p.id}
+                        type="button"
+                        className="gm-oauth-card"
+                        disabled={!!oauth.busyProvider}
+                        onClick={() => void oauth.connect(p.id)}
+                      >
+                        <strong className="flex items-center gap-2 text-sm">
+                          <span className={`cm-oauth-mark is-${p.id}`} aria-hidden="true">{p.name.slice(0, 1)}</span>
+                          {p.name}
+                        </strong>
+                        <span className="text-xs text-muted">One-click OAuth connection</span>
+                      </button>
+                    ) : (
+                      <a
+                        key={p.id}
+                        href="/settings#google-gmail"
+                        className="gm-oauth-card"
+                        style={{ textDecoration: 'none', color: 'inherit' }}
+                      >
+                        <strong className="flex items-center gap-2 text-sm">
+                          <span className={`cm-oauth-mark is-${p.id}`} aria-hidden="true">{p.name.slice(0, 1)}</span>
+                          {p.name}
+                        </strong>
+                        <span className="text-xs text-muted">Configure Client ID &amp; Secret in Settings →</span>
+                      </a>
+                    )
                   ))}
                   <button type="button" className="gm-oauth-card" onClick={() => setEditor({})}>
                     <strong className="flex items-center gap-2 text-sm">

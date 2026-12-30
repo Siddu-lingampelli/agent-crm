@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"strings"
 	"time"
 
 	"crm.local/internal/model"
@@ -112,6 +113,9 @@ func (s *Service) GetSetting(ctx context.Context, actor permissions.AuthContext,
 	if err := permissions.Authorize(actor, "settings:read"); err != nil {
 		return nil, err
 	}
+	if strings.EqualFold(strings.TrimSpace(category), "mail_oauth") {
+		return nil, fmt.Errorf("forbidden: manage mail OAuth credentials through the mail OAuth settings endpoint")
+	}
 	return s.repo.GetSetting(ctx, actor.WorkspaceID, category, key)
 }
 
@@ -119,6 +123,9 @@ func (s *Service) GetSetting(ctx context.Context, actor permissions.AuthContext,
 func (s *Service) SetSetting(ctx context.Context, actor permissions.AuthContext, in SetSettingInput) (*model.Setting, error) {
 	if err := permissions.Authorize(actor, "settings:write"); err != nil {
 		return nil, err
+	}
+	if strings.EqualFold(strings.TrimSpace(in.Category), "mail_oauth") {
+		return nil, fmt.Errorf("forbidden: manage mail OAuth credentials through the mail OAuth settings endpoint")
 	}
 
 	setting, err := s.repo.GetSetting(ctx, actor.WorkspaceID, in.Category, in.Key)
@@ -169,13 +176,30 @@ func (s *Service) ListSettings(ctx context.Context, actor permissions.AuthContex
 	if err := permissions.Authorize(actor, "settings:read"); err != nil {
 		return nil, err
 	}
-	return s.repo.ListSettings(ctx, actor.WorkspaceID, category)
+	if strings.EqualFold(strings.TrimSpace(category), "mail_oauth") {
+		return nil, fmt.Errorf("forbidden: manage mail OAuth credentials through the mail OAuth settings endpoint")
+	}
+	items, err := s.repo.ListSettings(ctx, actor.WorkspaceID, category)
+	if err != nil {
+		return nil, err
+	}
+	filtered := make([]model.Setting, 0, len(items))
+	for _, item := range items {
+		if strings.EqualFold(strings.TrimSpace(item.Category), "mail_oauth") {
+			continue
+		}
+		filtered = append(filtered, item)
+	}
+	return filtered, nil
 }
 
 // DeleteSetting deletes a setting.
 func (s *Service) DeleteSetting(ctx context.Context, actor permissions.AuthContext, category, key string) error {
 	if err := permissions.Authorize(actor, "settings:write"); err != nil {
 		return err
+	}
+	if strings.EqualFold(strings.TrimSpace(category), "mail_oauth") {
+		return fmt.Errorf("forbidden: manage mail OAuth credentials through the mail OAuth settings endpoint")
 	}
 	return s.repo.DeleteSetting(ctx, actor.WorkspaceID, category, key)
 }

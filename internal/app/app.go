@@ -259,6 +259,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	webhookSvc.SetNetworkPolicy(allowedCIDRs, cfg.Security.HTTPClientTimeout, cfg.Security.HTTPClientMaxResponseSize)
 
 	adminRepo := repository.NewAdminRepository(database.SQL())
+	mailSvc.SetSettingsRepo(adminRepo)
 	adminSvc := admin.New(adminRepo, log)
 
 	// Initialize agent services
@@ -582,6 +583,18 @@ func (a *App) registerRoutes(srv *httpserver.Server) {
 
 	// Mail connections (IMAP inbox sync) + inbox + tracking stats
 	srv.HandleFunc("/api/v1/mail/oauth/providers", a.mailHandler.ListOAuthProviders)
+	srv.HandleFunc("/api/v1/mail/oauth/config", func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodGet:
+			a.adminHandler.RequireAdminRead(a.mailHandler.GetOAuthConfig)(w, r)
+		case http.MethodPost:
+			a.adminHandler.RequireAdminWrite(a.mailHandler.SaveOAuthConfig)(w, r)
+		case http.MethodDelete:
+			a.adminHandler.RequireAdminWrite(a.mailHandler.DeleteOAuthConfig)(w, r)
+		default:
+			w.WriteHeader(http.StatusMethodNotAllowed)
+		}
+	})
 	srv.HandleFunc("/api/v1/mail/oauth/connect", a.mailHandler.BeginOAuthConnect)
 	srv.HandleFuncNoAuth("/api/v1/mail/oauth/callback", a.mailHandler.OAuthCallback)
 	srv.HandleFunc("/api/v1/mail/connections", a.mailHandler.ListConnections)

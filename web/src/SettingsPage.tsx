@@ -21,7 +21,7 @@ import {
   Upload,
   Webhook,
 } from 'lucide-react';
-import { api, getCsrfToken } from './api';
+import { api, getCsrfToken, type MailOAuthConfig } from './api';
 import { ConfirmDialog, FormField, Input } from './components';
 import { AdminError, AdminLoading } from './AdminArea';
 import { useAdminData, type AccountIdentity } from './admin-data';
@@ -40,8 +40,92 @@ export function SettingsPage() {
   const [backupMsg, setBackupMsg] = useState('');
   const [pendingImport, setPendingImport] = useState<File | null>(null);
   const [confirmRestoreOpen, setConfirmRestoreOpen] = useState(false);
+  const [gmailCfg, setGmailCfg] = useState<MailOAuthConfig | null>(null);
+  const [gmailForbidden, setGmailForbidden] = useState(false);
+  const [gmailClientId, setGmailClientId] = useState('');
+  const [gmailSecret, setGmailSecret] = useState('');
+  const [showGmailSecret, setShowGmailSecret] = useState(false);
+  const [gmailBusy, setGmailBusy] = useState<'save' | 'remove' | null>(null);
+  const [gmailError, setGmailError] = useState('');
+  const [gmailMsg, setGmailMsg] = useState('');
+  const [gmailCopied, setGmailCopied] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const reloadTimer = useRef<number | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    api.mail.oauthConfig('google')
+      .then((cfg) => {
+        if (!active) return;
+        setGmailCfg(cfg);
+        setGmailClientId(cfg.client_id || '');
+      })
+      .catch((err) => {
+        if (!active) return;
+        if (err && typeof err === 'object' && 'status' in err && (err as { status?: number }).status === 403) {
+          setGmailForbidden(true);
+        } else {
+          setGmailError(err instanceof Error ? err.message : 'Could not load Google OAuth settings.');
+        }
+      });
+    return () => { active = false; };
+  }, []);
+
+  async function saveGmailConfig(e: React.FormEvent) {
+    e.preventDefault();
+    setGmailError('');
+    setGmailMsg('');
+    const id = gmailClientId.trim();
+    if (!id) {
+      setGmailError('Google Client ID is required.');
+      return;
+    }
+    if (!gmailSecret.trim() && gmailCfg?.source !== 'workspace') {
+      setGmailError('Google Client Secret is required.');
+      return;
+    }
+    setGmailBusy('save');
+    try {
+      const saved = await api.mail.saveOAuthConfig({ provider: 'google', client_id: id, client_secret: gmailSecret });
+      setGmailCfg(saved);
+      setGmailClientId(saved.client_id || '');
+      setGmailSecret('');
+      setGmailMsg('Google OAuth credentials saved and encrypted. You can now connect Gmail in Inbox.');
+    } catch (err) {
+      setGmailError(err instanceof Error ? err.message : 'Could not save Google OAuth credentials.');
+    } finally {
+      setGmailBusy(null);
+    }
+  }
+
+  async function removeGmailConfig() {
+    setGmailBusy('remove');
+    setGmailError('');
+    setGmailMsg('');
+    try {
+      await api.mail.deleteOAuthConfig('google');
+      const next = await api.mail.oauthConfig('google');
+      setGmailCfg(next);
+      setGmailClientId(next.client_id || '');
+      setGmailSecret('');
+      setGmailMsg(next.source === 'env' ? 'Workspace override removed. Server environment credentials remain active.' : 'Saved Google OAuth credentials removed.');
+    } catch (err) {
+      setGmailError(err instanceof Error ? err.message : 'Could not remove Google OAuth credentials.');
+    } finally {
+      setGmailBusy(null);
+    }
+  }
+
+  async function copyRedirectUri() {
+    if (!gmailCfg?.redirect_uri) return;
+    try {
+      await navigator.clipboard.writeText(gmailCfg.redirect_uri);
+      setGmailCopied(true);
+      window.setTimeout(() => setGmailCopied(false), 1800);
+    } catch {
+      setGmailError('Could not copy redirect URI from this browser.');
+    }
+  }
 
   useEffect(() => () => {
     if (reloadTimer.current !== null) window.clearTimeout(reloadTimer.current);
@@ -279,6 +363,126 @@ export function SettingsPage() {
                   </button>
                 </div>
               </form>
+            </div>
+          </section>
+
+          <section className="ap-panel" id="google-gmail">
+            <div className="ap-panel-head">
+              <div>
+                <h2>Google OAuth (Gmail)</h2>
+                <p>Add your Google Cloud Client ID and Secret to connect Gmail with one click in Inbox.</p>
+              </div>
+              {gmailCfg && (
+                <span className={`ad-status ad-status-${gmailCfg.configured ? 'healthy' : 'degraded'}`}>
+                  <i aria-hidden="true" />
+                  {gmailCfg.configured
+                    ? gmailCfg.source === 'workspace' ? 'Configured · Workspace' : 'Configured · Environment'
+                    : 'Not configured'}
+                </span>
+              )}
+            </div>
+            <div className="ap-panel-body space-y-4">
+              {gmailForbidden ? (
+                <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>
+                  Only administrators can manage Google OAuth credentials for this workspace.
+                </p>
+              ) : (
+                <>
+                  {gmailCfg && !gmailCfg.public_url_configured && (
+                    <div className="ap-alert-error" role="status">
+                      Set <code>CRM_PUBLIC_URL</code> (for example <code>http://localhost:8080</code> locally or your HTTPS domain on VPS) and restart TORQ CRM so Google can redirect back after sign-in.
+                    </div>
+                  )}
+
+                  {gmailCfg?.redirect_uri && (
+                    <div className="ap-backup-row" style={{ paddingTop: 0 }}>
+                      <div className="ap-backup-copy">
+                        <h4><Mail size={15} style={{ color: 'var(--color-orange)' }} aria-hidden="true" /> Authorized redirect URI</h4>
+                        <p>Add this exact URL in Google Cloud Console under <strong>OAuth 2.0 Client IDs → Authorized redirect URIs</strong>.</p>
+                        <code className="inline-block mt-1 px-2 py-1 rounded text-xs" style={{ background: 'var(--color-beige-2)' }}>
+                          {gmailCfg.redirect_uri}
+                        </code>
+                      </div>
+                      <button type="button" className="ap-btn" onClick={() => void copyRedirectUri()}>
+                        {gmailCopied ? <Check size={14} aria-hidden="true" /> : null}
+                        {gmailCopied ? 'Copied' : 'Copy URI'}
+                      </button>
+                    </div>
+                  )}
+
+                  <form onSubmit={(e) => void saveGmailConfig(e)} className="space-y-3" noValidate>
+                    <FormField label="Google Client ID" required>
+                      <Input
+                        id="gmail-client-id"
+                        value={gmailClientId}
+                        onChange={(e) => setGmailClientId(e.target.value)}
+                        placeholder="1234567890-abcdef.apps.googleusercontent.com"
+                        autoComplete="off"
+                      />
+                    </FormField>
+
+                    <div className="form-field">
+                      <label htmlFor="gmail-client-secret" className="form-label">
+                        Google Client Secret
+                        {gmailCfg?.source !== 'workspace' && <span className="form-required" aria-hidden="true"> *</span>}
+                      </label>
+                      <div className="flex items-center gap-2">
+                        <Input
+                          id="gmail-client-secret"
+                          type={showGmailSecret ? 'text' : 'password'}
+                          value={gmailSecret}
+                          onChange={(e) => setGmailSecret(e.target.value)}
+                          placeholder={gmailCfg?.source === 'workspace' ? 'Saved (leave blank to keep)' : 'GOCSPX-...'}
+                          autoComplete="new-password"
+                          aria-required={gmailCfg?.source !== 'workspace'}
+                        />
+                        <button
+                          type="button"
+                          className="ap-btn"
+                          onClick={() => setShowGmailSecret((s) => !s)}
+                          aria-label={showGmailSecret ? 'Hide client secret' : 'Show client secret'}
+                        >
+                          {showGmailSecret ? <EyeOff size={14} aria-hidden="true" /> : <Eye size={14} aria-hidden="true" />}
+                        </button>
+                      </div>
+                      <p className="form-help">
+                        {gmailCfg?.source === 'workspace'
+                          ? 'Stored encrypted with CRM_ENCRYPTION_KEY. Leave blank to keep the saved secret.'
+                          : 'Stored encrypted with CRM_ENCRYPTION_KEY and never returned after saving.'}
+                      </p>
+                    </div>
+
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <button type="submit" className="ap-btn ap-btn-primary" disabled={gmailBusy !== null}>
+                        {gmailBusy === 'save' ? <Loader2 size={14} className="loading-spinner" aria-hidden="true" /> : <Mail size={14} aria-hidden="true" />}
+                        {gmailBusy === 'save' ? 'Saving...' : 'Save Google credentials'}
+                      </button>
+                      {gmailCfg?.source === 'workspace' && (
+                        <button type="button" className="ap-btn" onClick={() => void removeGmailConfig()} disabled={gmailBusy !== null}>
+                          {gmailBusy === 'remove' ? <Loader2 size={14} className="loading-spinner" aria-hidden="true" /> : null}
+                          Remove saved credentials
+                        </button>
+                      )}
+                      {gmailCfg?.configured && (
+                        <Link to="/inbox" className="ap-btn">
+                          Connect Gmail in Inbox
+                          <ArrowUpRight size={14} aria-hidden="true" />
+                        </Link>
+                      )}
+                    </div>
+                  </form>
+
+                  {(gmailError || gmailMsg) && (
+                    <div className={gmailError ? 'ap-alert-error' : 'ap-alert-success'} role={gmailError ? 'alert' : 'status'}>
+                      {gmailError || gmailMsg}
+                    </div>
+                  )}
+
+                  <p className="text-xs" style={{ color: 'var(--text-tertiary)' }}>
+                    Google Cloud setup: enable the <strong>Gmail API</strong>, configure OAuth consent screen (add your Gmail as a test user if in Testing mode), create a <strong>Web application</strong> OAuth client, paste the Redirect URI above, then save your Client ID and Secret here.
+                  </p>
+                </>
+              )}
             </div>
           </section>
 

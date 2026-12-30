@@ -62,6 +62,7 @@ type Config struct {
 // Service provides mail connection, inbox and tracking logic.
 type Service struct {
 	repo     *repository.MailRepository
+	settings *repository.AdminRepository
 	contacts *repository.ContactRepository
 	leads    *repository.LeadRepository
 	log      *slog.Logger
@@ -79,6 +80,9 @@ type pkceEntry struct {
 	verifier  string
 	expiresAt time.Time
 }
+
+// SetSettingsRepo attaches the workspace settings repository used for sealed mail OAuth credentials.
+func (s *Service) SetSettingsRepo(r *repository.AdminRepository) { s.settings = r }
 
 // New returns a mail service.
 func New(repo *repository.MailRepository, contacts *repository.ContactRepository, leads *repository.LeadRepository, cfg Config, log *slog.Logger) *Service {

@@ -311,22 +311,68 @@ func (h *MailHandler) TrackingStats(w http.ResponseWriter, r *http.Request) {
 
 // ---------- OAuth "connect" flow (HubSpot/Salesforce style) ----------
 
-// ListOAuthProviders returns which mail providers are configured server-side.
+// ListOAuthProviders returns which mail providers are configured for the caller's workspace.
 func (h *MailHandler) ListOAuthProviders(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		jsonutil.Error(w, http.StatusMethodNotAllowed, "method_not_allowed", "method not allowed")
 		return
 	}
-	if _, err := h.svc.ListConnections(r.Context(), getAuth(r)); err != nil {
+	out, err := h.svc.ListProvidersForWorkspace(r.Context(), getAuth(r))
+	if err != nil {
 		h.handleError(w, err)
 		return
 	}
-	out := []map[string]any{}
-	for _, p := range mail.Providers() {
-		p.Configured = p.ClientID != "" && p.ClientSecret != ""
-		out = append(out, map[string]any{"id": p.ID, "name": p.Name, "configured": p.Configured})
-	}
 	jsonutil.Write(w, http.StatusOK, map[string]any{"providers": out})
+}
+
+// GetOAuthConfig returns masked OAuth client configuration for a mail provider.
+func (h *MailHandler) GetOAuthConfig(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		jsonutil.Error(w, http.StatusMethodNotAllowed, "method_not_allowed", "method not allowed")
+		return
+	}
+	out, err := h.svc.GetOAuthConfig(r.Context(), getAuth(r), r.URL.Query().Get("provider"))
+	if err != nil {
+		h.handleError(w, err)
+		return
+	}
+	jsonutil.Write(w, http.StatusOK, out)
+}
+
+// SaveOAuthConfig saves sealed workspace OAuth client ID/secret for a mail provider.
+func (h *MailHandler) SaveOAuthConfig(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		jsonutil.Error(w, http.StatusMethodNotAllowed, "method_not_allowed", "method not allowed")
+		return
+	}
+	var in struct {
+		Provider     string `json:"provider"`
+		ClientID     string `json:"client_id"`
+		ClientSecret string `json:"client_secret"`
+	}
+	if err := jsonutil.Decode(r, jsonutil.MaxBodyBytes, &in); err != nil {
+		jsonutil.Error(w, http.StatusBadRequest, "invalid_body", err.Error())
+		return
+	}
+	out, err := h.svc.SaveOAuthConfig(r.Context(), getAuth(r), in.Provider, in.ClientID, in.ClientSecret)
+	if err != nil {
+		h.handleError(w, err)
+		return
+	}
+	jsonutil.Write(w, http.StatusOK, out)
+}
+
+// DeleteOAuthConfig removes saved workspace OAuth client credentials.
+func (h *MailHandler) DeleteOAuthConfig(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodDelete {
+		jsonutil.Error(w, http.StatusMethodNotAllowed, "method_not_allowed", "method not allowed")
+		return
+	}
+	if err := h.svc.DeleteOAuthConfig(r.Context(), getAuth(r), r.URL.Query().Get("provider")); err != nil {
+		h.handleError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // BeginOAuthConnect starts the connect flow: returns the provider's authorization URL.

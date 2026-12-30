@@ -20,6 +20,32 @@ import (
 	"crm.local/internal/uuid"
 )
 
+// OAuthSettingsCategory stores workspace-level sealed OAuth mail client credentials.
+const OAuthSettingsCategory = "mail_oauth"
+
+// OAuthAppConfig is the safe, secret-redacted OAuth client configuration returned to the UI.
+type OAuthAppConfig struct {
+	Provider            string `json:"provider"`
+	ClientID            string `json:"client_id"`
+	HasClientSecret     bool   `json:"has_client_secret"`
+	Source              string `json:"source"` // workspace | env | none
+	Configured          bool   `json:"configured"`
+	RedirectURI         string `json:"redirect_uri"`
+	PublicURLConfigured bool   `json:"public_url_configured"`
+}
+
+// ProviderSummary is the public provider status used by the Inbox connect picker.
+type ProviderSummary struct {
+	ID         string `json:"id"`
+	Name       string `json:"name"`
+	Configured bool   `json:"configured"`
+}
+
+type storedOAuthApp struct {
+	ClientID           string `json:"client_id"`
+	ClientSecretSealed string `json:"client_secret_sealed"`
+}
+
 // Provider describes a supported OAuth mail provider.
 type Provider struct {
 	ID               string // google
@@ -83,6 +109,195 @@ func SetProvidersForTest(ps []Provider) func() {
 	return func() { providerList = old }
 }
 
+func (s *Service) loadStoredOAuthApp(ctx context.Context, workspaceID, providerID string) (*storedOAuthApp, error) {
+	if s.settings == nil || strings.TrimSpace(workspaceID) == "" {
+		return nil, nil
+	}
+	setting, err := s.settings.GetSetting(ctx, workspaceID, OAuthSettingsCategory, providerID)
+	if err != nil || setting == nil || strings.TrimSpace(setting.Value) == "" {
+		return nil, err
+	}
+	var stored storedOAuthApp
+	if err := json.Unmarshal([]byte(setting.Value), &stored); err != nil {
+		return nil, fmt.Errorf("invalid stored oauth settings for %q: %w", providerID, err)
+	}
+	return &stored, nil
+}
+
+// resolveProvider resolves provider config, preferring workspace-saved sealed credentials over env vars.
+func (s *Service) resolveProvider(ctx context.Context, workspaceID, providerID string) (Provider, string, bool) {
+	p, ok := ProviderByID(providerID)
+	if !ok {
+		return Provider{}, "none", false
+	}
+	source := "none"
+	if p.ClientID != "" && p.ClientSecret != "" {
+		source = "env"
+	}
+	stored, err := s.loadStoredOAuthApp(ctx, workspaceID, providerID)
+	if err != nil {
+		if s.log != nil {
+			s.log.Warn("failed to load workspace mail oauth config", "provider", providerID, "error", err)
+		}
+		return p, source, true
+	}
+	if stored != nil && strings.TrimSpace(stored.ClientID) != "" && strings.TrimSpace(stored.ClientSecretSealed) != "" {
+		secret, unsealErr := security.UnsealCredentials(stored.ClientSecretSealed, s.cfg.EncryptionKey)
+		if unsealErr != nil {
+			if s.log != nil {
+				s.log.Warn("failed to unseal workspace mail oauth client secret", "provider", providerID, "error", unsealErr)
+			}
+			return p, source, true
+		}
+		p.ClientID = strings.TrimSpace(stored.ClientID)
+		p.ClientSecret = strings.TrimSpace(secret)
+		p.Configured = p.ClientID != "" && p.ClientSecret != ""
+		if p.Configured {
+			return p, "workspace", true
+		}
+	}
+	return p, source, true
+}
+
+// ListProvidersForWorkspace returns supported OAuth mail providers with workspace/env readiness.
+func (s *Service) ListProvidersForWorkspace(ctx context.Context, actor permissions.AuthContext) ([]ProviderSummary, error) {
+	if _, err := s.ListConnections(ctx, actor); err != nil {
+		return nil, err
+	}
+	out := make([]ProviderSummary, 0, len(providerList))
+	for _, base := range providerList {
+		p, _, _ := s.resolveProvider(ctx, actor.WorkspaceID, base.ID)
+		out = append(out, ProviderSummary{ID: p.ID, Name: p.Name, Configured: p.Configured})
+	}
+	return out, nil
+}
+
+// GetOAuthConfig returns the masked OAuth client configuration for a workspace.
+func (s *Service) GetOAuthConfig(ctx context.Context, actor permissions.AuthContext, providerID string) (*OAuthAppConfig, error) {
+	if err := permissions.Authorize(actor, "integrations:read"); err != nil {
+		return nil, err
+	}
+	providerID = strings.ToLower(strings.TrimSpace(providerID))
+	if providerID == "" {
+		providerID = "google"
+	}
+	p, source, ok := s.resolveProvider(ctx, actor.WorkspaceID, providerID)
+	if !ok {
+		return nil, fmt.Errorf("unknown provider %q", providerID)
+	}
+	publicConfigured := strings.TrimSpace(s.cfg.TrackingBaseURL) != ""
+	redirectURI := ""
+	if publicConfigured {
+		redirectURI = s.RedirectURI()
+	}
+	return &OAuthAppConfig{
+		Provider:            p.ID,
+		ClientID:            p.ClientID,
+		HasClientSecret:     p.ClientSecret != "",
+		Source:              source,
+		Configured:          p.Configured,
+		RedirectURI:         redirectURI,
+		PublicURLConfigured: publicConfigured,
+	}, nil
+}
+
+// SaveOAuthConfig seals and persists a workspace's OAuth client credentials.
+// Leaving clientSecret blank preserves the already-saved workspace secret.
+func (s *Service) SaveOAuthConfig(ctx context.Context, actor permissions.AuthContext, providerID, clientID, clientSecret string) (*OAuthAppConfig, error) {
+	if err := permissions.Authorize(actor, "integrations:write"); err != nil {
+		return nil, err
+	}
+	if s.settings == nil {
+		return nil, fmt.Errorf("workspace settings storage is not configured")
+	}
+	providerID = strings.ToLower(strings.TrimSpace(providerID))
+	if providerID == "" {
+		providerID = "google"
+	}
+	if _, ok := ProviderByID(providerID); !ok {
+		return nil, fmt.Errorf("unknown provider %q", providerID)
+	}
+	clientID = strings.TrimSpace(clientID)
+	clientSecret = strings.TrimSpace(clientSecret)
+	if clientID == "" {
+		return nil, fmt.Errorf("client_id is required")
+	}
+	if strings.ContainsAny(clientID, " \t\r\n") || strings.ContainsAny(clientSecret, " \t\r\n") {
+		return nil, fmt.Errorf("invalid OAuth credentials: must not contain whitespace")
+	}
+
+	existing, err := s.settings.GetSetting(ctx, actor.WorkspaceID, OAuthSettingsCategory, providerID)
+	if err != nil {
+		return nil, err
+	}
+	var sealed string
+	if clientSecret != "" {
+		if strings.TrimSpace(s.cfg.EncryptionKey) == "" {
+			return nil, fmt.Errorf("CRM_ENCRYPTION_KEY is required to store OAuth client secrets")
+		}
+		sealed, err = security.SealCredentials(clientSecret, s.cfg.EncryptionKey)
+		if err != nil {
+			return nil, fmt.Errorf("seal oauth client secret: %w", err)
+		}
+	} else if existing != nil {
+		var prev storedOAuthApp
+		if json.Unmarshal([]byte(existing.Value), &prev) == nil && strings.TrimSpace(prev.ClientSecretSealed) != "" {
+			sealed = prev.ClientSecretSealed
+		}
+	}
+	if sealed == "" {
+		return nil, fmt.Errorf("client_secret is required")
+	}
+
+	encoded, err := json.Marshal(storedOAuthApp{
+		ClientID:           clientID,
+		ClientSecretSealed: sealed,
+	})
+	if err != nil {
+		return nil, err
+	}
+	now := time.Now().UTC()
+	if existing == nil {
+		if err := s.settings.CreateSetting(ctx, &model.Setting{
+			ID:          uuid.New(),
+			WorkspaceID: actor.WorkspaceID,
+			Category:    OAuthSettingsCategory,
+			Key:         providerID,
+			Value:       string(encoded),
+			Description: "Sealed mail OAuth client credentials",
+			CreatedAt:   now,
+			UpdatedAt:   now,
+		}); err != nil {
+			return nil, err
+		}
+	} else {
+		existing.Value = string(encoded)
+		existing.UpdatedAt = now
+		if err := s.settings.UpdateSetting(ctx, existing); err != nil {
+			return nil, err
+		}
+	}
+	return s.GetOAuthConfig(ctx, actor, providerID)
+}
+
+// DeleteOAuthConfig removes saved workspace OAuth credentials (env fallback remains if set).
+func (s *Service) DeleteOAuthConfig(ctx context.Context, actor permissions.AuthContext, providerID string) error {
+	if err := permissions.Authorize(actor, "integrations:write"); err != nil {
+		return err
+	}
+	if s.settings == nil {
+		return fmt.Errorf("workspace settings storage is not configured")
+	}
+	providerID = strings.ToLower(strings.TrimSpace(providerID))
+	if providerID == "" {
+		providerID = "google"
+	}
+	if _, ok := ProviderByID(providerID); !ok {
+		return fmt.Errorf("unknown provider %q", providerID)
+	}
+	return s.settings.DeleteSetting(ctx, actor.WorkspaceID, OAuthSettingsCategory, providerID)
+}
+
 // RedirectBaseURL is where the provider sends the user back: <CRM_PUBLIC_URL>/mail/oauth/callback.
 func (s *Service) RedirectURI() string {
 	base := strings.TrimRight(s.cfg.TrackingBaseURL, "/")
@@ -101,12 +316,12 @@ func (s *Service) beginConnectAuthorized(ctx context.Context, workspaceID, userI
 	if strings.TrimSpace(s.cfg.TrackingBaseURL) == "" {
 		return "", fmt.Errorf("CRM_PUBLIC_URL must be configured before connecting OAuth mail")
 	}
-	p, ok := ProviderByID(providerID)
+	p, _, ok := s.resolveProvider(ctx, workspaceID, providerID)
 	if !ok {
 		return "", fmt.Errorf("unknown provider %q", providerID)
 	}
 	if !p.Configured {
-		return "", fmt.Errorf("provider %q is not configured on this server (set CRM_MAIL_OAUTH_%s_CLIENT_ID/SECRET)", providerID, strings.ToUpper(providerID))
+		return "", fmt.Errorf("provider %q is not configured (add Client ID & Secret in Settings or set CRM_MAIL_OAUTH_%s_CLIENT_ID/SECRET)", providerID, strings.ToUpper(providerID))
 	}
 	raw := make([]byte, 24)
 	if _, err := rand.Read(raw); err != nil {
@@ -188,7 +403,10 @@ func (s *Service) CompleteConnect(ctx context.Context, workspaceID, userID, prov
 	if st.Provider != providerID {
 		return nil, fmt.Errorf("state/provider mismatch")
 	}
-	p, _ := ProviderByID(providerID)
+	p, _, _ := s.resolveProvider(ctx, workspaceID, providerID)
+	if !p.Configured {
+		return nil, fmt.Errorf("provider %q is not configured", providerID)
+	}
 
 	form := url.Values{}
 	form.Set("client_id", p.ClientID)
@@ -328,7 +546,7 @@ func (s *Service) RefreshAccessToken(ctx context.Context, c *model.MailConnectio
 	if toks.RefreshToken == "" {
 		return fmt.Errorf("no refresh token stored")
 	}
-	p, ok := ProviderByID(c.OAuthProvider)
+	p, _, ok := s.resolveProvider(ctx, c.WorkspaceID, c.OAuthProvider)
 	if !ok || strings.TrimSpace(p.TokenEndpoint) == "" {
 		return fmt.Errorf("provider %q is not supported for token refresh; reconnect this inbox with a supported provider", c.OAuthProvider)
 	}
