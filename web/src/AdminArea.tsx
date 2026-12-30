@@ -21,9 +21,9 @@ export function AdminPanel({ title, description, action, children, className = '
   return <section className={`ad-panel ${className}`}><div className="ad-panel-header"><div><h2>{title}</h2>{description && <p>{description}</p>}</div>{action}</div>{children}</section>;
 }
 export function AdminLink({ to, children }: { to: string; children: ReactNode }) { return <Link className="ad-text-link" to={to}>{children}<ArrowUpRight size={12} /></Link>; }
-export function AdminStatus({ status }: { status: string }) {
+export function AdminStatus({ status, label }: { status: string; label?: string }) {
   const names: Record<string, string> = { healthy: 'Healthy', down: 'Unavailable', degraded: 'Needs attention', unknown: 'Not available', enabled: 'Enabled', disabled: 'Disabled' };
-  return <span className={`ad-status ad-status-${status}`}><i aria-hidden="true" />{names[status] || status}</span>;
+  return <span className={`ad-status ad-status-${status}`}><i aria-hidden="true" />{label || names[status] || status}</span>;
 }
 export function AdminError({ message, onRetry }: { message: string; onRetry: () => void }) {
   return <div className="ad-error" role="alert"><CircleAlert size={16} aria-hidden="true" /><span>{message}</span><button type="button" onClick={onRetry}>Try again</button></div>;

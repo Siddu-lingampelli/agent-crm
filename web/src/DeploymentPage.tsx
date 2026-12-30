@@ -119,6 +119,19 @@ function statusPillValue(status?: DeploymentStatus | null): { status: string; la
   return { status: 'healthy', label: 'Ready' };
 }
 
+function recordStatusBadge(status: DeploymentRecord['status']): { status: string; label: string } {
+  switch (status) {
+    case 'succeeded':
+      return { status: 'healthy', label: 'Succeeded' };
+    case 'up_to_date':
+      return { status: 'healthy', label: 'Up to date' };
+    case 'running':
+      return { status: 'degraded', label: 'Running' };
+    case 'failed':
+      return { status: 'down', label: 'Failed' };
+  }
+}
+
 function StepIcon({ status }: { status: StepState['status'] }) {
   switch (status) {
     case 'running':
@@ -224,6 +237,12 @@ export function DeploymentPage() {
     try {
       const data = await api.post<DeploymentStatus>('/admin/deployment/check', {});
       setStatus(data);
+      if (Array.isArray(data.logs)) {
+        setLogs(data.logs);
+      }
+      if (typeof data.next_since === 'number') {
+        nextSinceRef.current = data.next_since;
+      }
       if (data.update_available) {
         toast.info(`Update available: ${data.latest_version || shortSha(data.latest_sha)}`);
       } else {
@@ -295,7 +314,7 @@ export function DeploymentPage() {
         <div>
           <div className="flex items-center gap-3 flex-wrap">
             <h1>Deployment</h1>
-            <AdminStatus status={pill.status} />
+            <AdminStatus status={pill.status} label={pill.label} />
             {reconnecting && (
               <span className="ap-badge-pill" role="status">
                 <Loader2 size={11} className="loading-spinner" aria-hidden="true" />
@@ -461,7 +480,7 @@ export function DeploymentPage() {
                         : 'Each phase executes safely with automatic rollback on failure.'}
                     </p>
                   </div>
-                  {active && <AdminStatus status={active.status === 'failed' ? 'down' : active.status === 'running' ? 'degraded' : 'healthy'} />}
+                  {active && <AdminStatus {...recordStatusBadge(active.status)} />}
                 </div>
                 <ol className="ap-step-list">
                   {steps.map((step) => (
@@ -596,9 +615,7 @@ export function DeploymentPage() {
                           </span>
                         </td>
                         <td>
-                          <AdminStatus
-                            status={item.status === 'failed' ? 'down' : item.status === 'running' ? 'degraded' : 'healthy'}
-                          />
+                          <AdminStatus {...recordStatusBadge(item.status)} />
                         </td>
                         <td>{formatDuration(item.duration_ms)}</td>
                         <td>

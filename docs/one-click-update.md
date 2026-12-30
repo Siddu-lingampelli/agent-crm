@@ -50,7 +50,7 @@ openssl rand -hex 32
 Edit `/etc/torq-updater/updater.env`:
 - Set `UPDATER_TOKEN` to the generated secret.
 - Set `UPDATER_REPO_DIR` to the exact repo path on your VPS (for example `/opt/torq-crm`).
-- Set `UPDATER_LISTEN_ADDR` to your Docker bridge gateway IP (for `crm-network`, run `docker network inspect <project>_crm-network --format '{{range .IPAM.Config}}{{.Gateway}}{{end}}'`; for default `docker0`, check `ip addr show docker0`). **Never bind publicly or expose port 9099 in your firewall/Caddyfile.**
+- Set `UPDATER_LISTEN_ADDR` to the IP that `host.docker.internal` resolves to inside the `crm` container (usually `172.17.0.1:9099` on `docker0`; verify after step 4 with `docker compose exec crm getent hosts host.docker.internal`). **Never bind to `0.0.0.0` or expose port 9099 in your firewall/Caddyfile.**
 - Set `UPDATER_COMPOSE_FILES` to match the compose file(s) you use for `crm` (if you run a Caddy override file, list `docker-compose.yml,docker-compose.override.yml`).
 - Set `UPDATER_CADDY_SERVICE=caddy` (and optionally `UPDATER_CADDY_HEALTH_URL`) for read-only verification after restart.
 
@@ -102,5 +102,5 @@ Caddy is **never** modified or restarted by `torq-updater`.
 ## Firewall Checklist
 
 - Allow inbound `80`/`443` only for Caddy.
-- Block port `9099` externally (allow only from the Docker bridge interface, e.g. `ufw allow in on docker0 to any port 9099 proto tcp`).
+- Block port `9099` externally. When UFW is enabled, allow `9099/tcp` only from the `crm-network` bridge subnet (inspect with `docker network inspect <project>_crm-network --format '{{range .IPAM.Config}}{{.Subnet}}{{end}}'`, then `ufw allow from <subnet> to <UPDATER_LISTEN_IP> port 9099 proto tcp`). Do not rely only on `in on docker0`, because Compose attaches `crm` to its own `br-*` bridge interface.
 - Keep `CRM_SECURITY_ADMIN_EMAILS` restricted to trusted operator emails.

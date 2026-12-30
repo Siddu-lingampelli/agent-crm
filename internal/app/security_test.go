@@ -20,6 +20,7 @@ import (
 func TestAuthenticatedHTTPAndMCPFlows(t *testing.T) {
 	t.Setenv("CRM_OWNER_EMAIL", "owner@example.com")
 	t.Setenv("CRM_OWNER_PASSWORD", "test-password-123")
+	t.Setenv("CRM_ENCRYPTION_KEY", strings.Repeat("a1", 32))
 	cfg := config.Defaults()
 	cfg.Database.Path = filepath.Join(t.TempDir(), "crm.db")
 	cfg.Security.SessionCookieName = "test_session"
