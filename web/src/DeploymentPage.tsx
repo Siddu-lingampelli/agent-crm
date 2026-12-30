@@ -261,6 +261,8 @@ export function DeploymentPage() {
       }
       if (data.update_available) {
         toast.info(`Update available: ${data.latest_version || data.latest_release?.tag_name || shortSha(data.latest_sha)}`);
+      } else if (!data.configured) {
+        toast.info('Checked GitHub Releases. Host updater is not configured, so Git commits were not checked.');
       } else {
         toast.success('Checked Git and GitHub Releases. No newer updates found.');
       }

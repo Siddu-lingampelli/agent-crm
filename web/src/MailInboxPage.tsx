@@ -47,7 +47,11 @@ function useOAuthConnect() {
     api.mail.oauthProviders().then((d) => setProviders(d.providers)).catch((err) => setError(errorMessage(err)));
   };
   useEffect(() => {
-    loadProviders();
+    let active = true;
+    api.mail.oauthProviders()
+      .then((d) => { if (active) setProviders(d.providers); })
+      .catch((err) => { if (active) setError(errorMessage(err)); });
+    return () => { active = false; };
   }, []);
   async function connect(provider: string) {
     if (busyProvider) return;

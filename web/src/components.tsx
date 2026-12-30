@@ -1,14 +1,8 @@
 import { createContext, useContext, useId, useState, useRef, useEffect } from 'react';
 import {
-  Plus, Search, MoreHorizontal, Edit, Trash2, Eye, ChevronLeft, ChevronRight, Loader2,
-  X, Check, ChevronDown, ChevronUp, Filter, Columns, Download, Upload, RefreshCw,
-  Bell, User, LogOut, Settings, Menu, Sun, Moon, HelpCircle, Shield, Zap,
-  Mail, Phone, MapPin, Globe, Link2, Tag, Star, Flag, Archive, ExternalLink,
-  Calendar, Clock, DollarSign, TrendingUp, Users, Building2, Target, Activity,
-  BarChart3, PieChart, LineChart, FileText, FolderOpen,
-  Home, ChevronRight as ChevronRightIcon, AlertTriangle, Info, Briefcase, Grid, Table as TableIcon, Kanban as KanbanIcon, CheckCircle2, Calendar as CalendarIcon, Flag as FlagIcon, AlertCircle, CheckCircle, Inbox
+  Plus, Search, Edit, Trash2, Eye, ChevronLeft, ChevronRight, Loader2, X, ChevronDown, ChevronUp, Filter, Bell, Settings, Menu, TrendingUp, ChevronRight as ChevronRightIcon, Inbox
 } from 'lucide-react';
-import { api, safeHttpUrl } from './api';
+import { safeHttpUrl } from './api';
 import { createPortal } from 'react-dom';
 
 // ============================================
