@@ -263,7 +263,7 @@ func (s *Service) Update(ctx context.Context, actor permissions.AuthContext, id 
 		return nil, err
 	}
 	// SSRF: validate on update as well (URL may have changed).
-	if err := security.ValidateSSRFURL(webhook.URL, security.SecurityConfig{SSRFBlockPrivateIPs: true, SSRFAllowedCIDRs: []string{}}); err != nil {
+	if err := security.ValidateSSRFURL(webhook.URL, security.SecurityConfig{SSRFBlockPrivateIPs: true, SSRFAllowedCIDRs: s.allowedCIDRs}); err != nil {
 		return nil, fmt.Errorf("webhook URL blocked by SSRF protection: %w", err)
 	}
 

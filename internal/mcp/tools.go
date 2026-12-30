@@ -346,9 +346,19 @@ func (t *CRMTools) convertLead(ctx context.Context, req *mcp.CallToolRequest, ar
 func (t *CRMTools) listDeals(ctx context.Context, req *mcp.CallToolRequest, args listDealsArgs) (*mcp.CallToolResult, map[string]any, error) {
 	actor := mcpAuthContext(ctx)
 	in := deals.ListInput{
-		Query:  args.Query,
-		Limit:  args.Limit,
-		Offset: args.Offset,
+		Query:          args.Query,
+		CompanyID:      args.CompanyID,
+		PipelineID:     args.PipelineID,
+		StageID:        args.StageID,
+		OwnerID:        args.OwnerID,
+		Category:       args.Category,
+		CloseFrom:      args.CloseFrom,
+		CloseBefore:    args.CloseBefore,
+		InactiveBefore: args.InactiveBefore,
+		Limit:          args.Limit,
+		Offset:         args.Offset,
+		Sort:           args.Sort,
+		Order:          args.Order,
 	}
 	page, err := t.dealSvc.List(ctx, actor, in)
 	if err != nil {
@@ -543,9 +553,19 @@ type listLeadsArgs struct {
 }
 
 type listDealsArgs struct {
-	Query  string `json:"query,omitempty"`
-	Limit  int    `json:"limit,omitempty"`
-	Offset int    `json:"offset,omitempty"`
+	Query          string `json:"query,omitempty"`
+	CompanyID      string `json:"company_id,omitempty"`
+	PipelineID     string `json:"pipeline_id,omitempty"`
+	StageID        string `json:"stage_id,omitempty"`
+	OwnerID        string `json:"owner_id,omitempty"`
+	Category       string `json:"category,omitempty"`
+	CloseFrom      string `json:"close_from,omitempty"`
+	CloseBefore    string `json:"close_before,omitempty"`
+	InactiveBefore string `json:"inactive_before,omitempty"`
+	Limit          int    `json:"limit,omitempty"`
+	Offset         int    `json:"offset,omitempty"`
+	Sort           string `json:"sort,omitempty"`
+	Order          string `json:"order,omitempty"`
 }
 
 type listTasksArgs struct {
@@ -1154,9 +1174,8 @@ func (t *CRMTools) testMailConnection(ctx context.Context, req *mcp.CallToolRequ
 }
 
 func (t *CRMTools) syncMail(ctx context.Context, req *mcp.CallToolRequest, args struct{}) (*mcp.CallToolResult, map[string]any, error) {
-	// A sync polls every enabled connection in the deployment, not just the
-	// caller's, so it needs the same authorization its REST sibling enforces.
-	// Without this check any valid MCP principal could drive outbound quota.
+	// Triggers an async IMAP poll for the caller's workspace only (guarded by
+	// single-flight per workspace so callers cannot pile up concurrent polls).
 	if err := permissions.Authorize(mcpAuthContext(ctx), "emails:send"); err != nil {
 		return nil, nil, err
 	}
@@ -1184,15 +1203,12 @@ func (t *CRMTools) syncMail(ctx context.Context, req *mcp.CallToolRequest, args 
 }
 
 func (t *CRMTools) listOAuthProviders(ctx context.Context, req *mcp.CallToolRequest, args struct{}) (*mcp.CallToolResult, map[string]any, error) {
-	if err := permissions.Authorize(mcpAuthContext(ctx), "integrations:read"); err != nil {
+	actor := mcpAuthContext(ctx)
+	providers, err := t.mailSvc.ListProvidersForWorkspace(ctx, actor)
+	if err != nil {
 		return handleError(err), nil, err
 	}
-	out := []map[string]any{}
-	for _, p := range mail.Providers() {
-		p.Configured = p.ClientID != "" && p.ClientSecret != ""
-		out = append(out, map[string]any{"id": p.ID, "name": p.Name, "configured": p.Configured})
-	}
-	return &mcp.CallToolResult{StructuredContent: map[string]any{"providers": out}}, map[string]any{"providers": out}, nil
+	return &mcp.CallToolResult{StructuredContent: map[string]any{"providers": providers}}, map[string]any{"providers": providers}, nil
 }
 
 type oauthConnectArgs struct {
@@ -1403,12 +1419,20 @@ func (t *CRMTools) createPipeline(ctx context.Context, req *mcp.CallToolRequest,
 	}
 	created := make([]model.PipelineStage, 0, len(stages))
 	for i, st := range stages {
+		if strings.TrimSpace(st.Name) == "" {
+			err := errString("stage name required")
+			return handleError(err), nil, err
+		}
+		if st.Probability < 0 || st.Probability > 100 {
+			err := errString("stage probability must be between 0 and 100")
+			return handleError(err), nil, err
+		}
 		cat := strings.ToLower(strings.TrimSpace(st.Category))
 		if cat != "won" && cat != "lost" {
 			cat = "open"
 		}
 		created = append(created, model.PipelineStage{
-			Name:        st.Name,
+			Name:        strings.TrimSpace(st.Name),
 			Position:    i + 1,
 			Probability: st.Probability,
 			Category:    cat,

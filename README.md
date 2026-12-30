@@ -184,6 +184,7 @@ See [`.env.example`](.env.example) for all supported environment variables and d
 When `CRM_ENV` is set to `production` or any non-local environment (anything other than `development`, `local`, or `test`), the server enforces strict startup checks and **refuses to boot** unless all of the following are set:
 
 - `CRM_OAUTH_SECRET` (at least 32 characters; HMAC key for JWT access tokens)
+- `CRM_ENCRYPTION_KEY` (64-character hex-encoded 32-byte AES-256-GCM key)
 - `CRM_SECURITY_ADMIN_EMAILS` (comma-separated operator allowlist)
 - `CRM_SECURITY_SESSION_COOKIE_SECURE=true`
 - `CRM_SECURITY_CSRF_ENABLED=true`
@@ -199,6 +200,7 @@ Key optional/operational variables:
 | `CRM_PUBLIC_URL` | External base URL for OAuth callbacks & email tracking | — |
 | `CRM_SECURITY_ADMIN_EMAILS` | Comma-separated operator allowlist for `/api/v1/admin/*` | — |
 | `CRM_SMTP_HOST` / `CRM_SMTP_PORT` | Outbound SMTP relay (falls back to connected IMAP mailbox) | `587` |
+| `CRM_UPDATER_URL` / `CRM_UPDATER_TOKEN` | Optional host-side `torq-updater` endpoint and 32+ char token (see [`docs/one-click-update.md`](docs/one-click-update.md)) | — |
 
 ---
 

@@ -109,6 +109,9 @@ func (s *Service) RegisterClient(ctx context.Context, in RegisterClientInput, wo
 	}
 	validScopes := oauthscopes.All()
 	for _, sc := range in.Scopes {
+		if sc == "admin:read" || sc == "admin:write" {
+			return nil, fmt.Errorf("scope %q cannot be delegated to OAuth clients", sc)
+		}
 		if !slices.Contains(validScopes, sc) {
 			return nil, fmt.Errorf("unsupported scope %q", sc)
 		}
@@ -179,7 +182,7 @@ func (s *Service) ValidateAuthorize(ctx context.Context, in AuthorizeInput) (*mo
 	if in.ResponseType != "code" {
 		return nil, nil, fmt.Errorf("unsupported response_type")
 	}
-	if in.CodeChallenge == "" || !strings.EqualFold(in.CodeChallengeMethod, "S256") {
+	if !isValidPKCEChallenge(in.CodeChallenge) || !strings.EqualFold(in.CodeChallengeMethod, "S256") {
 		return nil, nil, fmt.Errorf("PKCE code_challenge (S256) required")
 	}
 	want := strings.Fields(in.Scope)
@@ -291,9 +294,9 @@ func (s *Service) exchangeCode(ctx context.Context, in TokenInput) (*TokenRespon
 	if ac.RedirectURI != in.RedirectURI {
 		return nil, fmt.Errorf("invalid_grant: redirect_uri mismatch")
 	}
-	// PKCE verify: base64url(sha256(verifier)) == challenge
-	if in.CodeVerifier == "" {
-		return nil, fmt.Errorf("invalid_grant: code_verifier required")
+	// PKCE verify: RFC 7636 verifier bounds + base64url(sha256(verifier)) == challenge
+	if !isValidPKCEVerifier(in.CodeVerifier) {
+		return nil, fmt.Errorf("invalid_grant: invalid code_verifier")
 	}
 	sum := sha256.Sum256([]byte(in.CodeVerifier))
 	computed := base64.RawURLEncoding.EncodeToString(sum[:])
@@ -301,6 +304,32 @@ func (s *Service) exchangeCode(ctx context.Context, in TokenInput) (*TokenRespon
 		return nil, fmt.Errorf("invalid_grant: PKCE verification failed")
 	}
 	return s.issueTokens(ctx, ac.ClientID, ac.WorkspaceID, ac.UserID, ac.Scopes)
+}
+
+func isValidPKCEVerifier(v string) bool {
+	if len(v) < 43 || len(v) > 128 {
+		return false
+	}
+	for i := 0; i < len(v); i++ {
+		c := v[i]
+		if !((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '.' || c == '_' || c == '~') {
+			return false
+		}
+	}
+	return true
+}
+
+func isValidPKCEChallenge(v string) bool {
+	if len(v) != 43 {
+		return false
+	}
+	for i := 0; i < len(v); i++ {
+		c := v[i]
+		if !((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_') {
+			return false
+		}
+	}
+	return true
 }
 
 func (s *Service) refresh(ctx context.Context, in TokenInput) (*TokenResponse, error) {

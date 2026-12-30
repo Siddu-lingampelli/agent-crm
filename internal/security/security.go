@@ -114,6 +114,20 @@ func (rl *rateLimiter) getLimiter(key string) *rate.Limiter {
 	return limiter
 }
 
+// RedactLogPath masks sensitive token/hash path segments before writing logs.
+func RedactLogPath(path string) string {
+	switch {
+	case strings.HasPrefix(path, "/t/o/"):
+		return "/t/o/[redacted]"
+	case strings.HasPrefix(path, "/t/c/"):
+		return "/t/c/[redacted]"
+	case strings.HasPrefix(path, "/api/v1/mcp/tokens/"):
+		return "/api/v1/mcp/tokens/[redacted]"
+	default:
+		return path
+	}
+}
+
 // RateLimitMiddleware returns a middleware that enforces rate limiting per IP.
 func RateLimitMiddleware(config SecurityConfig, log *slog.Logger) func(http.Handler) http.Handler {
 	if !config.RateLimitEnabled {
@@ -134,7 +148,7 @@ func RateLimitMiddleware(config SecurityConfig, log *slog.Logger) func(http.Hand
 
 			// Check if request is allowed
 			if !rl.Allow() {
-				log.Warn("rate limit exceeded", "ip", clientIP, "path", r.URL.Path)
+				log.Warn("rate limit exceeded", "ip", clientIP, "path", RedactLogPath(r.URL.Path))
 				w.Header().Set("Retry-After", "1")
 				http.Error(w, "Rate limit exceeded", http.StatusTooManyRequests)
 				return
@@ -155,7 +169,7 @@ func RequestSizeMiddleware(config SecurityConfig, log *slog.Logger) func(http.Ha
 			}
 			// Check Content-Length header
 			if r.ContentLength > maxBytes {
-				log.Warn("request body too large", "content_length", r.ContentLength, "max", maxBytes, "ip", getClientIP(r))
+				log.Warn("request body too large", "content_length", r.ContentLength, "max", maxBytes, "ip", ClientIP(r, config.TrustedProxies))
 				http.Error(w, "Request body too large", http.StatusRequestEntityTooLarge)
 				return
 			}

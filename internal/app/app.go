@@ -224,8 +224,10 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	// Mail: IMAP inbox connections + engagement tracking, started in background
 	mailRepo := repository.NewMailRepository(database.SQL())
 	mailCfg := mail.Config{
-		TrackingBaseURL: os.Getenv("CRM_PUBLIC_URL"),
-		EncryptionKey:   os.Getenv("CRM_ENCRYPTION_KEY"),
+		TrackingBaseURL:       os.Getenv("CRM_PUBLIC_URL"),
+		EncryptionKey:         os.Getenv("CRM_ENCRYPTION_KEY"),
+		InsecureSkipTLSVerify: cfg.Security.MailInsecureSkipVerify,
+		AllowedCIDRs:          append(append([]string{}, cfg.Security.SSRFAllowedCIDRs...), cfg.Security.HTTPClientAllowedCIDRs...),
 	}
 	mailSvc := mail.New(mailRepo,
 		repository.NewContactRepository(database.SQL()),
@@ -256,6 +258,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	// check be satisfied by an attacker.
 	webhookSvc.SetEncryptionKey(os.Getenv("CRM_ENCRYPTION_KEY"))
 	allowedCIDRs := append(append([]string{}, cfg.Security.SSRFAllowedCIDRs...), cfg.Security.HTTPClientAllowedCIDRs...)
+	integrationSvc.SetAllowedCIDRs(allowedCIDRs)
 	webhookSvc.SetNetworkPolicy(allowedCIDRs, cfg.Security.HTTPClientTimeout, cfg.Security.HTTPClientMaxResponseSize)
 
 	adminRepo := repository.NewAdminRepository(database.SQL())
@@ -277,6 +280,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 
 	// Initialize handlers
 	app.companyHandler = httpserver.NewCompanyHandler(companySvc)
+	app.companyHandler.SetLogger(log)
 	app.contactHandler = httpserver.NewContactHandler(contactSvc, log)
 	app.leadHandler = httpserver.NewLeadHandler(leadSvc, log)
 	app.dealHandler = httpserver.NewDealHandler(dealSvc, log)
@@ -305,12 +309,14 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	app.deploymentHandler.SetReleaseFeed(app.releaseFeed)
 	app.releaseFeed.StartAutoCheck(ctx)
 	app.agentHandler = httpserver.NewAgentHandler(agentSvc)
+	app.agentHandler.SetTrustedProxies(cfg.Security.TrustedProxies)
 	app.emailHandler = httpserver.NewEmailHandler(emailSvc)
 	app.calendarHandler = httpserver.NewCalendarHandler(calendarSvc)
 	app.workflowHandler = httpserver.NewWorkflowHandler(workflowSvc)
 	app.integrationHandler = httpserver.NewIntegrationHandler(integrationSvc)
 	app.webhookHandler = httpserver.NewWebhookHandler(webhookSvc)
 	app.mailHandler = httpserver.NewMailHandler(mailSvc)
+	app.mailHandler.SetCookieSecure(cfg.Security.SessionCookieSecure)
 	app.dashboardHandler = httpserver.NewDashboardHandler(dashboardSvc)
 
 	// CSV export/import handlers (per entity)
@@ -374,6 +380,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	// Headers and rate limiting run before CORS so preflight responses carry them too.
 	secCfg := cfg.Security.ToSecurityConfig()
 	app.srv.MiddlewareNoAuth(metricsReg.Middleware)
+	app.srv.MiddlewareNoAuth(httpserver.RecoverMiddleware(log))
 	app.srv.MiddlewareNoAuth(security.SecurityHeadersMiddlewareWithOptions(log, cfg.Security.SessionCookieSecure))
 	app.srv.MiddlewareNoAuth(security.RateLimitMiddleware(secCfg, log))
 	app.srv.MiddlewareNoAuth(security.CORSMiddleware(secCfg, log))
@@ -423,6 +430,9 @@ func (a *App) Shutdown(ctx context.Context) {
 	if a.memTracker != nil {
 		a.memTracker.Stop()
 	}
+	if a.releaseFeed != nil {
+		a.releaseFeed.Stop()
+	}
 	if a.jobs != nil {
 		a.jobs.Shutdown(ctx)
 	}
@@ -447,6 +457,9 @@ func (a *App) Close() {
 	}
 	if a.memTracker != nil {
 		a.memTracker.Stop()
+	}
+	if a.releaseFeed != nil {
+		a.releaseFeed.Stop()
 	}
 	if a.jobs != nil {
 		_ = a.jobs.Close()
@@ -624,7 +637,7 @@ func (a *App) registerRoutes(srv *httpserver.Server) {
 		srv.HandleFuncNoAuth("POST /oauth/revoke", a.oauthHandler.Revoke)
 	}
 
-	// Admin endpoints (public for monitoring)
+	// Admin endpoints (authenticated and operator-allowlisted)
 	srv.HandleFunc("/api/v1/admin/health", a.adminHandler.Health)
 	srv.HandleFunc("/api/v1/admin/metrics", a.adminHandler.Metrics)
 	srv.HandleFunc("/api/v1/admin/queues", a.adminHandler.Queues)

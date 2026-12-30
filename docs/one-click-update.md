@@ -85,6 +85,8 @@ Ensure `docker-compose.yml` includes `extra_hosts: ["host.docker.internal:host-g
 docker compose up -d --no-deps crm
 ```
 
+> **Note:** The optional bundled `nginx` container uses the `nginx` Compose profile (`docker compose --profile nginx up -d`) so default `docker compose up -d` does not collide with host Caddy on ports `80`/`443`. If `UPDATER_REPO_DIR` is owned by a non-root user, configure Git `safe.directory` for `/var/lib/torq-updater`: `sudo env HOME=/var/lib/torq-updater git config --global --add safe.directory /opt/torq-crm`.
+
 ### 5. Host Caddy reverse proxy note
 
 Keep your existing Caddyfile unchanged. If you proxy directly to `crm` on `127.0.0.1:8080`, a typical block looks like:

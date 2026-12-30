@@ -17,7 +17,14 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
 )
+
+type pendingConsent struct {
+	input     oauth.AuthorizeInput
+	expiresAt time.Time
+}
 
 type OAuthHandler struct {
 	svc               *oauth.Service
@@ -26,10 +33,53 @@ type OAuthHandler struct {
 	cookieSecure      bool
 	throttle          *credentialThrottle
 	trustedProxies    []string
+	consentMu         sync.Mutex
+	consents          map[string]pendingConsent
 }
 
 func NewOAuthHandler(svc *oauth.Service, database *db.DB) *OAuthHandler {
-	return &OAuthHandler{svc: svc, db: database, sessionCookieName: auth.CookieName, throttle: newLoginThrottle()}
+	return &OAuthHandler{svc: svc, db: database, sessionCookieName: auth.CookieName, throttle: newLoginThrottle(), consents: map[string]pendingConsent{}}
+}
+
+func (h *OAuthHandler) saveConsent(token string, in oauth.AuthorizeInput) {
+	now := time.Now()
+	h.consentMu.Lock()
+	defer h.consentMu.Unlock()
+	if h.consents == nil {
+		h.consents = map[string]pendingConsent{}
+	}
+	for k, v := range h.consents {
+		if now.After(v.expiresAt) {
+			delete(h.consents, k)
+		}
+	}
+	if len(h.consents) >= 1024 {
+		// Evict oldest-expiring entry so memory stays bounded.
+		var oldestKey string
+		var oldestExp time.Time
+		for k, v := range h.consents {
+			if oldestKey == "" || v.expiresAt.Before(oldestExp) {
+				oldestKey, oldestExp = k, v.expiresAt
+			}
+		}
+		delete(h.consents, oldestKey)
+	}
+	h.consents[token] = pendingConsent{input: in, expiresAt: now.Add(10 * time.Minute)}
+}
+
+func (h *OAuthHandler) consumeConsent(token string) (oauth.AuthorizeInput, bool) {
+	now := time.Now()
+	h.consentMu.Lock()
+	defer h.consentMu.Unlock()
+	p, ok := h.consents[token]
+	if !ok {
+		return oauth.AuthorizeInput{}, false
+	}
+	delete(h.consents, token)
+	if now.After(p.expiresAt) {
+		return oauth.AuthorizeInput{}, false
+	}
+	return p.input, true
 }
 
 // SetTrustedProxies configures trusted proxies for token-endpoint throttling.
@@ -202,6 +252,7 @@ func (h *OAuthHandler) Authorize(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		consentToken := hex.EncodeToString(raw[:])
+		h.saveConsent(consentToken, in)
 		http.SetCookie(w, &http.Cookie{
 			Name:     "oauth_consent",
 			Value:    consentToken,
@@ -249,16 +300,10 @@ func (h *OAuthHandler) Authorize(w http.ResponseWriter, r *http.Request) {
 		SameSite: http.SameSiteLaxMode,
 	})
 
-	in := oauth.AuthorizeInput{
-		ClientID:            r.PostForm.Get("client_id"),
-		RedirectURI:         r.PostForm.Get("redirect_uri"),
-		ResponseType:        r.PostForm.Get("response_type"),
-		Scope:               r.PostForm.Get("scope"),
-		State:               r.PostForm.Get("state"),
-		CodeChallenge:       r.PostForm.Get("code_challenge"),
-		CodeChallengeMethod: r.PostForm.Get("code_challenge_method"),
-		WorkspaceID:         actor.WorkspaceID,
-		UserID:              actor.ActorID,
+	in, ok := h.consumeConsent(consentCookie.Value)
+	if !ok || in.WorkspaceID != actor.WorkspaceID || in.UserID != actor.ActorID {
+		oauthError(w, http.StatusForbidden, "access_denied", "invalid or expired consent token")
+		return
 	}
 	if r.PostForm.Get("decision") != "approve" {
 		if _, _, err := h.svc.ValidateAuthorize(r.Context(), in); err != nil {
@@ -302,7 +347,12 @@ func (h *OAuthHandler) Token(w http.ResponseWriter, r *http.Request) {
 			clientID, clientSecret = u, p
 		}
 	}
-	if !h.throttle.allow("oauth:"+clientID, security.ClientIP(r, h.trustedProxies)) {
+	ip := security.ClientIP(r, h.trustedProxies)
+	throttleKey := "oauth"
+	if len(clientID) <= 128 && strings.HasPrefix(clientID, "crm_client_") {
+		throttleKey = "oauth:" + clientID
+	}
+	if !h.throttle.allow(throttleKey, ip) {
 		w.Header().Set("Retry-After", "1")
 		oauthError(w, http.StatusTooManyRequests, "temporarily_unavailable", "too many token requests")
 		return

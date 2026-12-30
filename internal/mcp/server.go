@@ -127,8 +127,11 @@ func (t *CRMTools) requireOperator(ctx context.Context, actor permissions.AuthCo
 	if err := permissions.Authorize(actor, scope); err != nil {
 		return err
 	}
+	if actor.ActorType != "user" {
+		return permissions.ErrScopeDenied
+	}
 	if len(t.adminEmails) > 0 {
-		if t.adminRepo == nil || actor.ActorType != "user" {
+		if t.adminRepo == nil {
 			return permissions.ErrScopeDenied
 		}
 		email, err := t.adminRepo.UserEmail(ctx, actor.ActorID, actor.WorkspaceID)
@@ -213,16 +216,26 @@ var knownMCPToolNames = []string{
 	"pipelines.list", "pipelines.create", "pipelines.stages",
 }
 
+var mutatingMCPTools = map[string]bool{
+	"companies.create": true, "companies.update": true, "companies.archive": true,
+	"contacts.create": true, "contacts.update": true, "contacts.archive": true,
+	"leads.create": true, "leads.update": true, "leads.archive": true, "leads.convert": true,
+	"deals.create": true, "deals.update": true, "deals.archive": true,
+	"tasks.create": true, "tasks.update": true, "tasks.archive": true, "tasks.complete": true,
+	"projects.create": true, "projects.update": true, "projects.archive": true,
+	"emails.create": true, "emails.update": true, "emails.delete": true, "emails.approve": true, "emails.send": true, "emails.retry": true,
+	"emails.templates.create": true, "emails.templates.update": true, "emails.templates.delete": true, "emails.templates.apply": true,
+	"mail.connections.create": true, "mail.connections.update": true, "mail.connections.delete": true, "mail.connections.test": true,
+	"mail.sync": true, "mail.oauth.connect": true, "inbox.mark": true,
+	"calendar_events.create": true, "calendar_events.update": true, "calendar_events.delete": true,
+	"workflows.create": true, "workflows.update": true, "workflows.delete": true, "workflows.execute": true,
+	"integrations.create": true, "integrations.update": true, "integrations.delete": true, "integrations.sync": true,
+	"webhooks.create": true, "webhooks.update": true, "webhooks.delete": true, "webhooks.test": true,
+	"admin.settings.set": true, "pipelines.create": true,
+}
+
 func isMutatingMCPTool(name string) bool {
-	if name == "" {
-		return false
-	}
-	for _, suffix := range []string{".list", ".get", ".global", ".providers", ".tracking", ".stages"} {
-		if strings.HasSuffix(name, suffix) {
-			return false
-		}
-	}
-	return true
+	return mutatingMCPTools[name]
 }
 
 func extractMCPResource(tool string, rawParams any) (resourceType, resourceID string) {
@@ -233,10 +246,20 @@ func extractMCPResource(tool string, rawParams any) (resourceType, resourceID st
 	}
 	if p, ok := rawParams.(*mcp.CallToolParamsRaw); ok && len(p.Arguments) > 0 {
 		var probe struct {
-			ID string `json:"id"`
+			ID       string `json:"id"`
+			Provider string `json:"provider"`
+			Category string `json:"category"`
+			Key      string `json:"key"`
 		}
 		if json.Unmarshal(p.Arguments, &probe) == nil {
-			resourceID = probe.ID
+			switch {
+			case probe.ID != "":
+				resourceID = probe.ID
+			case probe.Category != "" && probe.Key != "":
+				resourceID = probe.Category + "/" + probe.Key
+			case probe.Provider != "":
+				resourceID = probe.Provider
+			}
 		}
 	}
 	return resourceType, resourceID
@@ -347,6 +370,7 @@ func NewServer(tools *CRMTools, inst *Instrumentation) *Server {
 						Action:       "mcp." + tool,
 						ResourceType: resType,
 						ResourceID:   resID,
+						OldValues:    "{}",
 						NewValues:    string(newValues),
 						IPAddress:    ip,
 						CreatedAt:    time.Now().UTC(),

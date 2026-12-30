@@ -60,8 +60,8 @@ COPY --from=go-builder /app/crm /app/crm
 COPY --from=go-builder /app/CHANGELOG.md /app/CHANGELOG.md
 COPY --from=frontend-builder /app/web/dist /app/web/dist
 
-# Create writable data/log directories owned by crm; binary and assets stay read-only
-RUN mkdir -p /app/data /app/logs && chown -R crm:crm /app/data /app/logs
+# Create writable data directory owned by crm; binary and assets stay read-only
+RUN mkdir -p /app/data && chown -R crm:crm /app/data
 
 # Switch to non-root user
 USER crm

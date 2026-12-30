@@ -1,7 +1,7 @@
 import './Crm.css';
 import './MailGmail.css';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   Archive,
   ArrowLeft,
@@ -263,25 +263,27 @@ function QuickComposeDrawer({
       <form className="hs-drawer-form" noValidate onSubmit={(e) => { e.preventDefault(); void submit(true); }}>
         <div className="hs-drawer-body">
           <FormField label="To" error={errors.to} required>
-            <Input value={to} onChange={(e) => { setTo(e.target.value); setErrors((p) => ({ ...p, to: '' })); }} placeholder="recipient@company.com" disabled={saving} />
+            <Input value={to} onChange={(e) => { setTo(e.target.value); setErrors((p) => ({ ...p, to: '' })); }} placeholder="recipient@company.com" disabled={saving || Boolean(approvedDraftId)} />
           </FormField>
           <FormField label="Subject" error={errors.subject} required>
-            <Input value={subject} onChange={(e) => { setSubject(e.target.value); setErrors((p) => ({ ...p, subject: '' })); }} placeholder="Subject" disabled={saving} />
+            <Input value={subject} onChange={(e) => { setSubject(e.target.value); setErrors((p) => ({ ...p, subject: '' })); }} placeholder="Subject" disabled={saving || Boolean(approvedDraftId)} />
           </FormField>
           <FormField label="Message" error={errors.body} required>
-            <Textarea value={body} onChange={(e) => { setBody(e.target.value); setErrors((p) => ({ ...p, body: '' })); }} placeholder="Write your message..." rows={7} disabled={saving} />
+            <Textarea value={body} onChange={(e) => { setBody(e.target.value); setErrors((p) => ({ ...p, body: '' })); }} placeholder="Write your message..." rows={7} disabled={saving || Boolean(approvedDraftId)} />
           </FormField>
           <FormField label="Video mail link (optional)" error={errors.videoUrl} helpText="Paste a Loom, YouTube, Vimeo, or MP4 link.">
-            <Input value={videoUrl} onChange={(e) => { setVideoUrl(e.target.value); setErrors((p) => ({ ...p, videoUrl: '' })); }} placeholder="https://www.loom.com/share/..." disabled={saving} />
+            <Input value={videoUrl} onChange={(e) => { setVideoUrl(e.target.value); setErrors((p) => ({ ...p, videoUrl: '' })); }} placeholder="https://www.loom.com/share/..." disabled={saving || Boolean(approvedDraftId)} />
           </FormField>
         </div>
         <div className="hs-drawer-footer">
           <button type="submit" className="hs-btn-create" disabled={saving}>
-            {saving ? 'Sending...' : 'Send'}
+            {saving ? 'Sending...' : approvedDraftId ? 'Retry send' : 'Send'}
           </button>
-          <button type="button" className="hs-btn-secondary" onClick={() => void submit(false)} disabled={saving}>
-            Save draft
-          </button>
+          {!approvedDraftId && (
+            <button type="button" className="hs-btn-secondary" onClick={() => void submit(false)} disabled={saving}>
+              Save draft
+            </button>
+          )}
           <button type="button" className="hs-btn-secondary" onClick={onClose} disabled={saving}>
             Cancel
           </button>
@@ -950,9 +952,9 @@ export function MailInboxPage() {
                         <span className="text-xs text-muted">One-click OAuth connection</span>
                       </button>
                     ) : (
-                      <a
+                      <Link
                         key={p.id}
-                        href="/settings#google-gmail"
+                        to="/settings#google-gmail"
                         className="gm-oauth-card"
                         style={{ textDecoration: 'none', color: 'inherit' }}
                       >
@@ -961,7 +963,7 @@ export function MailInboxPage() {
                           {p.name}
                         </strong>
                         <span className="text-xs text-muted">Configure Client ID &amp; Secret in Settings →</span>
-                      </a>
+                      </Link>
                     )
                   ))}
                   <button type="button" className="gm-oauth-card" onClick={() => setEditor({})}>
@@ -1072,6 +1074,7 @@ export function MailInboxPage() {
         <Dialog title="Delete inbox connection?" description={deleting.name} onClose={() => setDeleting(null)} busy={busy}>
           <div className="au-dialog-body">
             <p className="au-dialog-copy">This removes the connection and all ingested messages from this workspace. Stored credentials are deleted.</p>
+            {error && <Message message={error} error onClose={() => setError('')} />}
           </div>
           <div className="au-dialog-footer">
             <Button disabled={busy} onClick={() => setDeleting(null)}>Cancel</Button>

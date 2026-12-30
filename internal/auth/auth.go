@@ -385,7 +385,7 @@ func SessionMiddleware(db *db.DB, log *slog.Logger, configured ...SessionOptions
 			// a verified user session cookie.
 			isMCPEndpoint := r.URL.Path == "/mcp" || r.URL.Path == "/api/v1/mcp"
 			if isMCPEndpoint {
-				if authHeader := r.Header.Get("Authorization"); authHeader != "" && strings.HasPrefix(strings.ToLower(authHeader), "bearer ") {
+				if authHeader := strings.TrimSpace(r.Header.Get("Authorization")); strings.HasPrefix(strings.ToLower(authHeader), "bearer ") {
 					next.ServeHTTP(w, r)
 					return
 				}

@@ -35,7 +35,7 @@ type CreateInput struct {
 	RelatedType  string         `json:"related_type,omitempty"`
 	RelatedID    string         `json:"related_id,omitempty"`
 	ProjectID    string         `json:"project_id,omitempty"`
-	CreatedBy    string         `json:"created_by,omitempty"`
+	CreatedBy    string         `json:"-"`
 	CustomFields map[string]any `json:"custom_fields,omitempty"`
 }
 

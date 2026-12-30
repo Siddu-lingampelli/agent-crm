@@ -25,8 +25,9 @@ type auditResponse struct {
 	status int
 	// captureBody is on only for a POST to a create route, where the new
 	// resource id appears in the response body rather than the path.
-	captureBody bool
-	body        []byte
+	captureBody  bool
+	captureLimit int
+	body         []byte
 }
 
 func (w *auditResponse) WriteHeader(status int) {
@@ -43,8 +44,12 @@ func (w *auditResponse) Write(body []byte) (int, error) {
 	// Only POSTs to a create route need the body: those are the only audited
 	// requests whose resource id is absent from the path. Buffering anything
 	// else would hold response payloads the audit log never reads.
-	if w.captureBody && w.status >= 200 && w.status < 300 && len(w.body) < auditBodyCaptureLimit {
-		w.body = append(w.body, body[:min(len(body), auditBodyCaptureLimit-len(w.body))]...)
+	limit := w.captureLimit
+	if limit <= 0 || limit > auditBodyCaptureLimit {
+		limit = auditBodyCaptureLimit
+	}
+	if w.captureBody && w.status >= 200 && w.status < 300 && len(w.body) < limit {
+		w.body = append(w.body, body[:min(len(body), limit-len(w.body))]...)
 	}
 	return w.ResponseWriter.Write(body)
 }
@@ -117,7 +122,7 @@ func AuditMiddlewareWithOptions(repo *repository.AdminRepository, log *slog.Logg
 			// A create route uses a verb segment (/deals/create) instead of an
 			// {id} segment, so the new record's id is only in the response body.
 			isCreate := r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/create")
-			response := &auditResponse{ResponseWriter: w, captureBody: isCreate}
+			response := &auditResponse{ResponseWriter: w, captureBody: isCreate, captureLimit: captureLimit}
 			next.ServeHTTP(response, r)
 			if response.status < 200 || response.status >= 300 {
 				return

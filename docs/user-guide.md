@@ -1,5 +1,7 @@
 # TORQ User Guide
 
+> **Authoritative Reference Note:** Some sections below describe planned capabilities not implemented in the current release (`v0.1.0`): first-run setup wizard (use `CRM_OWNER_EMAIL`/`CRM_OWNER_PASSWORD`), Outlook/CalDAV sync, custom report builder, SSO (SAML/OIDC), multi-role RBAC, PWA/offline mode, and 2FA/TOTP. See [`README.md`](../README.md) and [`CHANGELOG.md`](../CHANGELOG.md) for current features.
+
 ## Overview
 
 This TORQ (Customer Relationship Management) system helps you manage contacts, companies, deals, tasks, projects, and more. Built as a modular monolith with a modern React frontend and Go backend.

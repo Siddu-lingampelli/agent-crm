@@ -163,7 +163,7 @@ function StepIcon({ status }: { status: StepState['status'] }) {
 }
 
 export function DeploymentPage() {
-  const toast = useToastActions();
+  const { success: toastSuccess, error: toastError, info: toastInfo } = useToastActions();
   const [status, setStatus] = useState<DeploymentStatus | null>(null);
   const [logs, setLogs] = useState<LogLine[]>([]);
   const [loading, setLoading] = useState(true);
@@ -210,9 +210,9 @@ export function DeploymentPage() {
       if (prevRunningRef.current && !data.running && active && active.id !== lastFinishedIdRef.current) {
         lastFinishedIdRef.current = active.id;
         if (active.status === 'succeeded' || active.status === 'up_to_date') {
-          toast.success(active.message || 'Deployment completed successfully.');
+          toastSuccess(active.message || 'Deployment completed successfully.');
         } else if (active.status === 'failed') {
-          toast.error(active.message || 'Deployment failed.');
+          toastError(active.message || 'Deployment failed.');
         }
       }
       prevRunningRef.current = Boolean(data.running);
@@ -226,7 +226,7 @@ export function DeploymentPage() {
     } finally {
       setLoading(false);
     }
-  }, [toast]);
+  }, [toastSuccess, toastError]);
 
   useEffect(() => {
     void loadStatus(false);
@@ -260,17 +260,17 @@ export function DeploymentPage() {
         nextSinceRef.current = data.next_since;
       }
       if (data.update_available) {
-        toast.info(`Update available: ${data.latest_version || data.latest_release?.tag_name || shortSha(data.latest_sha)}`);
+        toastInfo(`Update available: ${data.latest_version || data.latest_release?.tag_name || shortSha(data.latest_sha)}`);
       } else if (!data.configured) {
-        toast.info('Checked GitHub Releases. Host updater is not configured, so Git commits were not checked.');
+        toastInfo('Checked GitHub Releases. Host updater is not configured, so Git commits were not checked.');
       } else {
-        toast.success('Checked Git and GitHub Releases. No newer updates found.');
+        toastSuccess('Checked Git and GitHub Releases. No newer updates found.');
       }
       api.get<ReleaseSnapshot>('/releases').then(setReleaseSnapshot).catch(() => { });
     } catch (err) {
       const msg = err instanceof ApiError || err instanceof Error ? err.message : 'Failed to check for updates.';
       setError(msg);
-      toast.error(msg);
+      toastError(msg);
     } finally {
       setChecking(false);
     }
@@ -287,13 +287,13 @@ export function DeploymentPage() {
       setLogs([]);
       prevRunningRef.current = true;
       setStatus((prev) => (prev ? { ...prev, running: true, active_deployment: record } : prev));
-      toast.info('Update started. Streaming deployment progress and logs.');
+      toastInfo('Update started. Streaming deployment progress and logs.');
       void loadStatus(true);
     } catch (err) {
       setConfirmOpen(false);
       const msg = err instanceof ApiError || err instanceof Error ? err.message : 'Failed to start update.';
       setError(msg);
-      toast.error(msg);
+      toastError(msg);
     } finally {
       setStarting(false);
     }
@@ -303,9 +303,9 @@ export function DeploymentPage() {
     const text = logs.map((l) => `[${l.time}] [${l.step}] ${l.text}`).join('\n');
     try {
       await navigator.clipboard.writeText(text);
-      toast.success('Deployment logs copied to clipboard.');
+      toastSuccess('Deployment logs copied to clipboard.');
     } catch {
-      toast.error('Could not copy logs from this browser.');
+      toastError('Could not copy logs from this browser.');
     }
   };
 

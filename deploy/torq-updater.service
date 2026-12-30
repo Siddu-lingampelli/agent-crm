@@ -10,6 +10,7 @@ EnvironmentFile=/etc/torq-updater/updater.env
 ExecStart=/usr/local/bin/torq-updater
 Restart=on-failure
 RestartSec=5s
+TimeoutStopSec=300
 
 # Security hardening (adjust ReadWritePaths to match UPDATER_REPO_DIR & UPDATER_STATE_DIR)
 NoNewPrivileges=true
@@ -18,7 +19,9 @@ ProtectSystem=strict
 ReadWritePaths=/opt/torq-crm /var/lib/torq-updater
 ReadOnlyPaths=/etc/torq-updater
 
-# Ensure git safe.directory / compose config lookup works cleanly
+# Ensure git safe.directory / compose config lookup works cleanly.
+# If UPDATER_REPO_DIR is owned by a non-root user, run:
+#   sudo env HOME=/var/lib/torq-updater git config --global --add safe.directory /opt/torq-crm
 Environment=HOME=/var/lib/torq-updater
 
 [Install]

@@ -119,11 +119,14 @@ services:
     networks:
       - crm-network
 
-  # Reverse proxy with TLS termination
+  # Optional bundled reverse proxy with TLS termination (enable with --profile nginx).
+  # Leave disabled when running Caddy or another reverse proxy on the host.
   nginx:
-    image: nginx:alpine
+    image: nginx:1.27-alpine
     container_name: crm-nginx
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
     ports:
       - "80:80"
       - "443:443"
@@ -137,6 +140,8 @@ services:
         condition: service_healthy
     networks:
       - crm-network
+    profiles:
+      - nginx
 
   # Optional: Prometheus for metrics
   prometheus:
@@ -204,6 +209,7 @@ services:
     restart: unless-stopped
     volumes:
       - ./monitoring/promtail-config.yml:/etc/promtail/config.yml:ro
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
     networks:
       - crm-network
     profiles:

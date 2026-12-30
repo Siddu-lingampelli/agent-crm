@@ -50,6 +50,12 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	if rawKey := strings.TrimSpace(os.Getenv("CRM_ENCRYPTION_KEY")); rawKey != "" {
+		decoded, decErr := hex.DecodeString(rawKey)
+		if decErr != nil || len(decoded) != 32 {
+			return fmt.Errorf("CRM_ENCRYPTION_KEY must be a 64-character hex-encoded 32-byte key")
+		}
+	}
 	if version != "" && os.Getenv("CRM_SERVER_VERSION") == "" {
 		cfg.Server.Version = version
 	}
@@ -137,10 +143,7 @@ func ensureLocalEncryptionKey(databasePath, environment string) (bool, error) {
 	if strings.TrimSpace(os.Getenv("CRM_ENCRYPTION_KEY")) != "" {
 		return false, nil
 	}
-	switch strings.ToLower(strings.TrimSpace(environment)) {
-	case "development", "local", "test", "":
-		// known-local: fall through to key-file handling below
-	default:
+	if !config.IsLocalEnv(environment) {
 		return false, fmt.Errorf("CRM_ENCRYPTION_KEY is required when CRM_ENV=%q (only development/local/test may use a generated key file)", environment)
 	}
 	keyPath := filepath.Join(filepath.Dir(databasePath), "credentials.key")

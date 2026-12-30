@@ -1,7 +1,7 @@
 import './AdminPro.css';
 import './Crm.css';
 import { useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import {
   AlertTriangle,
   ArrowUpRight,
@@ -27,6 +27,9 @@ import { AdminError, AdminLoading } from './AdminArea';
 import { useAdminData, type AccountIdentity } from './admin-data';
 
 export function SettingsPage() {
+  const location = useLocation();
+  const [confirmGmailDelete, setConfirmGmailDelete] = useState(false);
+  const copyTimer = useRef<number | null>(null);
   const identity = useAdminData(() => api.get<AccountIdentity>('/auth/me'), 'settings-identity');
   const [current, setCurrent] = useState('');
   const [password, setPassword] = useState('');
@@ -121,14 +124,25 @@ export function SettingsPage() {
     try {
       await navigator.clipboard.writeText(gmailCfg.redirect_uri);
       setGmailCopied(true);
-      window.setTimeout(() => setGmailCopied(false), 1800);
+      if (copyTimer.current !== null) window.clearTimeout(copyTimer.current);
+      copyTimer.current = window.setTimeout(() => setGmailCopied(false), 1800);
     } catch {
       setGmailError('Could not copy redirect URI from this browser.');
     }
   }
 
+  useEffect(() => {
+    if (!location.hash) return;
+    const id = location.hash.slice(1);
+    const frame = window.requestAnimationFrame(() => {
+      document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [location.hash]);
+
   useEffect(() => () => {
     if (reloadTimer.current !== null) window.clearTimeout(reloadTimer.current);
+    if (copyTimer.current !== null) window.clearTimeout(copyTimer.current);
   }, []);
 
   const downloadBackup = async () => {
@@ -458,7 +472,7 @@ export function SettingsPage() {
                         {gmailBusy === 'save' ? 'Saving...' : 'Save Google credentials'}
                       </button>
                       {gmailCfg?.source === 'workspace' && (
-                        <button type="button" className="ap-btn" onClick={() => void removeGmailConfig()} disabled={gmailBusy !== null}>
+                        <button type="button" className="ap-btn" onClick={() => setConfirmGmailDelete(true)} disabled={gmailBusy !== null}>
                           {gmailBusy === 'remove' ? <Loader2 size={14} className="loading-spinner" aria-hidden="true" /> : null}
                           Remove saved credentials
                         </button>
@@ -582,6 +596,16 @@ export function SettingsPage() {
           </section>
         </div>
       </div>
+      <ConfirmDialog
+        isOpen={confirmGmailDelete}
+        onClose={() => { if (gmailBusy !== 'remove') setConfirmGmailDelete(false); }}
+        onConfirm={() => { setConfirmGmailDelete(false); void removeGmailConfig(); }}
+        title="Remove saved Google OAuth credentials?"
+        message="This deletes the encrypted workspace Client ID and Secret. Environment credentials, if set, will become active."
+        confirmText="Remove credentials"
+        variant="danger"
+        loading={gmailBusy === 'remove'}
+      />
       <ConfirmDialog
         isOpen={confirmRestoreOpen}
         onClose={() => {

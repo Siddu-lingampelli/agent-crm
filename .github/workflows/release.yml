@@ -109,6 +109,10 @@ jobs:
             echo "Building ${goos}/${goarch}..."
             CGO_ENABLED=0 GOOS="${goos}" GOARCH="${goarch}" \
               go build -trimpath -ldflags="${LDFLAGS}" -o "${pkg_dir}/${bin_name}" ./cmd/crm
+            if [[ "${goos}" == "linux" ]]; then
+              CGO_ENABLED=0 GOOS="${goos}" GOARCH="${goarch}" \
+                go build -trimpath -o "${pkg_dir}/torq-updater" ./cmd/updater
+            fi
 
             cp -r web/dist/* "${pkg_dir}/web/dist/"
             cp .env.example LICENSE README.md CHANGELOG.md "${pkg_dir}/"

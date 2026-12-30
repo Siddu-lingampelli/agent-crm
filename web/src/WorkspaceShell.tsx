@@ -271,7 +271,7 @@ export function WorkspaceShell({ children, navigation, adminNavigation }: { chil
             {group.items.map(navLink)}
           </div>
         ))}
-        <details className="ws-tools" key={current} open={tools.some(item => item.href === location.pathname) || undefined}>
+        <details className="ws-tools" open={tools.some(item => item.href === location.pathname) || undefined}>
           <summary title="Administration">
             <ShieldCheck size={15} />
             <span>Administration</span>

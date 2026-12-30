@@ -37,8 +37,11 @@ func jsonList(v []string) string {
 }
 
 func parseList(s string) []string {
-	var out []string
+	out := []string{}
 	_ = json.Unmarshal([]byte(s), &out)
+	if out == nil {
+		return []string{}
+	}
 	return out
 }
 

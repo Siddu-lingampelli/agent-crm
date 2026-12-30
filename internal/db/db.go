@@ -49,6 +49,21 @@ type Config struct {
 	PRAGMAMmapSize    int64
 }
 
+// FileURI builds an absolute, escaped SQLite file: URI compatible with Windows
+// drive paths and query-string PRAGMAs.
+func FileURI(path, rawQuery string) (string, error) {
+	absolutePath, err := filepath.Abs(path)
+	if err != nil {
+		return "", fmt.Errorf("database path: %w", err)
+	}
+	uriPath := filepath.ToSlash(absolutePath)
+	if !strings.HasPrefix(uriPath, "/") {
+		uriPath = "/" + uriPath
+	}
+	u := url.URL{Scheme: "file", Path: uriPath, RawQuery: rawQuery}
+	return u.String(), nil
+}
+
 // Open initializes SQLite with the required PRAGMAs, runs embedded migrations.
 func Open(ctx context.Context, cfg Config, log *slog.Logger) (*DB, error) {
 	if log == nil {
@@ -134,6 +149,7 @@ func Open(ctx context.Context, cfg Config, log *slog.Logger) (*DB, error) {
 		}
 	}
 	dsnParts := []string{
+		"_txlock=immediate",
 		fmt.Sprintf("_pragma=busy_timeout(%d)", cfg.BusyTimeout.Milliseconds()),
 		"_pragma=foreign_keys(1)",
 	}
@@ -164,7 +180,7 @@ func Open(ctx context.Context, cfg Config, log *slog.Logger) (*DB, error) {
 	}
 
 	dsn := dbURI.String() + "?" + strings.Join(dsnParts, "&")
-	log.Info("SQLite DSN", "dsn", dsn)
+	log.Info("SQLite opened", "path", absolutePath, "journal_mode", journalMode)
 
 	handle, err := sql.Open("sqlite", dsn)
 	if err != nil {

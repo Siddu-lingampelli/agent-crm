@@ -77,20 +77,37 @@ var (
 // RedactAttr drops or masks attribute values whose key looks sensitive.
 func RedactAttr(a slog.Attr) slog.Attr {
 	k := strings.ToLower(a.Key)
-	if a.Value.Kind() == slog.KindString {
-		if k == "key" || strings.HasSuffix(k, "_key") {
+	if k == "key" || strings.HasSuffix(k, "_key") {
+		return slog.String(a.Key, Redacted)
+	}
+	for _, frag := range sensitiveKeys {
+		if strings.Contains(k, frag) {
 			return slog.String(a.Key, Redacted)
 		}
-		for _, frag := range sensitiveKeys {
-			if strings.Contains(k, frag) {
-				return slog.String(a.Key, Redacted)
-			}
-		}
+	}
+	switch a.Value.Kind() {
+	case slog.KindString:
 		v := a.Value.String()
 		if red := Redact(v); red != v {
 			a.Value = slog.StringValue(red)
 		}
-		return a
+	case slog.KindAny:
+		switch v := a.Value.Any().(type) {
+		case error:
+			if v != nil {
+				s := v.Error()
+				if red := Redact(s); red != s {
+					return slog.String(a.Key, red)
+				}
+			}
+		case fmt.Stringer:
+			if v != nil {
+				s := v.String()
+				if red := Redact(s); red != s {
+					return slog.String(a.Key, red)
+				}
+			}
+		}
 	}
 	return a
 }

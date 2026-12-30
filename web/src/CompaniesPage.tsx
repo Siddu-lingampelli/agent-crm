@@ -262,7 +262,7 @@ export function CompaniesPage() {
       }
       fetchCompanies();
     } catch (err: unknown) {
-      if (err instanceof ApiError && err.status === 400) toastError(err.message);
+      if (err instanceof ApiError && err.status >= 400 && err.status < 500) toastError(err.message);
       else toastError('Failed to save company');
     } finally {
       setSubmitLoading(false);
@@ -712,6 +712,9 @@ export function CompaniesPage() {
             </FormField>
             <FormField label="Industry" error={formErrors.industry} required>
               <Select value={formData.industry} onChange={(e) => setFormData({ ...formData, industry: e.target.value })}>
+                {formData.industry && !industryOptions.some((opt) => opt.value === formData.industry) && (
+                  <option value={formData.industry}>{formData.industry}</option>
+                )}
                 {industryOptions.map((opt) => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
               </Select>
             </FormField>

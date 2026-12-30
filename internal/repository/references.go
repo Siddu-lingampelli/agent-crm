@@ -61,7 +61,18 @@ func validateEntityReferences(ctx context.Context, db referenceQuerier, record a
 		addRef("users", v.OwnerID)
 	case *model.CalendarEvent:
 		workspace = v.WorkspaceID
-		addRef("users", v.OrganizerID)
+		if v.OrganizerID != "" {
+			var orgCount int
+			err := db.QueryRowContext(ctx,
+				`SELECT (SELECT COUNT(*) FROM users WHERE id = ? AND workspace_id = ?) + (SELECT COUNT(*) FROM agents WHERE id = ? AND workspace_id = ?)`,
+				v.OrganizerID, workspace, v.OrganizerID, workspace).Scan(&orgCount)
+			if err != nil {
+				return fmt.Errorf("validate organizer reference: %w", err)
+			}
+			if orgCount < 1 {
+				return ErrInvalidReference
+			}
+		}
 		relatedType = v.RelatedType
 		relatedID = v.RelatedID
 	case *model.Email:

@@ -122,7 +122,7 @@ export function AgentConsolePage() {
       throw caught;
     } finally { requests.current.delete(controller); }
   }, []);
-  const catalog = async () => {
+  const catalog = useCallback(async () => {
     const found: ConsoleTool[] = [];
     const cursors = new Set<string>();
     let cursor: string | undefined;
@@ -143,7 +143,7 @@ export function AgentConsolePage() {
       if (selection && selection.name !== selectedTool?.name) setArgs(exampleArguments(selection));
     }
     return unique.length;
-  };
+  }, [request, selectedTool?.name]);
   const connect = useCallback(async () => {
     if (connectingRef.current) return;
     connectingRef.current = true;
@@ -169,10 +169,13 @@ export function AgentConsolePage() {
       connectingRef.current = false;
       if (mounted.current && connectRunId.current === runId) setOperation(null);
     }
-  }, [request]);
+  }, [request, catalog]);
 
   useEffect(() => {
     void connect();
+    return () => {
+      connectingRef.current = false;
+    };
   }, [connect]);
   const refreshCatalog = async () => {
     if (busy || !connected) return;

@@ -216,9 +216,10 @@ build_frontend() {
     log_info "Building production frontend..."
     npm run build 2>&1 | tee "${BUILD_DIR}/npm-build.txt"
 
-    # Copy to dist
-    mkdir -p "${DIST_DIR}/public"
-    cp -r dist/* "${DIST_DIR}/public/"
+    # Copy to web/dist (matches internal/app/app.go static root)
+    rm -rf "${DIST_DIR}/web/dist"
+    mkdir -p "${DIST_DIR}/web/dist"
+    cp -r dist/* "${DIST_DIR}/web/dist/"
 
     log_success "Frontend built successfully"
 }
@@ -226,34 +227,24 @@ build_frontend() {
 create_packages() {
     cd "${REPO_ROOT}"
 
-    # Create release directory structure
-    RELEASE_DIR="${DIST_DIR}/crm-${VERSION}"
-    mkdir -p "${RELEASE_DIR}"
+    for arch in amd64 arm64; do
+        RELEASE_DIR="${DIST_DIR}/crm-${VERSION}-linux-${arch}"
+        rm -rf "${RELEASE_DIR}"
+        mkdir -p "${RELEASE_DIR}/web/dist"
 
-    # Copy binary
-    cp "${DIST_DIR}/crm" "${RELEASE_DIR}/"
+        cp "${DIST_DIR}/crm-linux-${arch}" "${RELEASE_DIR}/crm"
+        cp -r "${DIST_DIR}/web/dist/"* "${RELEASE_DIR}/web/dist/"
+        [ -f ".env.example" ] && cp .env.example "${RELEASE_DIR}/"
+        for doc in README.md CHANGELOG.md LICENSE; do
+            [ -f "${doc}" ] && cp "${doc}" "${RELEASE_DIR}/"
+        done
 
-    # Copy frontend assets
-    cp -r "${DIST_DIR}/public" "${RELEASE_DIR}/"
+        log_info "Creating tar.gz package for linux/${arch}..."
+        tar -czf "${ARTIFACTS_DIR}/crm-${VERSION}-linux-${arch}.tar.gz" -C "${DIST_DIR}" "crm-${VERSION}-linux-${arch}"
 
-    # Copy env template
-    if [ -f ".env.example" ]; then
-        cp .env.example "${RELEASE_DIR}/"
-    fi
-
-    # Copy migrations
-    cp -r db/migrations "${RELEASE_DIR}/"
-
-    # Copy documentation
-    cp -r *.md "${RELEASE_DIR}/" 2>/dev/null || true
-
-    # Create tar.gz
-    log_info "Creating tar.gz package..."
-    tar -czf "${ARTIFACTS_DIR}/crm-${VERSION}.tar.gz" -C "${DIST_DIR}" "crm-${VERSION}"
-
-    # Create zip
-    log_info "Creating zip package..."
-    (cd "${DIST_DIR}" && zip -r "${ARTIFACTS_DIR}/crm-${VERSION}.zip" "crm-${VERSION}")
+        log_info "Creating zip package for linux/${arch}..."
+        (cd "${DIST_DIR}" && zip -rq "${ARTIFACTS_DIR}/crm-${VERSION}-linux-${arch}.zip" "crm-${VERSION}-linux-${arch}")
+    done
 
     # Create Docker images
     log_info "Building Docker images..."
@@ -318,8 +309,9 @@ generate_artifacts() {
         log_warn "cosign not available or COSIGN_PRIVATE_KEY not set, skipping signing"
     fi
 
-    # Create release manifest
-    cat > "${ARTIFACTS_DIR}/release-manifest-${VERSION}.json" <<EOF
+    # Create release manifest in a temp file so it does not hash itself.
+    manifest_tmp="$(mktemp)"
+    cat > "${manifest_tmp}" <<EOF
 {
     "version": "${VERSION}",
     "build_id": "${BUILD_ID}",
@@ -329,25 +321,29 @@ generate_artifacts() {
     "artifacts": [
 EOF
 
+    first=1
     for artifact in "${ARTIFACTS_DIR}"/*; do
         if [[ -f "${artifact}" ]]; then
             filename=$(basename "${artifact}")
             sha256=$(sha256sum "${artifact}" | awk '{print $1}')
-            size=$(stat -c%s "${artifact}")
-            cat >> "${ARTIFACTS_DIR}/release-manifest-${VERSION}.json" <<EOF
+            size=$(wc -c < "${artifact}" | tr -d ' ')
+            if [[ "${first}" -eq 0 ]]; then
+                echo "," >> "${manifest_tmp}"
+            fi
+            first=0
+            cat >> "${manifest_tmp}" <<EOF
         {
             "name": "${filename}",
             "sha256": "${sha256}",
             "size_bytes": ${size}
-        },
+        }
 EOF
         fi
     done
-
-    # Remove trailing comma and close JSON
-    sed -i '$ s/,$//' "${ARTIFACTS_DIR}/release-manifest-${VERSION}.json"
-    echo "    ]" >> "${ARTIFACTS_DIR}/release-manifest-${VERSION}.json"
-    echo "}" >> "${ARTIFACTS_DIR}/release-manifest-${VERSION}.json"
+    echo "" >> "${manifest_tmp}"
+    echo "    ]" >> "${manifest_tmp}"
+    echo "}" >> "${manifest_tmp}"
+    mv "${manifest_tmp}" "${ARTIFACTS_DIR}/release-manifest-${VERSION}.json"
 
     log_success "Artifacts generated successfully"
 }

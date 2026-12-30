@@ -2,9 +2,11 @@
 package search
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"fmt"
+	"slices"
 	"strings"
 
 	"crm.local/internal/permissions"
@@ -56,7 +58,7 @@ func (s *Service) Search(ctx context.Context, opts SearchOptions) (SearchRespons
 	if opts.Limit > 50 {
 		opts.Limit = 50
 	}
-	if opts.Query == "" {
+	if strings.TrimSpace(opts.Query) == "" {
 		return SearchResponse{Results: []SearchResult{}, Total: 0, Query: "", Limit: opts.Limit}, nil
 	}
 
@@ -65,8 +67,14 @@ func (s *Service) Search(ctx context.Context, opts SearchOptions) (SearchRespons
 	if len(entities) == 0 {
 		entities = []string{"companies", "contacts", "leads", "deals", "tasks", "projects"}
 	}
+	seenEntities := make(map[string]bool, len(entities))
 
-	for _, entity := range entities {
+	for _, rawEntity := range entities {
+		entity := strings.ToLower(strings.TrimSpace(rawEntity))
+		if entity == "" || seenEntities[entity] {
+			continue
+		}
+		seenEntities[entity] = true
 		if err := permissions.Authorize(opts.Actor, entity+":read"); err != nil {
 			continue
 		}
@@ -95,13 +103,18 @@ func (s *Service) searchEntity(ctx context.Context, entity, query, workspace str
 	var sqlText string
 	var args []any
 
-	// Build FTS query with wildcard suffix for prefix matching
-	words := strings.Fields(query)
+	// Build FTS query with wildcard suffix for prefix matching, stripping NUL/quote-only tokens.
+	cleaned := strings.ReplaceAll(query, "\x00", " ")
+	rawWords := strings.Fields(cleaned)
+	words := make([]string, 0, len(rawWords))
+	for _, word := range rawWords {
+		if strings.Trim(word, `"`) == "" {
+			continue
+		}
+		words = append(words, "\""+strings.ReplaceAll(word, "\"", "\"\"")+"\"*")
+	}
 	if len(words) == 0 {
 		return []SearchResult{}, nil
-	}
-	for i, word := range words {
-		words[i] = "\"" + strings.ReplaceAll(word, "\"", "\"\"") + "\"*"
 	}
 	ftsQuery := strings.Join(words, " AND ")
 
@@ -181,12 +194,7 @@ func (s *Service) searchEntity(ctx context.Context, entity, query, workspace str
 }
 
 func sortByScore(results []SearchResult) {
-	// Simple bubble sort for small n
-	for i := 0; i < len(results)-1; i++ {
-		for j := 0; j < len(results)-i-1; j++ {
-			if results[j].Score < results[j+1].Score {
-				results[j], results[j+1] = results[j+1], results[j]
-			}
-		}
-	}
+	slices.SortFunc(results, func(a, b SearchResult) int {
+		return cmp.Compare(b.Score, a.Score)
+	})
 }

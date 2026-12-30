@@ -69,6 +69,8 @@ type DashboardMetrics struct {
 type PipelineStageMetric struct {
 	StageID   string `json:"stage_id"`
 	StageName string `json:"stage_name"`
+	Category  string `json:"category"`
+	Currency  string `json:"currency"`
 	Count     int    `json:"count"`
 	Value     int64  `json:"value"`
 	Color     string `json:"color"`
@@ -118,9 +120,17 @@ func (s *Service) GetDashboardMetrics(ctx context.Context, actor permissions.Aut
 	if err != nil {
 		return nil, err
 	}
-	pipelineStages := make([]PipelineStageMetric, 0)
+	pipelineStages := make([]PipelineStageMetric, 0, len(insights.Stages))
 	for _, stage := range insights.Stages {
-		pipelineStages = append(pipelineStages, PipelineStageMetric{StageID: stage.ID, StageName: stage.Name, Count: stage.Count, Value: stage.Value, Position: stage.Position})
+		pipelineStages = append(pipelineStages, PipelineStageMetric{
+			StageID:   stage.ID,
+			StageName: stage.Name,
+			Category:  stage.Category,
+			Currency:  stage.Currency,
+			Count:     stage.Count,
+			Value:     stage.Value,
+			Position:  stage.Position,
+		})
 	}
 	// Activity is empty until real audit events exist; never invent records.
 	recentActivity := []ActivityItem{}

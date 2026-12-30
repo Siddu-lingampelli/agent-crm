@@ -315,7 +315,7 @@ export function LeadsPage() {
       }
       fetchLeads();
     } catch (err: unknown) {
-      if (err instanceof ApiError && err.status === 400) toastError(err.message);
+      if (err instanceof ApiError && err.status >= 400 && err.status < 500) toastError(err.message);
       else toastError('Failed to save lead');
     } finally {
       setSubmitLoading(false);
@@ -336,7 +336,7 @@ export function LeadsPage() {
       setConvertModalOpen(false);
       fetchLeads();
     } catch (err: unknown) {
-      if (err instanceof ApiError && err.status === 400) toastError(err.message);
+      if (err instanceof ApiError && err.status >= 400 && err.status < 500) toastError(err.message);
       else toastError('Failed to convert lead');
     } finally {
       setSubmitLoading(false);
@@ -727,7 +727,8 @@ export function LeadsPage() {
                             {!['won', 'lost'].includes(lead.status) && (
                               <button
                                 type="button"
-                                title="Convert to deal"
+                                disabled={!pipelines.length}
+                                title={pipelines.length ? 'Convert to deal' : 'Create a pipeline first'}
                                 aria-label={`Convert ${lead.display_name}`}
                                 onClick={() => handleConvert(lead)}
                               >

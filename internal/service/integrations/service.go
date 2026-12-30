@@ -20,9 +20,13 @@ import (
 
 // Service provides integrations business logic.
 type Service struct {
-	repo *repository.IntegrationRepository
-	log  *slog.Logger
+	repo         *repository.IntegrationRepository
+	log          *slog.Logger
+	allowedCIDRs []string
 }
+
+// SetAllowedCIDRs configures SSRF-allowlisted CIDRs for integration URL validation.
+func (s *Service) SetAllowedCIDRs(cidrs []string) { s.allowedCIDRs = cidrs }
 
 // New returns an integrations service.
 func New(repo *repository.IntegrationRepository, log *slog.Logger) *Service {
@@ -65,7 +69,7 @@ func (s *Service) Create(ctx context.Context, actor permissions.AuthContext, in 
 	}
 
 	// SSRF: validate configured URLs at create time too.
-	if err := validateSyncURLs(integration, s.log); err != nil {
+	if err := validateSyncURLs(integration, s.log, s.allowedCIDRs); err != nil {
 		return nil, err
 	}
 
@@ -149,7 +153,7 @@ func (s *Service) Update(ctx context.Context, actor permissions.AuthContext, id 
 		configJSON, _ := json.Marshal(in.Config)
 		integration.Config = string(configJSON)
 		// SSRF: validate any configured URLs at write time, not only at sync time.
-		if err := validateSyncURLs(integration, s.log); err != nil {
+		if err := validateSyncURLs(integration, s.log, s.allowedCIDRs); err != nil {
 			return nil, err
 		}
 	}
@@ -231,7 +235,7 @@ func (s *Service) Sync(ctx context.Context, actor permissions.AuthContext, id st
 	}
 
 	// Validate integration config URLs for SSRF protection
-	if err := validateSyncURLs(integration, s.log); err != nil {
+	if err := validateSyncURLs(integration, s.log, s.allowedCIDRs); err != nil {
 		s.recordLog(ctx, integration.ID, "failed", 0, 0, err.Error())
 		return err
 	}
@@ -253,7 +257,7 @@ func (s *Service) Test(ctx context.Context, actor permissions.AuthContext, id st
 	if err != nil {
 		return err
 	}
-	if err := validateSyncURLs(integration, s.log); err != nil {
+	if err := validateSyncURLs(integration, s.log, s.allowedCIDRs); err != nil {
 		return err
 	}
 	s.recordLog(ctx, integration.ID, "failed", 0, 0, service.ErrNotConfigured.Error())
@@ -285,14 +289,14 @@ func (s *Service) getOwned(ctx context.Context, actor permissions.AuthContext, i
 }
 
 // validateSyncURLs recursively validates URL-valued config fields against SSRF.
-func validateSyncURLs(integration *model.Integration, log *slog.Logger) error {
+func validateSyncURLs(integration *model.Integration, log *slog.Logger, allowedCIDRs []string) error {
 	var config any
 	if err := json.Unmarshal([]byte(integration.Config), &config); err != nil {
 		return fmt.Errorf("invalid integration config JSON: %w", err)
 	}
 	secConfig := security.SecurityConfig{
 		SSRFBlockPrivateIPs: true,
-		SSRFAllowedCIDRs:    []string{},
+		SSRFAllowedCIDRs:    allowedCIDRs,
 	}
 	var walk func(key string, v any) error
 	walk = func(key string, v any) error {

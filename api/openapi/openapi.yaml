@@ -26,7 +26,6 @@ tags:
   - name: system
 security:
   - sessionCookie: []
-  - bearerAuth: []
 paths:
   /health:
     get:
@@ -612,23 +611,23 @@ paths:
   /api/v1/auth/login:
     post: { tags: [auth], summary: Authenticate and set HttpOnly session cookie, security: [], responses: { '200': { description: Signed in }, '401': { description: Invalid credentials }, '429': { description: Rate limited } } }
   /api/v1/auth/register:
-    post: { tags: [auth], summary: Register user (gated by CRM_ALLOW_REGISTRATION), security: [], responses: { '201': { description: Created }, '403': { description: Registration disabled }, '409': { description: Email exists } } }
+    post: { tags: [auth], summary: Register user (gated by CRM_ALLOW_REGISTRATION), security: [], responses: { '201': { description: Created }, '400': { description: Invalid input or email already exists }, '403': { description: Registration disabled } } }
   /api/v1/auth/logout:
     post: { tags: [auth], summary: End session and clear cookie, security: [], responses: { '200': { description: Logged out } } }
   /api/v1/auth/me:
     get: { tags: [auth], summary: Return current authenticated account, responses: { '200': { description: Current user }, '401': { description: Unauthorized } } }
   /api/v1/admin/settings/password:
-    post: { tags: [auth], summary: Change current user password and revoke active tokens, responses: { '200': { description: Password updated }, '401': { description: Invalid current password } } }
+    post: { tags: [auth], summary: Change current user password and revoke active tokens, responses: { '200': { description: Password updated }, '400': { description: Invalid current password or weak new password } } }
   /metrics:
     get: { tags: [system], summary: Prometheus text exposition metrics (block externally at reverse proxy), security: [], responses: { '200': { description: Metrics } } }
   /api/v1/search:
-    get: { tags: [system], summary: Global FTS5 search across CRM records, parameters: [{ $ref: '#/components/parameters/Query' }, { $ref: '#/components/parameters/Limit' }], responses: { '200': { description: Search results } } }
+    get: { tags: [system], summary: Global FTS5 search across CRM records, parameters: [{ $ref: '#/components/parameters/Query' }, { $ref: '#/components/parameters/Limit' }, { name: entities, in: query, schema: { type: string }, description: Comma-separated subset of companies,contacts,leads,deals,tasks,projects }], responses: { '200': { description: Search results }, '400': { description: Invalid entity or limit } } }
   /api/v1/dashboard/metrics:
-    get: { tags: [system], summary: Workspace dashboard metrics and insights, responses: { '200': { description: Dashboard metrics } } }
+    get: { tags: [system], summary: Workspace dashboard metrics and insights, parameters: [{ name: day, in: query, schema: { type: string, format: date } }], responses: { '200': { description: Dashboard metrics } } }
   /api/v1/leads/{id}/convert:
     post: { tags: [leads], summary: Atomically convert lead into contact, company, and deal, parameters: [{ $ref: '#/components/parameters/Id' }], responses: { '200': { description: Converted }, '409': { description: Lead already converted } } }
   /api/v1/tasks/{id}/complete:
-    post: { tags: [tasks], summary: Mark task completed, parameters: [{ $ref: '#/components/parameters/Id' }], responses: { '200': { description: Completed } } }
+    post: { tags: [tasks], summary: Mark task completed, parameters: [{ $ref: '#/components/parameters/Id' }], responses: { '204': { description: Completed } } }
   /api/v1/companies/export: { get: { tags: [companies], summary: Export companies CSV, responses: { '200': { description: CSV } } } }
   /api/v1/companies/import: { post: { tags: [companies], summary: Import companies CSV, responses: { '200': { description: Import summary } } } }
   /api/v1/contacts/export: { get: { tags: [contacts], summary: Export contacts CSV, responses: { '200': { description: CSV } } } }
@@ -674,20 +673,24 @@ paths:
   /api/v1/webhooks/create: { post: { tags: [automation], summary: Create webhook, responses: { '201': { description: Created } } } }
   /api/v1/webhooks/{id}: { get: { tags: [automation], summary: Get webhook, responses: { '200': { description: Webhook } } }, patch: { tags: [automation], summary: Update webhook, responses: { '200': { description: Updated } } }, delete: { tags: [automation], summary: Archive webhook, responses: { '204': { description: Archived } } } }
   /api/v1/webhooks/{id}/test: { post: { tags: [automation], summary: Send signed test delivery, responses: { '204': { description: Delivered } } } }
+  /api/v1/mail/oauth/config:
+    get: { tags: [mail], summary: Read Google OAuth configuration status (never returns secret), responses: { '200': { description: OAuth config metadata }, '403': { description: Forbidden } } }
+    post: { tags: [mail], summary: Save encrypted workspace Google OAuth Client ID and Secret, responses: { '200': { description: Saved metadata }, '400': { description: Validation error }, '403': { description: Forbidden } } }
+    delete: { tags: [mail], summary: Remove workspace Google OAuth credentials, responses: { '204': { description: Deleted }, '403': { description: Forbidden } } }
   /api/v1/mail/oauth/providers: { get: { tags: [mail], summary: List mail OAuth providers, responses: { '200': { description: Providers } } } }
   /api/v1/mail/oauth/connect: { post: { tags: [mail], summary: Begin mail OAuth PKCE flow (requires integrations:write), responses: { '200': { description: Authorization URL } } } }
   /api/v1/mail/oauth/callback: { get: { tags: [mail], summary: Mail OAuth callback, security: [], responses: { '302': { description: Redirect to inbox } } } }
   /api/v1/mail/connections: { get: { tags: [mail], summary: List IMAP mail connections, responses: { '200': { description: Connections } } } }
   /api/v1/mail/connections/create: { post: { tags: [mail], summary: Create IMAP connection, responses: { '201': { description: Created } } } }
   /api/v1/mail/connections/{id}: { get: { tags: [mail], summary: Get connection, responses: { '200': { description: Connection } } }, patch: { tags: [mail], summary: Update connection, responses: { '200': { description: Updated } } }, delete: { tags: [mail], summary: Delete connection, responses: { '204': { description: Deleted } } } }
-  /api/v1/mail/connections/{id}/test: { post: { tags: [mail], summary: Test IMAP login, responses: { '200': { description: OK } } } }
+  /api/v1/mail/connections/{id}/test: { post: { tags: [mail], summary: Test IMAP login, responses: { '204': { description: OK } } } }
   /api/v1/mail/sync: { post: { tags: [mail], summary: Trigger workspace inbox poll, responses: { '200': { description: Started } } } }
   /api/v1/inbox: { get: { tags: [mail], summary: List inbound messages, responses: { '200': { description: Messages page } } } }
   /api/v1/inbox/{id}: { get: { tags: [mail], summary: Get inbound message, responses: { '200': { description: Message } } }, patch: { tags: [mail], summary: Update flags or link CRM record, responses: { '200': { description: Updated } } } }
   /t/o/{token}: { get: { tags: [mail], summary: Record email open pixel, security: [], responses: { '200': { description: GIF pixel } } } }
   /t/c/{token}: { get: { tags: [mail], summary: Record email click redirect, security: [], responses: { '302': { description: Redirect } } } }
-  /mcp: { post: { tags: [mcp], summary: MCP Streamable HTTP endpoint (92 tools), responses: { '200': { description: JSON-RPC result }, '401': { description: Unauthorized } } } }
-  /api/v1/mcp: { post: { tags: [mcp], summary: MCP Streamable HTTP endpoint (session or Bearer auth), responses: { '200': { description: JSON-RPC result }, '401': { description: Unauthorized } } } }
+  /mcp: { post: { tags: [mcp], summary: MCP Streamable HTTP endpoint (92 tools), security: [{ sessionCookie: [] }, { bearerAuth: [] }], responses: { '200': { description: JSON-RPC result }, '401': { description: Unauthorized } } } }
+  /api/v1/mcp: { post: { tags: [mcp], summary: MCP Streamable HTTP endpoint (session or Bearer auth), security: [{ sessionCookie: [] }, { bearerAuth: [] }], responses: { '200': { description: JSON-RPC result }, '401': { description: Unauthorized } } } }
   /.well-known/oauth-protected-resource: { get: { tags: [oauth], summary: RFC 9728 protected resource metadata, security: [], responses: { '200': { description: Metadata } } } }
   /.well-known/oauth-authorization-server: { get: { tags: [oauth], summary: RFC 8414 authorization server metadata, security: [], responses: { '200': { description: Metadata } } } }
   /oauth/register: { post: { tags: [oauth], summary: Dynamic Client Registration, responses: { '201': { description: Registered client } } } }
@@ -713,12 +716,16 @@ paths:
   /api/v1/admin/agents: { get: { tags: [admin], summary: Admin agent stats, responses: { '200': { description: Stats } } } }
   /api/v1/admin/mcp/stats: { get: { tags: [admin], summary: MCP tool stats (alias), responses: { '200': { description: Stats } } } }
   /api/v1/admin/mcp/calls: { get: { tags: [admin], summary: MCP tool calls (alias), responses: { '200': { description: Calls } } } }
+  /api/v1/admin/deployment/status: { get: { tags: [admin], summary: Get runtime version and host updater deployment status/logs (operator), responses: { '200': { description: Status }, '403': { description: Forbidden } } } }
+  /api/v1/admin/deployment/check: { post: { tags: [admin], summary: Check Git remote and GitHub Releases for updates (operator), responses: { '200': { description: Check result }, '403': { description: Forbidden } } } }
+  /api/v1/admin/deployment/update: { post: { tags: [admin], summary: Trigger host-side one-click application update (operator), responses: { '202': { description: Update started }, '403': { description: Forbidden }, '409': { description: Update already running } } } }
+  /api/v1/releases: { get: { tags: [system], summary: Cached GitHub Releases and bundled CHANGELOG.md feed, responses: { '200': { description: Release feed snapshot } } } }
   /api/v1/admin/backup/download: { get: { tags: [admin], summary: Download atomic VACUUM INTO backup snapshot, responses: { '200': { description: SQLite DB file } } } }
   /api/v1/admin/backup/import: { post: { tags: [admin], summary: Restore workspace CRM records from SQLite upload, responses: { '200': { description: Restored } } } }
   /api/v1/agents: { get: { tags: [agents], summary: List agents, responses: { '200': { description: Agents page } } } }
   /api/v1/agents/create: { post: { tags: [agents], summary: Create agent, responses: { '201': { description: Created } } } }
   /api/v1/agents/{id}: { get: { tags: [agents], summary: Get agent, responses: { '200': { description: Agent } } }, patch: { tags: [agents], summary: Update agent, responses: { '200': { description: Updated } } }, delete: { tags: [agents], summary: Archive or delete agent, responses: { '204': { description: Removed } } } }
-  /api/v1/agents/{id}/restore: { post: { tags: [agents], summary: Restore archived agent, responses: { '200': { description: Restored } } } }
+  /api/v1/agents/{id}/restore: { patch: { tags: [agents], summary: Restore archived agent, responses: { '200': { description: Restored } } } }
   /api/v1/api-keys: { get: { tags: [agents], summary: List API keys, responses: { '200': { description: Keys page } } } }
   /api/v1/api-keys/create: { post: { tags: [agents], summary: Create API key (human session only), responses: { '201': { description: Created } } } }
   /api/v1/api-keys/mcp-key: { post: { tags: [agents], summary: Create MCP API key (human session only), responses: { '201': { description: Created } } } }
@@ -742,7 +749,6 @@ components:
       required: true
       schema:
         type: string
-        format: uuid
     Query:
       name: q
       in: query
@@ -1081,11 +1087,11 @@ components:
         archived_at: {type: string, format: date-time, nullable: true}
     DealCreate:
       type: object
-      required: [name, pipeline_id, stage_id, currency]
+      required: [name, pipeline_id, stage_id]
       properties:
         name: {type: string}
-        pipeline_id: {type: string, format: uuid}
-        stage_id: {type: string, format: uuid}
+        pipeline_id: {type: string}
+        stage_id: {type: string}
         amount: {type: integer}
         currency: {type: string}
         probability: {type: integer}

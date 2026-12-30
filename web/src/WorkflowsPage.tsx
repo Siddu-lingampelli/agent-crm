@@ -73,11 +73,11 @@ function WorkflowEditor({ workflow, onClose, onSaved }: { workflow: Workflow | n
     if (status === 'active' && !steps.length) validation.steps = 'Add at least one step before activating.';
     const savedSteps = steps.map((step, index) => {
       let value: Record<string, unknown> = {};
-      if (!step.name.trim()) validation[step.id] = 'Enter a step name.';
+      if (!step.name.trim()) validation[`${step.id}:name`] = 'Enter a step name.';
       try {
         value = objectConfig(step.config);
       } catch {
-        validation[step.id] = 'Enter a valid JSON object for this step.';
+        validation[`${step.id}:config`] = 'Enter a valid JSON object for this step.';
       }
       return { ...step, name: step.name.trim(), config: value, order: index };
     });
@@ -160,7 +160,7 @@ function WorkflowEditor({ workflow, onClose, onSaved }: { workflow: Workflow | n
                       <button type="button" className="p-1 text-red-600" disabled={saving} onClick={() => setSteps((previous) => previous.filter((v) => v.id !== step.id))} aria-label={`Remove step ${index + 1}`}><X size={13} /></button>
                     </div>
                   </div>
-                  <FormField label="Step name" error={errors[step.id]} required>
+                  <FormField label="Step name" error={errors[`${step.id}:name`]} required>
                     <Input value={step.name} onChange={(event) => updateStep(step.id, { name: event.target.value })} placeholder="Step name" disabled={saving} />
                   </FormField>
                   <FormField label="Step type">
@@ -168,7 +168,7 @@ function WorkflowEditor({ workflow, onClose, onSaved }: { workflow: Workflow | n
                       {Object.entries(stepTypes).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
                     </Select>
                   </FormField>
-                  <FormField label="Config (JSON)">
+                  <FormField label="Config (JSON)" error={errors[`${step.id}:config`]}>
                     <Textarea value={step.config} onChange={(event) => updateStep(step.id, { config: event.target.value })} rows={2} className="font-mono text-xs" disabled={saving} />
                   </FormField>
                 </div>

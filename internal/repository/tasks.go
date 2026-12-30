@@ -167,8 +167,8 @@ func taskFilters(opts TaskListOptions) (string, []any) {
 	conditions = append(conditions, "archived_at IS NULL")
 
 	if opts.Query != "" {
-		conditions = append(conditions, "(title LIKE ? OR description LIKE ?)")
-		term := "%" + strings.TrimSpace(opts.Query) + "%"
+		conditions = append(conditions, "(title LIKE ? ESCAPE '\\' OR description LIKE ? ESCAPE '\\')")
+		term := "%" + escapeLike(strings.TrimSpace(opts.Query)) + "%"
 		args = append(args, term, term)
 	}
 	if opts.Status != "" {

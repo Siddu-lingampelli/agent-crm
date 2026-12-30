@@ -704,6 +704,7 @@ export function Badge({ children, variant = 'default', size = 'md', dot = false,
 // Status badge helper
 export function getStatusBadge(status: string): BadgeProps['variant'] {
   const statusMap: Record<string, BadgeProps['variant']> = {
+    active: 'success',
     success: 'primary',
     inactive: 'neutral',
     won: 'primary',

@@ -2,6 +2,7 @@
 package httpserver
 
 import (
+	"log/slog"
 	"net/http"
 	"strconv"
 
@@ -14,7 +15,11 @@ import (
 // CompanyHandler wraps the company service for HTTP.
 type CompanyHandler struct {
 	svc *companies.Service
+	log *slog.Logger
 }
+
+// SetLogger attaches a structured logger for unexpected company errors.
+func (h *CompanyHandler) SetLogger(log *slog.Logger) { h.log = log }
 
 // NewCompanyHandler returns a handler for company endpoints.
 func NewCompanyHandler(svc *companies.Service) *CompanyHandler {
@@ -70,14 +75,28 @@ func (h *CompanyHandler) List(w http.ResponseWriter, r *http.Request) {
 		Status: r.URL.Query().Get("status"),
 	}
 	if v := r.URL.Query().Get("is_client"); v != "" {
-		b, _ := strconv.ParseBool(v)
+		b, err := strconv.ParseBool(v)
+		if err != nil {
+			jsonutil.Error(w, http.StatusBadRequest, "validation_failed", "invalid is_client parameter")
+			return
+		}
 		in.IsClient = &b
 	}
 	if v := r.URL.Query().Get("limit"); v != "" {
-		in.Limit, _ = strconv.Atoi(v)
+		n, err := strconv.Atoi(v)
+		if err != nil {
+			jsonutil.Error(w, http.StatusBadRequest, "validation_failed", "invalid limit parameter")
+			return
+		}
+		in.Limit = n
 	}
 	if v := r.URL.Query().Get("offset"); v != "" {
-		in.Offset, _ = strconv.Atoi(v)
+		n, err := strconv.Atoi(v)
+		if err != nil {
+			jsonutil.Error(w, http.StatusBadRequest, "validation_failed", "invalid offset parameter")
+			return
+		}
+		in.Offset = n
 	}
 	in.Sort = r.URL.Query().Get("sort")
 	in.Order = r.URL.Query().Get("order")
@@ -142,6 +161,9 @@ func (h *CompanyHandler) handleError(w http.ResponseWriter, err error) {
 	case msg == "not found":
 		jsonutil.Error(w, http.StatusNotFound, "not_found", msg)
 	default:
+		if h.log != nil {
+			h.log.Error("company request failed", "error", err)
+		}
 		jsonutil.Error(w, http.StatusInternalServerError, "internal_error", "internal error")
 	}
 }

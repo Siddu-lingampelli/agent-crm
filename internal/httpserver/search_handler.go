@@ -33,23 +33,51 @@ func (h *SearchHandler) Search(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	query := r.URL.Query().Get("q")
-	if query == "" {
-		jsonutil.Write(w, http.StatusOK, search.SearchResponse{Results: nil, Total: 0, Query: "", Limit: 10})
-		return
-	}
-
+	query := strings.TrimSpace(r.URL.Query().Get("q"))
 	limit := 10
 	if v := r.URL.Query().Get("limit"); v != "" {
-		limit, _ = strconv.Atoi(v)
+		n, err := strconv.Atoi(v)
+		if err != nil {
+			jsonutil.Error(w, http.StatusBadRequest, "validation_failed", "invalid limit parameter")
+			return
+		}
+		limit = n
 	}
 	if limit <= 0 || limit > 50 {
 		limit = 10
 	}
+	if query == "" {
+		jsonutil.Write(w, http.StatusOK, search.SearchResponse{Results: []search.SearchResult{}, Total: 0, Query: "", Limit: limit})
+		return
+	}
 
+	allowedEntities := map[string]bool{
+		"companies": true, "contacts": true, "leads": true,
+		"deals": true, "tasks": true, "projects": true,
+	}
 	entities := []string{"companies", "contacts", "leads", "deals", "tasks", "projects"}
-	if v := r.URL.Query().Get("entities"); v != "" {
-		entities = strings.Split(v, ",")
+	if v := strings.TrimSpace(r.URL.Query().Get("entities")); v != "" {
+		seen := map[string]bool{}
+		parsed := []string{}
+		for _, part := range strings.Split(v, ",") {
+			e := strings.ToLower(strings.TrimSpace(part))
+			if e == "" {
+				continue
+			}
+			if !allowedEntities[e] {
+				jsonutil.Error(w, http.StatusBadRequest, "validation_failed", "unknown search entity: "+e)
+				return
+			}
+			if !seen[e] {
+				seen[e] = true
+				parsed = append(parsed, e)
+			}
+		}
+		if len(parsed) == 0 {
+			jsonutil.Error(w, http.StatusBadRequest, "validation_failed", "at least one valid entity is required")
+			return
+		}
+		entities = parsed
 	}
 
 	opts := search.SearchOptions{

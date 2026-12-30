@@ -14,7 +14,7 @@ var ErrTooLarge = errors.New("payload exceeds max body size")
 
 // MaxBodyBytes caps decoded request bodies defensively; callers apply their
 // own stricter limits. This is a backstop against accidental unbounded reads.
-const MaxBodyBytes = 8 << 20 // 8 MiB backstop
+const MaxBodyBytes = 10 << 20 // 10 MiB backstop (matches CRM_SECURITY_MAX_REQUEST_BODY default)
 
 // Write encodes v as JSON with the given status. It never panics on unwritable
 // values and always emits a consistent content type.

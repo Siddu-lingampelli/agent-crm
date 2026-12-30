@@ -36,7 +36,7 @@ func TestBackupImportStagesUploadOutsideDatabaseDir(t *testing.T) {
 	if strings.Contains(body, "mainDB.Conn(") || strings.Contains(body, "h.db.SQL().Conn(") {
 		t.Fatal("BackupImport ATTACHes on the shared connection pool; use a dedicated handle so import_db is not visible to concurrent requests")
 	}
-	if !strings.Contains(body, `importHandle, err := sql.Open("sqlite", importURL.String())`) {
+	if !strings.Contains(body, `importHandle, err := sql.Open("sqlite", importURI)`) {
 		t.Fatal("expected a dedicated import handle rather than a pooled connection")
 	}
 }

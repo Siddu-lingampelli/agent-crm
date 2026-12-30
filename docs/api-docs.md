@@ -1,5 +1,7 @@
 # TORQ API Documentation
 
+> **Authoritative Reference Note:** The canonical, verified endpoint specification is [`api/openapi/openapi.yaml`](../api/openapi/openapi.yaml). Some examples below reflect older drafts (e.g., REST routes use `/create` suffixes and session cookies; Bearer auth applies only to `/mcp` and `/api/v1/mcp`; `/api/v1/admin/sessions` and `/auth/refresh` do not exist).
+
 ## Overview
 
 TORQ provides a RESTful API for programmatic access to all resources. The API follows JSON:API conventions with some simplifications.

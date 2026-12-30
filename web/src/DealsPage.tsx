@@ -379,7 +379,7 @@ export function DealsPage() {
       }
       fetchDeals();
     } catch (err: unknown) {
-      if (err instanceof ApiError && err.status === 400) toastError(err.message);
+      if (err instanceof ApiError && err.status >= 400 && err.status < 500) toastError(err.message);
       else toastError('Failed to save deal');
     } finally {
       setSubmitLoading(false);
@@ -909,6 +909,9 @@ export function DealsPage() {
               </FormField>
               <FormField label="Currency">
                 <Select value={formData.currency} onChange={(e) => setFormData({ ...formData, currency: e.target.value })}>
+                  {formData.currency && !currencyOptions.some((opt) => opt.value === formData.currency) && (
+                    <option value={formData.currency}>{formData.currency}</option>
+                  )}
                   {currencyOptions.map((opt) => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
                 </Select>
               </FormField>

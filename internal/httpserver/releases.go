@@ -91,6 +91,8 @@ type ReleaseFeed struct {
 	lastCheckedAt time.Time
 	lastError     string
 	changelog     []ChangelogEntry
+	bgWG          sync.WaitGroup
+	bgCancel      context.CancelFunc
 }
 
 // NewReleaseFeed builds a cached GitHub Releases + CHANGELOG.md feed.
@@ -137,21 +139,31 @@ func (f *ReleaseFeed) loadChangelog() {
 	f.mu.Unlock()
 }
 
-// StartAutoCheck performs an initial background check and polls every 30 minutes until ctx ends.
+// StartAutoCheck performs an initial background check and polls every 30 minutes until ctx ends or Stop is called.
 func (f *ReleaseFeed) StartAutoCheck(ctx context.Context) {
 	if f.interval <= 0 {
 		return
 	}
+	f.mu.Lock()
+	if f.bgCancel != nil {
+		f.mu.Unlock()
+		return
+	}
+	runCtx, cancel := context.WithCancel(ctx)
+	f.bgCancel = cancel
+	f.bgWG.Add(1)
+	f.mu.Unlock()
 	go func() {
+		defer f.bgWG.Done()
 		run := func() {
-			checkCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+			checkCtx, cancel := context.WithTimeout(runCtx, 15*time.Second)
 			defer cancel()
-			if err := f.Refresh(checkCtx, false); err != nil && ctx.Err() == nil {
+			if err := f.Refresh(checkCtx, false); err != nil && runCtx.Err() == nil {
 				f.log.Warn("github release check failed", "repo", f.repo, "error", err)
 			}
 		}
 		select {
-		case <-ctx.Done():
+		case <-runCtx.Done():
 			return
 		case <-time.After(5 * time.Second):
 			run()
@@ -160,13 +172,25 @@ func (f *ReleaseFeed) StartAutoCheck(ctx context.Context) {
 		defer ticker.Stop()
 		for {
 			select {
-			case <-ctx.Done():
+			case <-runCtx.Done():
 				return
 			case <-ticker.C:
 				run()
 			}
 		}
 	}()
+}
+
+// Stop cancels the background release checker and waits for it to exit.
+func (f *ReleaseFeed) Stop() {
+	f.mu.Lock()
+	cancel := f.bgCancel
+	f.bgCancel = nil
+	f.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+	f.bgWG.Wait()
 }
 
 // Refresh fetches published GitHub Releases if the cache expired or force is true.

@@ -142,8 +142,8 @@ func auditLogFilters(opts AuditLogListOptions) (string, []any) {
 	}
 
 	if query := strings.TrimSpace(opts.Query); query != "" {
-		conditions = append(conditions, "(id LIKE ? OR actor_id LIKE ? OR actor_type LIKE ? OR action LIKE ? OR resource_type LIKE ? OR resource_id LIKE ? OR ip_address LIKE ?)")
-		term := "%" + query + "%"
+		conditions = append(conditions, "(id LIKE ? ESCAPE '\\' OR actor_id LIKE ? ESCAPE '\\' OR actor_type LIKE ? ESCAPE '\\' OR action LIKE ? ESCAPE '\\' OR resource_type LIKE ? ESCAPE '\\' OR resource_id LIKE ? ESCAPE '\\' OR ip_address LIKE ? ESCAPE '\\')")
+		term := "%" + escapeLike(query) + "%"
 		args = append(args, term, term, term, term, term, term, term)
 	}
 

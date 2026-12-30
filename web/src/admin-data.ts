@@ -27,10 +27,14 @@ export function useAdminData<T>(load: (signal: AbortSignal) => Promise<T>, key: 
   return { data: state.baseKey === key ? state.data : null, error: state.key === requestKey ? state.error : '', loading: state.key !== requestKey, updatedAt: state.baseKey === key ? state.updatedAt : null, refresh };
 }
 
-export async function loadHealth(): Promise<{ checks: HealthCheck[] }> {
-  const response = await fetch('/api/v1/admin/health', { credentials: 'include' });
-  const data = await response.json();
-  if ((response.ok || response.status === 503) && Array.isArray(data.checks)) return data;
+export async function loadHealth(signal?: AbortSignal): Promise<{ checks: HealthCheck[] }> {
+  const response = await fetch('/api/v1/admin/health', { credentials: 'include', signal });
+  const text = await response.text();
+  let data: { checks?: HealthCheck[] } | null = null;
+  if (text) {
+    try { data = JSON.parse(text) as { checks?: HealthCheck[] }; } catch { data = null; }
+  }
+  if ((response.ok || response.status === 503) && data && Array.isArray(data.checks)) return data as { checks: HealthCheck[] };
   throw new Error(response.status === 401 ? 'Your session has expired. Sign in again.' : 'Could not read system health.');
 }
 export function bytes(value: number | undefined) {

@@ -2,6 +2,8 @@
 package httpserver
 
 import (
+	"errors"
+	"io"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -141,7 +143,7 @@ func (h *LeadHandler) handleError(w http.ResponseWriter, err error) {
 		jsonutil.Error(w, http.StatusBadRequest, "validation_failed", msg)
 	case msg == "not found":
 		jsonutil.Error(w, http.StatusNotFound, "not_found", msg)
-	case msg == "lead already converted":
+	case msg == "lead already converted" || msg == "use lead conversion endpoint to convert a lead" || msg == "lead is unavailable or already converted":
 		jsonutil.Error(w, http.StatusConflict, "conflict", msg)
 	default:
 		h.log.Error("lead handler error", "error", err)
@@ -161,9 +163,11 @@ func (h *LeadHandler) Convert(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in leads.ConvertInput
-	if err := jsonutil.Decode(r, jsonutil.MaxBodyBytes, &in); err != nil {
-		jsonutil.Error(w, http.StatusBadRequest, "invalid_body", err.Error())
-		return
+	if r.ContentLength != 0 {
+		if err := jsonutil.Decode(r, jsonutil.MaxBodyBytes, &in); err != nil && !errors.Is(err, io.EOF) {
+			jsonutil.Error(w, http.StatusBadRequest, "invalid_body", err.Error())
+			return
+		}
 	}
 	out, err := h.svc.Convert(r.Context(), actor, id, in)
 	if err != nil {

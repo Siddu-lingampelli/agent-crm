@@ -1,19 +1,24 @@
 # Kubernetes manifests
 
-`deployment.yaml` contains `${VERSION}`, `${BUILD_ID}` and `${GIT_SHA}`
-placeholders. They are **not** expanded by Kubernetes — render before applying:
+Set real image tags in `k8s/kustomization.yaml` (or via `kustomize edit set image`)
+and populate `crm-secrets` using your secret manager (External Secrets, Sealed
+Secrets, or an untracked overlay) before applying:
 
 ```sh
-export VERSION=1.2.3 BUILD_ID=ci-$(date +%s) GIT_SHA=$(git rev-parse HEAD)
-kubectl kustomize k8s/ | kubectl apply -f -
-# or, without kustomize:
-envsubst < k8s/deployment.yaml | kubectl apply -f -
+cd k8s && kustomize edit set image crm=ghcr.io/yourorg/agent-crm:v0.1.0
+kubectl kustomize . | kubectl apply -f -
 ```
 
-Before first deploy, edit the `crm-secrets` Secret: set a real
-`CRM_OWNER_EMAIL`, `CRM_OWNER_PASSWORD` and `CRM_ENCRYPTION_KEY`
-(`openssl rand -hex 32`). The Ingress host `crm.yourdomain.com` and the
-cert-manager issuer must match your cluster.
+Required secrets in `crm-secrets`:
+- `CRM_OWNER_EMAIL` and `CRM_OWNER_PASSWORD` (for initial owner bootstrap)
+- `CRM_SECURITY_ADMIN_EMAILS` (comma-separated operator allowlist)
+- `CRM_OAUTH_SECRET` (at least 32 characters, e.g. `openssl rand -hex 32`)
+- `CRM_ENCRYPTION_KEY` (64 hex chars / 32 bytes, `openssl rand -hex 32`)
+
+Update the Ingress host `crm.yourdomain.com` and TLS secret to match your cluster.
+Note: `nginx.ingress.kubernetes.io/configuration-snippet` requires snippet
+annotations enabled on ingress-nginx; otherwise restrict `/metrics` at the
+network layer instead.
 
 The pod is annotated for Prometheus scraping (`prometheus.io/path: /metrics`,
 port 8080); the Go server exposes `/metrics` directly.

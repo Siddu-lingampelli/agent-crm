@@ -116,7 +116,7 @@ export function useToastActions() {
     addToast({ type: 'info', message, title, ...options });
   }, [addToast]);
 
-  return { success, error, warning, info };
+  return useMemo(() => ({ success, error, warning, info }), [success, error, warning, info]);
 }
 
 // ============================================

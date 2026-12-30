@@ -339,6 +339,9 @@ func (c Config) Validate() error {
 	if strict && c.Security.MailInsecureSkipVerify {
 		return fmt.Errorf("non-local environment %q forbids CRM_MAIL_INSECURE_SKIP_VERIFY", c.Server.Env)
 	}
+	if strict && strings.TrimSpace(os.Getenv("CRM_MAIL_ALLOW_PRIVATE_HOSTS")) == "1" {
+		return fmt.Errorf("non-local environment %q forbids CRM_MAIL_ALLOW_PRIVATE_HOSTS=1", c.Server.Env)
+	}
 	if strict && c.Security.CORSAllowCredentials {
 		for _, origin := range c.Security.CORSAllowedOrigins {
 			if isLoopbackOrUnspecifiedOrigin(origin) {

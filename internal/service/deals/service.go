@@ -57,6 +57,7 @@ type ListInput struct {
 	InactiveBefore string `json:"inactive_before"`
 	WorkspaceID    string `json:"workspace_id"`
 	Query          string `json:"q"`
+	CompanyID      string `json:"company_id"`
 	PipelineID     string `json:"pipeline_id"`
 	StageID        string `json:"stage_id"`
 	OwnerID        string `json:"owner_id"`
@@ -92,6 +93,11 @@ func (s *Service) Create(ctx context.Context, actor permissions.AuthContext, in 
 	if strings.TrimSpace(in.Name) == "" {
 		return nil, fmt.Errorf("name required")
 	}
+	now := time.Now().UTC()
+	currency := strings.ToUpper(strings.TrimSpace(in.Currency))
+	if currency == "" {
+		currency = "USD"
+	}
 	c := &model.Deal{
 		ID:               uuid.New(),
 		WorkspaceID:      actor.WorkspaceID,
@@ -99,7 +105,7 @@ func (s *Service) Create(ctx context.Context, actor permissions.AuthContext, in 
 		PipelineID:       in.PipelineID,
 		StageID:          in.StageID,
 		Amount:           in.Amount,
-		Currency:         in.Currency,
+		Currency:         currency,
 		Probability:      in.Probability,
 		ExpectedClose:    in.ExpectedClose,
 		CompanyID:        in.CompanyID,
@@ -110,9 +116,22 @@ func (s *Service) Create(ctx context.Context, actor permissions.AuthContext, in 
 		Description:      in.Description,
 		LostReason:       in.LostReason,
 		CustomFields:     in.CustomFields,
-		CreatedAt:        time.Now().UTC(),
-		UpdatedAt:        time.Now().UTC(),
+		CreatedAt:        now,
+		UpdatedAt:        now,
 		CreatedBy:        actor.ActorID,
+	}
+	if c.StageID != "" && c.PipelineID != "" {
+		if cat, prob, serr := s.repo.StageMeta(ctx, c.StageID, c.PipelineID); serr == nil {
+			if in.Probability == 0 {
+				c.Probability = prob
+			}
+			switch cat {
+			case "won":
+				c.WonAt = &now
+			case "lost":
+				c.LostAt = &now
+			}
+		}
 	}
 	if err := s.repo.Create(ctx, c); err != nil {
 		return nil, fmt.Errorf("create deal: %w", err)
@@ -146,6 +165,7 @@ func (s *Service) List(ctx context.Context, actor permissions.AuthContext, in Li
 		InactiveBefore: in.InactiveBefore,
 		WorkspaceID:    actor.WorkspaceID,
 		Query:          in.Query,
+		CompanyID:      in.CompanyID,
 		PipelineID:     in.PipelineID,
 		StageID:        in.StageID,
 		OwnerID:        in.OwnerID,

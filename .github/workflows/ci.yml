@@ -38,7 +38,9 @@ jobs:
         run: go test -race -count=1 ./...
 
       - name: Build
-        run: go build -o bin/crm ./cmd/crm
+        run: |
+          go build -o bin/crm ./cmd/crm
+          go build -o bin/torq-updater ./cmd/updater
 
   frontend:
     name: Frontend (Web)

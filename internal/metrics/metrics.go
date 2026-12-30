@@ -6,6 +6,7 @@ package metrics
 
 import (
 	"bufio"
+	"context"
 	"fmt"
 	"net"
 	"net/http"
@@ -138,6 +139,23 @@ func (w *statusWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
 	return nil, nil, fmt.Errorf("hijack not supported")
 }
 
+type routeLabelKey struct{}
+
+type routeLabel struct {
+	pattern string
+}
+
+// SetRoutePattern records the matched ServeMux pattern on the request context
+// so metrics middleware observes it even when inner middlewares clone *http.Request.
+func SetRoutePattern(ctx context.Context, pattern string) {
+	if pattern == "" {
+		return
+	}
+	if rl, ok := ctx.Value(routeLabelKey{}).(*routeLabel); ok && rl != nil {
+		rl.pattern = pattern
+	}
+}
+
 // Middleware records request counts and durations by method, route pattern
 // and status code.
 func (r *Registry) Middleware(next http.Handler) http.Handler {
@@ -145,13 +163,18 @@ func (r *Registry) Middleware(next http.Handler) http.Handler {
 		r.inFlight.Add(1)
 		defer r.inFlight.Add(-1)
 		start := time.Now()
+		rl := &routeLabel{}
+		req = req.WithContext(context.WithValue(req.Context(), routeLabelKey{}, rl))
 		sw := &statusWriter{ResponseWriter: w}
 		next.ServeHTTP(sw, req)
 		status := sw.status
 		if status == 0 {
 			status = http.StatusOK
 		}
-		route := req.Pattern
+		route := rl.pattern
+		if route == "" {
+			route = req.Pattern
+		}
 		if route == "" {
 			route = "unmatched"
 		}

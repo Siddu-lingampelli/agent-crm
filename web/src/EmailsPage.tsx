@@ -169,9 +169,9 @@ function ComposeEditor({
           ) : (
             <>
               <FormField label="To" error={errors.to} required>
-                <Input value={fields.to} onChange={(e) => update('to', e.target.value)} placeholder="name@company.com" autoComplete="off" disabled={saving} />
+                <Input value={fields.to} onChange={(e) => update('to', e.target.value)} placeholder="name@company.com" autoComplete="off" disabled={saving || Boolean(approvedDraftId)} />
               </FormField>
-              {!!templates.length && !editor.email && (
+              {!!templates.length && !editor.email && !approvedDraftId && (
                 <FormField label="Template">
                   <Select
                     defaultValue=""
@@ -199,7 +199,7 @@ function ComposeEditor({
           )}
 
           <FormField label="Subject" error={errors.subject} required>
-            <Input value={fields.subject} onChange={(e) => update('subject', e.target.value)} placeholder="Subject" disabled={saving} />
+            <Input value={fields.subject} onChange={(e) => update('subject', e.target.value)} placeholder="Subject" disabled={saving || Boolean(approvedDraftId)} />
           </FormField>
 
           <FormField label="Message" error={errors.body} required>

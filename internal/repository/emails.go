@@ -255,8 +255,8 @@ func emailFilters(opts EmailListOptions) (string, []any) {
 	}
 
 	if query := strings.TrimSpace(opts.Query); query != "" {
-		conditions = append(conditions, "(subject LIKE ? OR to_addr LIKE ? OR body LIKE ?)")
-		term := "%" + query + "%"
+		conditions = append(conditions, "(subject LIKE ? ESCAPE '\\' OR to_addr LIKE ? ESCAPE '\\' OR body LIKE ? ESCAPE '\\')")
+		term := "%" + escapeLike(query) + "%"
 		args = append(args, term, term, term)
 	}
 

@@ -21,6 +21,24 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fts_projects USING fts5(
 );
 
 -- +goose Down
+DROP TRIGGER IF EXISTS trg_projects_ad;
+DROP TRIGGER IF EXISTS trg_projects_au;
+DROP TRIGGER IF EXISTS trg_projects_ai;
+DROP TRIGGER IF EXISTS trg_tasks_ad;
+DROP TRIGGER IF EXISTS trg_tasks_au;
+DROP TRIGGER IF EXISTS trg_tasks_ai;
+DROP TRIGGER IF EXISTS trg_deals_ad;
+DROP TRIGGER IF EXISTS trg_deals_au;
+DROP TRIGGER IF EXISTS trg_deals_ai;
+DROP TRIGGER IF EXISTS trg_leads_ad;
+DROP TRIGGER IF EXISTS trg_leads_au;
+DROP TRIGGER IF EXISTS trg_leads_ai;
+DROP TRIGGER IF EXISTS trg_contacts_ad;
+DROP TRIGGER IF EXISTS trg_contacts_au;
+DROP TRIGGER IF EXISTS trg_contacts_ai;
+DROP TRIGGER IF EXISTS trg_companies_ad;
+DROP TRIGGER IF EXISTS trg_companies_au;
+DROP TRIGGER IF EXISTS trg_companies_ai;
 DROP TABLE IF EXISTS fts_projects;
 DROP TABLE IF EXISTS fts_tasks;
 DROP TABLE IF EXISTS fts_deals;

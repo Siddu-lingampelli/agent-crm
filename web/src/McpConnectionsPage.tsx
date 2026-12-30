@@ -220,9 +220,16 @@ export function McpConnectionsPage() {
           confidential: regConfidential,
         }),
       });
-      const data = await res.json();
+      const raw = await res.text();
+      let data: { client_id?: string; client_secret?: string; error_description?: string; message?: string } = {};
+      if (raw) {
+        try { data = JSON.parse(raw) as typeof data; } catch { data = {}; }
+      }
       if (!res.ok) {
         throw new Error(data?.error_description || data?.message || 'Failed to register OAuth client');
+      }
+      if (!data.client_id) {
+        throw new Error('Server returned an invalid OAuth client response');
       }
       setRegResult({ client_id: data.client_id, client_secret: data.client_secret });
       success(`OAuth client "${regName.trim()}" registered`);
@@ -511,12 +518,12 @@ export function McpConnectionsPage() {
                       </td>
                       <td>
                         <div className={styles.scopeList}>
-                          {c.scopes.map((s) => <span key={s} className={styles.scopeTag}>{s}</span>)}
+                          {(c.scopes ?? []).map((s) => <span key={s} className={styles.scopeTag}>{s}</span>)}
                         </div>
                       </td>
                       <td>
                         <div className={styles.uris}>
-                          {c.redirect_uris.map((u) => <code key={u} className={styles.monoCode}>{u}</code>)}
+                          {(c.redirect_uris ?? []).map((u) => <code key={u} className={styles.monoCode}>{u}</code>)}
                         </div>
                       </td>
                       <td>{formatTime(c.created_at)}</td>
@@ -583,7 +590,7 @@ export function McpConnectionsPage() {
                         <td><code className={styles.monoCode}>{t.user_id.slice(0, 12)}…</code></td>
                         <td>
                           <div className={styles.scopeList}>
-                            {t.scopes.map((s) => <span key={s} className={styles.scopeTag}>{s}</span>)}
+                            {(t.scopes ?? []).map((s) => <span key={s} className={styles.scopeTag}>{s}</span>)}
                           </div>
                         </td>
                         <td>

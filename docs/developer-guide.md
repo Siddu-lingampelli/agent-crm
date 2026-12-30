@@ -1,5 +1,7 @@
 # TORQ Developer Guide
 
+> **Authoritative Reference Note:** Some legacy sections mention tools not used in this repository (`sqlc`, `oapi-codegen`, `mockery`, `axios`, Zustand, TanStack Query, Zod, `main`/`develop` branches). Actual stack: Go `1.27.5`, hand-written SQL on `modernc.org/sqlite`, embedded `goose` migrations, React `19` + Vite `8` + `oxlint`, default branch `master`. See [`README.md`](../README.md) and [`CONTRIBUTING.md`](../CONTRIBUTING.md).
+
 ## Overview
 
 This guide covers setting up a development environment, project structure, coding standards, and contribution workflow for TORQ.

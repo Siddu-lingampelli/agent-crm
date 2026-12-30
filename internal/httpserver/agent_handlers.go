@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"crm.local/internal/jsonutil"
+	"crm.local/internal/security"
 	"crm.local/internal/service/agents"
 )
 
@@ -16,8 +17,12 @@ type AgentHandler struct {
 	// throttle bounds credential-returning endpoints: revealing or rotating an
 	// API key hands out a bearer credential, so an attacker with a valid session
 	// must not be able to grind these paths. Password change already had this.
-	throttle *credentialThrottle
+	throttle       *credentialThrottle
+	trustedProxies []string
 }
+
+// SetTrustedProxies configures trusted proxies for reveal/rotate IP throttling.
+func (h *AgentHandler) SetTrustedProxies(proxies []string) { h.trustedProxies = proxies }
 
 // NewAgentHandler returns a handler for agent endpoints.
 func NewAgentHandler(svc *agents.Service) *AgentHandler {
@@ -295,7 +300,7 @@ func (h *AgentHandler) RevealApiKey(w http.ResponseWriter, r *http.Request) {
 	actor := getAuth(r)
 	// This returns a bearer credential, so it is throttled like the password
 	// change path rather than running unthrottled behind a single scope check.
-	if !h.throttle.allow(actor.ActorID, peerIP(r)) {
+	if !h.throttle.allow(actor.ActorID, security.ClientIP(r, h.trustedProxies)) {
 		w.Header().Set("Retry-After", "1")
 		jsonutil.Error(w, http.StatusTooManyRequests, "rate_limited", "too many key reveal attempts")
 		return
@@ -321,7 +326,7 @@ func (h *AgentHandler) RotateApiKey(w http.ResponseWriter, r *http.Request) {
 	}
 	actor := getAuth(r)
 	// Rotation returns a new bearer credential, so it is throttled too.
-	if !h.throttle.allow(actor.ActorID, peerIP(r)) {
+	if !h.throttle.allow(actor.ActorID, security.ClientIP(r, h.trustedProxies)) {
 		w.Header().Set("Retry-After", "1")
 		jsonutil.Error(w, http.StatusTooManyRequests, "rate_limited", "too many key rotation attempts")
 		return

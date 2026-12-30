@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -383,5 +384,55 @@ func TestExtractChangelogSectionFallbackToUnreleased(t *testing.T) {
 	got := extractChangelogSection(md, "v0.1.0-3-gabcdef1")
 	if !strings.Contains(got, "Unreleased feature") || strings.Contains(got, "example.com") {
 		t.Fatalf("unexpected fallback extract: %q", got)
+	}
+}
+
+func TestRollbackResetsGitBeforeRestartingPreviousContainer(t *testing.T) {
+	fr := newDefaultRunner()
+	fr.upErr = errors.New("boom on restart")
+	u, err := NewUpdater(testConfig(t), fr, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := u.StartUpdate(false); err != nil {
+		t.Fatal(err)
+	}
+	u.Wait()
+	fr.mu.Lock()
+	resetIdx, rollbackUpIdx := -1, -1
+	upCount := 0
+	for i, c := range fr.calls {
+		cmd := c.Name + " " + strings.Join(c.Args, " ")
+		if strings.HasPrefix(cmd, "git reset --keep ") && resetIdx == -1 {
+			resetIdx = i
+		}
+		if strings.Contains(cmd, "compose") && strings.Contains(cmd, "up -d --no-deps") {
+			upCount++
+			if upCount == 2 {
+				rollbackUpIdx = i
+			}
+		}
+	}
+	fr.mu.Unlock()
+	if resetIdx == -1 || rollbackUpIdx == -1 || resetIdx > rollbackUpIdx {
+		t.Fatalf("expected git reset --keep before rollback compose up, got resetIdx=%d rollbackUpIdx=%d", resetIdx, rollbackUpIdx)
+	}
+}
+
+func TestCollectSecretsReadsRepoDotEnv(t *testing.T) {
+	dir := t.TempDir()
+	envSecret := "supersecretkeyfromcrmdotenv123456"
+	if err := os.WriteFile(filepath.Join(dir, ".env"), []byte("CRM_ENCRYPTION_KEY="+envSecret+"\nPUBLIC_VAR=notsecret\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	secrets := collectSecrets("tokentokentoken", dir)
+	found := false
+	for _, s := range secrets {
+		if s == envSecret {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("expected .env secret to be included in redaction list, got %v", secrets)
 	}
 }

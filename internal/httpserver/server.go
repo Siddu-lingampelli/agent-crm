@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"crm.local/internal/jsonutil"
+	"crm.local/internal/metrics"
+	"crm.local/internal/security"
 )
 
 // Server is a thin wrapper over net/http that enforces request
@@ -170,16 +172,43 @@ func (s *Server) ServeStatic(prefix, fsPath string) {
 	})
 }
 
-func redactLogPath(path string) string {
-	switch {
-	case strings.HasPrefix(path, "/t/o/"):
-		return "/t/o/[redacted]"
-	case strings.HasPrefix(path, "/t/c/"):
-		return "/t/c/[redacted]"
-	case strings.HasPrefix(path, "/api/v1/mcp/tokens/"):
-		return "/api/v1/mcp/tokens/[redacted]"
-	default:
-		return path
+func redactLogPath(path string) string { return security.RedactLogPath(path) }
+
+type panicTrackWriter struct {
+	http.ResponseWriter
+	wroteHeader bool
+}
+
+func (w *panicTrackWriter) WriteHeader(code int) {
+	w.wroteHeader = true
+	w.ResponseWriter.WriteHeader(code)
+}
+
+func (w *panicTrackWriter) Write(b []byte) (int, error) {
+	w.wroteHeader = true
+	return w.ResponseWriter.Write(b)
+}
+
+func (w *panicTrackWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+
+// RecoverMiddleware recovers non-abort panics without corrupting committed responses.
+func RecoverMiddleware(log *slog.Logger) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			tw := &panicTrackWriter{ResponseWriter: w}
+			defer func() {
+				if rec := recover(); rec != nil {
+					if rec == http.ErrAbortHandler {
+						panic(rec)
+					}
+					log.Error("panic recovered", "error", rec, "path", redactLogPath(r.URL.Path), "stack", string(debug.Stack()))
+					if !tw.wroteHeader {
+						jsonutil.Error(tw, http.StatusInternalServerError, "internal_error", "internal server error")
+					}
+				}
+			}()
+			next.ServeHTTP(tw, r)
+		})
 	}
 }
 
@@ -198,14 +227,20 @@ func (s *Server) publicMiddleware(next http.Handler) http.Handler {
 	}
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		tw := &panicTrackWriter{ResponseWriter: w}
 		defer func() {
 			if rec := recover(); rec != nil {
+				if rec == http.ErrAbortHandler {
+					panic(rec)
+				}
 				s.log.Error("panic recovered", "error", rec, "path", redactLogPath(r.URL.Path), "stack", string(debug.Stack()))
-				jsonutil.Error(w, http.StatusInternalServerError, "internal_error", "internal server error")
+				if !tw.wroteHeader {
+					jsonutil.Error(tw, http.StatusInternalServerError, "internal_error", "internal server error")
+				}
 			}
 		}()
 		s.log.Info("incoming request", "method", r.Method, "path", redactLogPath(r.URL.Path))
-		next.ServeHTTP(w, r)
+		next.ServeHTTP(tw, r)
 	})
 }
 
@@ -220,6 +255,7 @@ func (s *Server) Handler() http.Handler {
 		// Check if the request matches any public route pattern
 		_, pattern := s.publicMux.Handler(r)
 		if pattern != "" {
+			metrics.SetRoutePattern(r.Context(), pattern)
 			s.publicMux.ServeHTTP(w, r)
 			return
 		}
@@ -227,12 +263,14 @@ func (s *Server) Handler() http.Handler {
 		// Check if the request matches any protected route pattern
 		_, protectedPattern := s.mux.Handler(r)
 		if protectedPattern != "" {
+			metrics.SetRoutePattern(r.Context(), protectedPattern)
 			protectedHandler.ServeHTTP(w, r)
 			return
 		}
 
 		// If no protected route matches, try static files
 		if s.staticHandler != nil {
+			metrics.SetRoutePattern(r.Context(), "static")
 			s.staticHandler.ServeHTTP(w, r)
 			return
 		}

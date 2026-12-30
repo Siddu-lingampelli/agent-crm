@@ -25,6 +25,7 @@ type Pool struct {
 	log        *slog.Logger
 	mu         sync.Mutex
 	closed     bool
+	stopped    bool
 	queue      chan job
 	done       chan struct{}
 	ctx        context.Context
@@ -98,11 +99,12 @@ func (p *Pool) Enqueue(ctx context.Context, name string, run func(context.Contex
 	if p.closed {
 		return errors.New("job pool is closed")
 	}
+	p.enqueued.Add(1)
 	select {
 	case p.queue <- job{name: name, run: run}:
-		p.enqueued.Add(1)
 		return nil
 	default:
+		p.enqueued.Add(-1)
 		return errors.New("job queue is full")
 	}
 }
@@ -120,11 +122,12 @@ func (p *Pool) EnqueueErr(ctx context.Context, name string, run func(context.Con
 	if p.closed {
 		return errors.New("job pool is closed")
 	}
+	p.enqueued.Add(1)
 	select {
 	case p.queue <- job{name: name, runErr: run}:
-		p.enqueued.Add(1)
 		return nil
 	default:
+		p.enqueued.Add(-1)
 		return errors.New("job queue is full")
 	}
 }
@@ -140,6 +143,10 @@ func (p *Pool) Counters() (enqueued, completed, failed int64) {
 }
 func (p *Pool) Shutdown(ctx context.Context) {
 	p.mu.Lock()
+	if p.stopped {
+		p.mu.Unlock()
+		return
+	}
 	if !p.closed {
 		p.closed = true
 		close(p.queue)
@@ -158,8 +165,17 @@ func (p *Pool) Shutdown(ctx context.Context) {
 			p.log.Warn("job pool shutdown timed out with workers still running")
 		}
 	}
+	p.mu.Lock()
+	p.stopped = true
+	p.mu.Unlock()
 }
 func (p *Pool) Close() error {
+	p.mu.Lock()
+	if p.stopped {
+		p.mu.Unlock()
+		return nil
+	}
+	p.mu.Unlock()
 	p.cancel()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()

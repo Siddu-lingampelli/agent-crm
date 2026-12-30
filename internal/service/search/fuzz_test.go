@@ -71,7 +71,9 @@ func FuzzSearchQuery(f *testing.F) {
 				Scopes:      []string{"companies:read", "contacts:read", "leads:read", "deals:read", "tasks:read", "projects:read"},
 			},
 		}
-		// Should not panic, should handle gracefully
-		_, _ = svc.Search(context.Background(), opts)
+		// Should not panic or return FTS5 syntax errors for arbitrary input.
+		if _, err := svc.Search(context.Background(), opts); err != nil {
+			t.Fatalf("search failed for query %q: %v", query, err)
+		}
 	})
 }

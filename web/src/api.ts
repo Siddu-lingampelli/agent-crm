@@ -106,6 +106,15 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
         message = text.slice(0, 200);
       }
     }
+    if (
+      response.status === 401 &&
+      typeof window !== 'undefined' &&
+      !relativePath.startsWith('/auth/') &&
+      !['/login', '/signup', '/'].includes(window.location.pathname)
+    ) {
+      const next = encodeURIComponent(window.location.pathname + window.location.search + window.location.hash);
+      window.location.assign(`/login?next=${next}`);
+    }
     throw new ApiError(response.status, message);
   }
 

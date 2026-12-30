@@ -235,7 +235,7 @@ export function WebhooksPage() {
       void fetchWebhooks();
     } catch (err: unknown) {
       const e = err as { status?: number; message?: string };
-      if (e?.status === 400) toastError(e.message || 'Validation failed');
+      if (typeof e?.status === 'number' && e.status >= 400 && e.status < 500) toastError(e.message || 'Validation failed');
       else toastError('Failed to save webhook');
     } finally {
       setSubmitLoading(false);

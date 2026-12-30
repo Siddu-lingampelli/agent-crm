@@ -367,8 +367,9 @@ type Updater struct {
 	state   PersistedState
 	logs    []LogLine
 	nextIdx int
-	running bool
-	bgWG    sync.WaitGroup
+	running  bool
+	checking bool
+	bgWG     sync.WaitGroup
 }
 
 func NewUpdater(cfg Config, runner commandRunner, log *slog.Logger) (*Updater, error) {
@@ -385,29 +386,44 @@ func NewUpdater(cfg Config, runner commandRunner, log *slog.Logger) (*Updater, e
 		cfg:     cfg,
 		runner:  runner,
 		log:     log,
-		secrets: collectSecrets(cfg.Token),
+		secrets: collectSecrets(cfg.Token, cfg.RepoDir),
 	}
 	u.loadPersisted()
 	return u, nil
 }
 
-func collectSecrets(token string) []string {
+func collectSecrets(token, repoDir string) []string {
 	seen := map[string]struct{}{}
 	add := func(v string) {
-		v = strings.TrimSpace(v)
+		v = strings.TrimSpace(strings.Trim(v, `"'`))
 		if len(v) >= 8 {
 			seen[v] = struct{}{}
 		}
 	}
+	isSecretKey := func(k string) bool {
+		uk := strings.ToUpper(k)
+		return strings.Contains(uk, "SECRET") || strings.Contains(uk, "TOKEN") || strings.Contains(uk, "PASSWORD") || strings.Contains(uk, "ENCRYPTION_KEY") || strings.Contains(uk, "API_KEY")
+	}
 	add(token)
 	for _, entry := range os.Environ() {
 		k, v, ok := strings.Cut(entry, "=")
-		if !ok {
-			continue
-		}
-		uk := strings.ToUpper(k)
-		if strings.Contains(uk, "SECRET") || strings.Contains(uk, "TOKEN") || strings.Contains(uk, "PASSWORD") || strings.Contains(uk, "ENCRYPTION_KEY") || strings.Contains(uk, "API_KEY") {
+		if ok && isSecretKey(k) {
 			add(v)
+		}
+	}
+	if repoDir != "" {
+		if raw, err := os.ReadFile(filepath.Join(repoDir, ".env")); err == nil {
+			for _, line := range strings.Split(string(raw), "\n") {
+				line = strings.TrimSpace(line)
+				if line == "" || strings.HasPrefix(line, "#") {
+					continue
+				}
+				line = strings.TrimPrefix(line, "export ")
+				k, v, ok := strings.Cut(line, "=")
+				if ok && isSecretKey(strings.TrimSpace(k)) {
+					add(v)
+				}
+			}
 		}
 	}
 	out := make([]string, 0, len(seen))
@@ -514,7 +530,7 @@ func (u *Updater) appendLog(step, stream, text string) {
 		u.logs = u.logs[len(u.logs)-maxLogLines:]
 	}
 	// Persist log file periodically or on system events to avoid heavy IO on verbose builds.
-	if stream == "system" || len(u.logs)%25 == 0 {
+	if stream == "system" || u.nextIdx%25 == 0 {
 		u.writeLogFileLocked()
 	}
 }
@@ -638,11 +654,17 @@ func prependHistory(hist []DeploymentRecord, rec DeploymentRecord) []DeploymentR
 
 func (u *Updater) Check(ctx context.Context) (StatusResponse, error) {
 	u.mu.Lock()
-	if u.running {
+	if u.running || u.checking {
 		u.mu.Unlock()
 		return StatusResponse{}, errUpdateInProgress
 	}
+	u.checking = true
 	u.mu.Unlock()
+	defer func() {
+		u.mu.Lock()
+		u.checking = false
+		u.mu.Unlock()
+	}()
 
 	curSHA, err := u.runner.Output(ctx, u.cfg.RepoDir, nil, "git", "rev-parse", "HEAD")
 	if err != nil {
@@ -661,7 +683,7 @@ func (u *Updater) Check(ctx context.Context) (StatusResponse, error) {
 		return StatusResponse{}, fmt.Errorf("resolve %s: %w", remoteRef, err)
 	}
 	latestVer, _ := u.runner.Output(ctx, u.cfg.RepoDir, nil, "git", "describe", "--tags", "--always", latestSHA)
-	if latestVer == "" {
+	if latestVer == "" || !safeNameRe.MatchString(latestVer) {
 		latestVer = shortSHA(latestSHA)
 	}
 	var commitsBehind int
@@ -758,10 +780,11 @@ var errUpdateInProgress = errors.New("an update is already in progress")
 
 func (u *Updater) StartUpdate(force bool) (DeploymentRecord, error) {
 	u.mu.Lock()
-	if u.running {
+	if u.running || u.checking {
 		u.mu.Unlock()
 		return DeploymentRecord{}, errUpdateInProgress
 	}
+	u.secrets = collectSecrets(u.cfg.Token, u.cfg.RepoDir)
 	id := randomID()
 	rec := DeploymentRecord{
 		ID:        id,
@@ -833,7 +856,22 @@ func (u *Updater) runUpdate(id string, force bool) {
 		u.appendLog(step, "system", "ERROR: "+msg)
 		u.updateStep(step, "failed", msg)
 		rolledBack := false
+		gitResetFailed := false
 		var rollbackErrs []string
+
+		// Restore Git checkout first so container rollback uses the previous docker-compose.yml.
+		if pulled && prevSHA != "" {
+			u.appendLog("rollback", "system", "Restoring Git checkout to "+shortSHA(prevSHA)+" with git reset --keep...")
+			if _, err := u.runner.Output(ctx, u.cfg.RepoDir, nil, "git", "reset", "--keep", prevSHA); err != nil {
+				gitResetFailed = true
+				rollbackErrs = append(rollbackErrs, fmt.Sprintf("git reset --keep %s: %v", shortSHA(prevSHA), err))
+			} else {
+				u.appendLog("rollback", "system", "Git checkout restored to "+shortSHA(prevSHA)+".")
+				if !restarted {
+					rolledBack = true
+				}
+			}
+		}
 
 		if restarted && prevImageID != "" {
 			u.appendLog("rollback", "system", "Starting automatic rollback to previous container image...")
@@ -858,21 +896,9 @@ func (u *Updater) runUpdate(id string, force bool) {
 			} else if err := u.waitHealthy(ctx, "rollback"); err != nil {
 				rollbackErrs = append(rollbackErrs, fmt.Sprintf("previous container health check: %v", err))
 			} else {
-				rolledBack = true
+				rolledBack = !gitResetFailed
 				u.updateStep("restart", "rolled_back", "Restored previous container image.")
 				u.appendLog("rollback", "system", "Rollback succeeded; previous container is healthy.")
-			}
-		}
-
-		if pulled && prevSHA != "" {
-			u.appendLog("rollback", "system", "Restoring Git checkout to "+shortSHA(prevSHA)+" with git reset --keep...")
-			if _, err := u.runner.Output(ctx, u.cfg.RepoDir, nil, "git", "reset", "--keep", prevSHA); err != nil {
-				rollbackErrs = append(rollbackErrs, fmt.Sprintf("git reset --keep %s: %v", shortSHA(prevSHA), err))
-			} else {
-				u.appendLog("rollback", "system", "Git checkout restored to "+shortSHA(prevSHA)+".")
-				if !restarted {
-					rolledBack = true
-				}
 			}
 		}
 
@@ -1035,15 +1061,21 @@ func (u *Updater) runUpdate(id string, force bool) {
 		return
 	}
 	if prevMounts != "" {
-		newContainerID, _ := u.runner.Output(ctx, u.cfg.RepoDir, nil, "docker", u.composeArgs("ps", "-q", u.cfg.ComposeService)...)
-		if newContainerID != "" {
-			newMounts, _ := u.runner.Output(ctx, u.cfg.RepoDir, nil, "docker", "inspect", "--format", "{{range .Mounts}}{{.Type}}:{{.Name}}:{{.Destination}}\n{{end}}", newContainerID)
-			newMounts = normalizeMounts(newMounts)
-			if newMounts != prevMounts {
-				failWithRollback("verify", "Volume mounts changed unexpectedly after container restart.")
-				return
+		newContainerID, idErr := u.runner.Output(ctx, u.cfg.RepoDir, nil, "docker", u.composeArgs("ps", "-q", u.cfg.ComposeService)...)
+		if idErr != nil || newContainerID == "" {
+			u.appendLog("verify", "system", "WARNING: could not resolve updated container ID to re-verify mounts.")
+		} else {
+			newMounts, mErr := u.runner.Output(ctx, u.cfg.RepoDir, nil, "docker", "inspect", "--format", "{{range .Mounts}}{{.Type}}:{{.Name}}:{{.Destination}}\n{{end}}", newContainerID)
+			if mErr != nil {
+				u.appendLog("verify", "system", "WARNING: could not inspect updated container mounts: "+mErr.Error())
+			} else {
+				newMounts = normalizeMounts(newMounts)
+				if newMounts != prevMounts {
+					failWithRollback("verify", "Volume mounts changed unexpectedly after container restart.")
+					return
+				}
+				u.appendLog("verify", "system", "Persistent volume mounts verified unchanged.")
 			}
-			u.appendLog("verify", "system", "Persistent volume mounts verified unchanged.")
 		}
 	}
 	caddyStatus := u.checkCaddy(ctx)
@@ -1057,7 +1089,7 @@ func (u *Updater) runUpdate(id string, force bool) {
 	u.saveLocked()
 	u.mu.Unlock()
 	verifyMsg := "Application is healthy and serving traffic."
-	if caddyStatus != "" && !strings.HasPrefix(caddyStatus, "active") {
+	if caddyStatus != "" && (!strings.HasPrefix(caddyStatus, "active") || strings.Contains(caddyStatus, "proxy_unreachable")) {
 		verifyMsg = "Application is healthy; Caddy warning: " + caddyStatus
 	}
 	u.updateStep("verify", "succeeded", verifyMsg)
@@ -1203,7 +1235,11 @@ func (u *Updater) Handler() http.Handler {
 			Force bool `json:"force"`
 		}
 		if r.Body != nil {
-			_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&body)
+			dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
+			if err := dec.Decode(&body); err != nil && !errors.Is(err, io.EOF) {
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON body"})
+				return
+			}
 		}
 		rec, err := u.StartUpdate(body.Force)
 		if errors.Is(err, errUpdateInProgress) {

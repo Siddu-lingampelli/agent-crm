@@ -157,8 +157,8 @@ func calendarFilters(opts CalendarListOptions) (string, []any) {
 	}
 
 	if opts.Query != "" {
-		conditions = append(conditions, `(title LIKE ? OR description LIKE ? OR location LIKE ?)`)
-		term := "%" + strings.TrimSpace(opts.Query) + "%"
+		conditions = append(conditions, `(title LIKE ? ESCAPE '\' OR description LIKE ? ESCAPE '\' OR location LIKE ? ESCAPE '\')`)
+		term := "%" + escapeLike(strings.TrimSpace(opts.Query)) + "%"
 		args = append(args, term, term, term)
 	}
 

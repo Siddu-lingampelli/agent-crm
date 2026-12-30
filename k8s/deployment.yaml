@@ -73,12 +73,13 @@ metadata:
   namespace: crm
 type: Opaque
 stringData:
-  CRM_OWNER_EMAIL: "admin@yourdomain.com"
-  CRM_OWNER_PASSWORD: "CHANGE_ME_ON_FIRST_DEPLOY"
-  CRM_OAUTH_SECRET: "GENERATE_WITH_OPENSSL_RAND_HEX_32"
-  CRM_SECURITY_ADMIN_EMAILS: "admin@yourdomain.com"
-  CRM_ENCRYPTION_KEY: "GENERATE_WITH_OPENSSL_RAND_HEX_32"
-  GRAFANA_PASSWORD: "CHANGE_ME"
+  # Replace all empty values via your secret manager before applying.
+  # Production boot fails closed when required values are missing or invalid.
+  CRM_OWNER_EMAIL: ""
+  CRM_OWNER_PASSWORD: ""
+  CRM_OAUTH_SECRET: ""
+  CRM_SECURITY_ADMIN_EMAILS: ""
+  CRM_ENCRYPTION_KEY: ""
 
 ---
 # PersistentVolumeClaim for database
@@ -104,7 +105,7 @@ metadata:
   namespace: crm
   labels:
     app: crm
-    version: "${VERSION}"
+    version: "0.1.0"
 spec:
   replicas: 1
   strategy:
@@ -116,7 +117,7 @@ spec:
     metadata:
       labels:
         app: crm
-        version: "${VERSION}"
+        version: "0.1.0"
       annotations:
         prometheus.io/scrape: "true"
         prometheus.io/port: "8080"
@@ -284,10 +285,10 @@ spec:
     - from:
         - namespaceSelector:
             matchLabels:
-              name: ingress-nginx
+              kubernetes.io/metadata.name: ingress-nginx
         - namespaceSelector:
             matchLabels:
-              name: monitoring
+              kubernetes.io/metadata.name: monitoring
       ports:
         - protocol: TCP
           port: 8080
@@ -298,6 +299,8 @@ spec:
           port: 53
         - protocol: UDP
           port: 53
+        - protocol: TCP
+          port: 80
         - protocol: TCP
           port: 443
         - protocol: TCP

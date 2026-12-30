@@ -178,8 +178,14 @@ func (r *MailRepository) UpdateConnection(ctx context.Context, c *model.MailConn
 
 // DeleteConnection removes a connection (cascades to inbound messages).
 func (r *MailRepository) DeleteConnection(ctx context.Context, workspaceID, id string) error {
-	_, err := r.db.ExecContext(ctx, `DELETE FROM mail_connections WHERE id = ? AND workspace_id = ?`, id, workspaceID)
-	return err
+	res, err := r.db.ExecContext(ctx, `DELETE FROM mail_connections WHERE id = ? AND workspace_id = ?`, id, workspaceID)
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err == nil && n == 0 {
+		return fmt.Errorf("not found")
+	}
+	return nil
 }
 
 // SetConnectionEnabled toggles a connection and records an error note.
@@ -362,8 +368,8 @@ func (r *MailRepository) ListInbound(ctx context.Context, opts InboundListOption
 		args = append(args, opts.RelatedID)
 	}
 	if q := strings.TrimSpace(opts.Query); q != "" {
-		where = append(where, "(subject LIKE ? OR from_addr LIKE ? OR from_name LIKE ? OR body_text LIKE ?)")
-		like := "%" + q + "%"
+		where = append(where, "(subject LIKE ? ESCAPE '\\' OR from_addr LIKE ? ESCAPE '\\' OR from_name LIKE ? ESCAPE '\\' OR body_text LIKE ? ESCAPE '\\')")
+		like := "%" + escapeLike(q) + "%"
 		args = append(args, like, like, like, like)
 	}
 	w := " WHERE " + strings.Join(where, " AND ")

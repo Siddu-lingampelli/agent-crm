@@ -72,6 +72,7 @@ func (h *DealHandler) List(w http.ResponseWriter, r *http.Request) {
 		CloseBefore:    r.URL.Query().Get("close_before"),
 		InactiveBefore: r.URL.Query().Get("inactive_before"),
 		Query:          r.URL.Query().Get("q"),
+		CompanyID:      r.URL.Query().Get("company_id"),
 		PipelineID:     r.URL.Query().Get("pipeline_id"),
 		StageID:        r.URL.Query().Get("stage_id"),
 		OwnerID:        r.URL.Query().Get("owner_id"),

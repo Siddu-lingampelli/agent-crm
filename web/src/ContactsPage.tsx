@@ -252,7 +252,7 @@ export function ContactsPage() {
       }
       fetchContacts();
     } catch (err: unknown) {
-      if (err instanceof ApiError && err.status === 400) toastError(err.message);
+      if (err instanceof ApiError && err.status >= 400 && err.status < 500) toastError(err.message);
       else toastError('Failed to save contact');
     } finally {
       setSubmitLoading(false);

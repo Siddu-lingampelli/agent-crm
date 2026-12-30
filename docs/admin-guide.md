@@ -1,5 +1,7 @@
 # TORQ Admin Guide
 
+> **Authoritative Reference Note:** Some legacy sections below describe aspirational or outdated features (e.g., `/app/logs/*.log`, `CRM_SERVER_ENV`, rolling K8s upgrades, SQLCipher, 5 Grafana dashboards, `/api/v1/admin/sessions`, `/api/v1/admin/gc`). For current runtime behavior, rely on [`README.md`](../README.md), [`docs/one-click-update.md`](one-click-update.md), `docker-compose.yml`, `k8s/deployment.yaml`, and [`api/openapi/openapi.yaml`](../api/openapi/openapi.yaml).
+
 ## Overview
 
 This guide covers administration, configuration, and operational tasks for the TORQ system.

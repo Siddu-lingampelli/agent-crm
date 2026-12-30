@@ -1,873 +1,594 @@
 # TORQ CRM — Complete End-to-End Technical Audit & Review
 
-- **Repository:** https://github.com/Siddu-lingampelli/agent-crm (`a:\claude code\clones\agent-crm`)
-- **Branch / Commit:** `master` @ `6394ca5` (`docs: add Apache 2.0 license, badges, and MCP client config`)
-- **Tracked Files:** 301 files (working tree clean before and during audit)
-- **Audit Date:** 2026-12-27
-- **Audit Scope:** Read-only full-stack technical audit (Go backend, SQLite/migrations/FTS5, REST API/OpenAPI, MCP server/OAuth 2.1, auth/security, React/TypeScript frontend, deployment/monitoring/CI, documentation, tests, and end-to-end workflows). **Zero project source files modified.**
+- **Repository:** `https://github.com/Siddu-lingampelli/agent-crm`
+- **Local Workspace:** `a:\claude code\clones\agent-crm`
+- **Branch / Commit Audited:** `master` @ `9f87652` (`fix(ci,web): fix unconfigured toast, version drift, and warnings`)
+- **Audit Date:** 2026-12-31
+- **Audit Mode:** Strictly read-only — zero source code, configuration, database, test, or Git history modifications. Pre-existing unstaged deletion `D TORQ_CRM_COMPLETE_TECHNICAL_AUDIT.md` was preserved without reverting; this new report replaces the output file requested in Section 19.
 
 ---
 
 ## 1. Executive Summary
 
-TORQ CRM is a self-hosted, single-process modular-monolith CRM built with Go (`1.27.4`), SQLite (`modernc.org/sqlite` + WAL + FTS5 + Goose migrations), an embedded **Model Context Protocol (MCP)** Streamable HTTP server (92 registered tools, stateless JSON mode), OAuth 2.1 + PKCE, and a React 19 / TypeScript / Vite 8 frontend.
+TORQ CRM is a self-hosted, agent-first CRM built with a Go `1.27.5` backend, pure-Go SQLite (`modernc.org/sqlite v1.60.1`) with WAL mode and FTS5, a React `19.3` + TypeScript `~7.0` + Vite `8.3` SPA, an embedded MCP Streamable HTTP server (`github.com/modelcontextprotocol/go-sdk v1.8.0`) exposing **92** tools, OAuth 2.1 + PKCE, and an optional host-side VPS updater (`cmd/updater`).
 
-The core foundations show real security engineering effort: strict parameterized SQL with allowlisted `ORDER BY` clauses (zero SQL injection found), Argon2id password hashing with timing equalization, 256-bit SHA-256-hashed session tokens, AES-256-GCM credential sealing, DNS-pinned SSRF protection on outbound HTTP/IMAP/SMTP, `os.OpenRoot` static-file traversal protection, sandboxed email HTML previews (`sandbox=""` + restrictive CSP), atomic lead-conversion and email-claim transactions, and a clean Go test suite (**186 tests passed across 39 packages**, `go vet` exit 0, `staticcheck` exit 0).
+Overall security engineering fundamentals are strong: Argon2id password hashing with concurrency limits, SHA-256-hashed sessions/API keys/tokens, AES-256-GCM credential sealing (`CRM_ENCRYPTION_KEY`), fail-closed production startup checks, strict SSRF/DNS-rebinding guards with IP-pinned outbound TLS dials, `os.OpenRoot` static SPA confinement, double-submit CSRF + `http.CrossOriginProtection`, sandboxed email HTML iframes, parameterized SQL with strict `ORDER BY` allowlists, and `mail_oauth` secret isolation from generic admin/MCP settings APIs. Automated checks passed (`go vet`, `go test ./...` across 20 tested packages, `tsc -b --noEmit`, `oxlint` 0 errors / 25 warnings, `vite build`, `npm audit --omit=dev` 0 vulnerabilities, and GitHub Actions CI run `52779792639` including `-race` on Linux).
 
-However, **significant confirmed defects block safe production deployment and break core workflows**:
+However, **10 High-severity** and **36 Medium-severity** real defects remain — notably:
+1. Cross-tenant mailbox-link CSRF on the Gmail OAuth callback (`SEC-01`).
+2. `BackupImport` wiping destination workspace CRM rows before confirming `actor.WorkspaceID` exists in the uploaded backup (`DB-01`).
+3. An unbounded infinite fetch loop on `/deployment` caused by an unmemoized `useToastActions()` object (`FE-01`).
+4. Missing scopes on `/api/v1/mail/*` returning HTTP `500` instead of `403` (`API-01`).
+5. API-key agents being unable to create/update calendar events (`MCP-01`).
+6. Stubbed workflow execution actions and integration `Sync`/`Test` returning `ErrNotConfigured` (`API-02`).
+7. Deployment/infra blockers in `torq-updater` rollback ordering (`OPS-01`), `scripts/release.sh` (`OPS-02`), Kubernetes secret placeholders/labels (`OPS-03`), and default `docker-compose.yml` `nginx` port/cert crash-loops (`OPS-04`).
 
-1. **Critical CRM data-corruption/crash bug (`C-01`):** `LeadRepository.ConvertWithRelations` inserts SQL `NULL` into nullable columns that `scanCompany`, `scanContact`, and `scanDeal` scan into plain Go `string`, crashing `Get`/`List` on converted records.
-2. **Critical non-`production` multi-tenant exposure (`C-02`):** Open self-registration (`POST /api/v1/auth/register`) combined with universal `OwnerScopes()` and fail-open empty `CRM_SECURITY_ADMIN_EMAILS` lets any unauthenticated caller download the entire SQLite database when `CRM_ENV` is `development`, `staging`, or any non-`production` value.
-3. **Critical deployment boot failures (`C-03`):** `docker-compose.yml` and `k8s/deployment.yaml` fail to boot in `production` out of the box (missing `CRM_OAUTH_SECRET` and `CRM_SECURITY_ADMIN_EMAILS`, empty/placeholder `CRM_ENCRYPTION_KEY`, no `env_file: .env`).
-4. **High-severity agent/authz flaws (`H-01`, `H-02`, `H-03`):** OAuth 2.1 MCP tokens carry `ActorType: "user"` (bypassing human-only email approval gates), `mail.oauth.connect` lacks any scope check across REST/MCP/service, and MCP `admin.*` tools plus `/api/v1/status` bypass the `CRM_SECURITY_ADMIN_EMAILS` operator allowlist.
-5. **High-severity runtime/infra flaws:** Shutdown race closing SQLite before background workers/pollers exit (`H-05`), `BackupImport` cross-workspace FK and pre-lock DoS gaps (`H-06`), 24-hour workflow delay worker-pool exhaustion (`H-07`), `isAuthError` matching `"no "` (`H-08`), unbounded MCP Prometheus label cardinality (`H-09`), unauthenticated `/metrics` exposed via Nginx/Ingress (`H-10`), single shared rate-limit/login-throttle bucket behind Nginx (`H-11`), `0.0.0.0` OAuth issuer default (`H-12`), **6 reachable Go `1.27.4` stdlib vulnerabilities** fixed in `1.27.5` (`H-13`), `Dockerfile` Go `1.26.0` vs `1.27.4` + broken `scripts/release.sh` (`H-14`), non-functional monitoring/logging/NetworkPolicy (`H-15`), and broken `k8s/kustomization.yaml` + PDB (`H-16`).
+### Findings Summary (Deduplicated by Root Cause)
 
-### Findings Summary
+| Severity | Actual Findings |
+| --- | ---: |
+| Critical | 0 |
+| High | 10 |
+| Medium | 36 |
+| Low | 40 |
+| Informational | 7 |
+| **Total** | **93** |
 
-| Severity | Count |
-|---|---:|
-| Critical | 3 |
-| High | 16 |
-| Medium | 26 |
-| Low | 14 |
-| Informational | 6 |
-| **Total** | **65** |
-
-*Counts match Section 19 finding IDs 1:1. Scanner false positives (`gosec` G101/G710) are explicitly excluded from defect counts and documented in Section 13.*
+*(Confidence levels across all 93 items are stated per finding; no speculative vulnerabilities or fabricated metrics are included.)*
 
 ---
 
 ## 2. Repository Overview
 
-```text
-agent-crm/ (301 tracked files, clean working tree)
-├── api/openapi/openapi.yaml        # OpenAPI 3.x spec (v0.1.0, severely drifted)
-├── cmd/crm/main.go                 # Single-process entrypoint & local key gen
-├── cmd/imapstub/main.go            # Dev-only self-signed IMAP stub
-├── db/migrations/00001..00016.sql  # Goose migrations (embedded via //go:embed)
-├── docs/                           # 14 markdown guides + 3 README screenshots
-├── internal/
-│   ├── app/                        # DI wiring, routes, pipelines, handleMCP
-│   ├── auth/                       # Argon2id, sessions, signup, password change
-│   ├── config/                     # Env loading & validation
-│   ├── db/                         # modernc.org/sqlite URI, WAL, migrations, tx
-│   ├── httpserver/                 # HTTP mux, disk static serving, REST handlers
-│   ├── jobs/                       # Bounded in-memory worker pool
-│   ├── jsonutil/                   # Strict single-value JSON decoder/writer
-│   ├── logging/                    # slog JSON/text logger (+ unused redactors)
-│   ├── mcp/                        # go-sdk v1.8.0 Streamable HTTP + 92 tools
-│   ├── memtrack/                   # HeapSys sampler & ForceGC
-│   ├── metrics/                    # Prometheus exporter & HTTP/MCP counters
-│   ├── model/                      # Domain structs & JSON tags
-│   ├── oauthscopes/                # 34-scope vocabulary
-│   ├── permissions/                # Exact-match scope/actor/workspace authorizer
-│   ├── processmetrics/             # OS RSS reader (Linux/Windows/other)
-│   ├── repository/                 # Hand-written SQLite repositories (no sqlc)
-│   ├── security/                   # CORS, CSRF, CSP, rate limit, SSRF, AES-GCM
-│   ├── service/                    # 14 domain services (REST + MCP shared)
-│   └── uuid/                       # crypto/rand UUID & API key helpers
-├── k8s/                            # Deployment, Kustomization, README
-├── monitoring/                     # Prometheus, alerts, Loki, Promtail, Grafana
-├── nginx/                          # Reverse proxy & TLS config
-├── scripts/release.sh              # Release automation (multiple bugs)
-├── web/                            # React 19 + TS 7 + Vite 8 SPA (flat src/)
-├── base.css, tokens.css            # Tracked root duplicates (unused by web/)
-├── DESIGN.md                       # Auto-extracted Zapier home scrape
-├── PRD.md, Implementaion_Plan.md   # Planning docs (out of sync with code)
-├── CHANGELOG.md, LICENSE, README.md
-├── Dockerfile, docker-compose.yml, .env.example, .dockerignore, Makefile
-└── response.json                   # Stray committed MCP tools/list dump
-```
+Git safety baseline before audit:
+- `git status --short`: `D TORQ_CRM_COMPLETE_TECHNICAL_AUDIT.md` (873-line pre-existing unstaged deletion; no untracked files).
+- `git branch --show-current`: `master`
+- `git log -5 --oneline`:
+  - `9f87652` — `fix(ci,web): fix unconfigured toast, version drift, and warnings`
+  - `570f221` — `feat(mail): configure Google OAuth credentials from Settings`
+  - `0178536` — `feat(releases): add auto-checks, What's New, and announcements`
+  - `869c014` — `fix(deploy): fix CI encryption key, status labels, and bridge docs`
+  - `d8d5307` — `feat(deploy): add one-click VPS updater and /deployment UI`
+- Git tags / GitHub Releases: **0 tags, 0 releases**.
+
+Directory layout (301 tracked files scanned):
+- `cmd/`: `crm/` (server), `updater/` (host-side one-click updater daemon), `imapstub/` (dev loopback IMAP stub).
+- `internal/`: `app/`, `auth/`, `config/`, `db/`, `httpserver/`, `jobs/`, `jsonutil/`, `logging/`, `mcp/`, `memtrack/`, `metrics/`, `model/`, `oauthscopes/`, `permissions/`, `processmetrics/`, `repository/`, `security/`, `service/{admin,agents,calendar,companies,contacts,dashboard,deals,email,integrations,leads,mail,oauth,projects,search,tasks,webhooks,workflows}`, `uuid/`.
+- `db/migrations/`: `00001_init.sql` through `00016_security_hardening.sql`, embedded via `db/migrations/migrations.go`.
+- `api/openapi/openapi.yaml`: OpenAPI spec (`0.1.0`, 128 paths).
+- `web/`: React/TypeScript/Vite SPA (`src/` 54+ TS/TSX/CSS files, `vite.config.ts`).
+- `deploy/`: `torq-updater.service`, `updater.env.example`.
+- `k8s/`, `nginx/`, `monitoring/`, `scripts/`, `.github/workflows/{ci,release}.yml`, `.github/release.yml`, `Dockerfile`, `docker-compose.yml`, `Makefile`, `.env.example`.
+- Root docs & reports: `README.md`, `CHANGELOG.md`, `CONTRIBUTING.md`, `SECURITY.md`, `LICENSE`, `PRD.md`, `Implementaion_Plan.md`, `TORQ_CRM_GITHUB_RELEASE_SETUP_REPORT.md`, plus `docs/*.md`.
 
 ---
 
 ## 3. Actual Technology Stack
 
-| Layer | Documented Claims | Actual Implementation (Verified) |
-|---|---|---|
-| Language / Runtime | Go 1.23 (`PRD.md`), 1.26+ (`README.md`), `golang:1.26.0-alpine` (`Dockerfile`) | Go **`1.27.4`** (`go.mod:3`); cached toolchain `go1.27.4` |
-| SQLite Driver | `modernc.org/sqlite` | `modernc.org/sqlite v1.60.1` (pure Go, no CGO required) |
-| SQL Codegen | `sqlc` (`Implementaion_Plan.md`, `docs/developer-guide.md`) | **None** — hand-written `database/sql` in `internal/repository/*` |
-| Migrations | `goose` | `github.com/pressly/goose/v3 v3.29.0` (`//go:embed *.sql`) |
-| MCP SDK | MCP Streamable HTTP | `github.com/modelcontextprotocol/go-sdk v1.8.0` (stateless JSON mode) |
-| Mail | IMAP + SMTP (+ CalDAV on `HomePage.tsx`) | `emersion/go-imap v1.2.1`, `go-message v0.18.2`, `go-sasl`; **no CalDAV** |
-| Password Hashing | Argon2id iterations=3 (`PRD.md`/`Implementaion_Plan.md`) | Argon2id **`t=1`, `m=65536 KiB`, `p=4`**, 16B salt, 32B key (`internal/auth/password.go:17`) |
-| Frontend | React 19, Vite 5 (some docs), TanStack Query/Axios/Zustand/Zod | React **`19.3.1`**, TS **`~7.0.2`**, Vite **`8.3.6`**, `react-router-dom 7.18.5`, native `fetch()`, **no test runner** |
-| Styling | Astryx / StyleX / Tailwind (`web/AGENTS.md`) | Tailwind `3.4.19` + 18 plain CSS/module files; **`@astryxdesign/*`, `@stylexjs/stylex`, `framer-motion` have 0 imports** |
-| SPA Delivery | Embedded via `//go:embed` (`README.md`, `main.go`, `Makefile`) | **Served from disk** (`srv.ServeStatic("/", "web/dist")` via `os.OpenRoot`) |
-| Linting | `oxlint` + `go vet` | `oxlint ^1.90.0`, `go vet`, `staticcheck` (no `.github/workflows/ci.yml`) |
-| Infra | Docker, Compose, Nginx, K8s w/ HPA, Prometheus/Grafana/Loki | Compose + Nginx + K8s (`replicas: 1`, `Recreate`, **no HPA**, **no Role/RoleBinding**) |
+| Layer | Documented / Claimed | Actually Implemented |
+| --- | --- | --- |
+| Backend language | Go `1.27.5` (`PRD.md` still says `1.23`) | Go `1.27.5` (`go.mod:3`, `Dockerfile:22`) |
+| HTTP server | Go stdlib `net/http` | Go stdlib `http.ServeMux` + custom middleware (`internal/httpserver/server.go`) |
+| Database | SQLite WAL + FTS5 via `modernc.org/sqlite` | `modernc.org/sqlite v1.60.1` (`go.mod:12`), WAL forced & verified, 6 active + 2 unused FTS5 tables |
+| SQL codegen | `sqlc` (`docs/developer-guide.md`, `Implementaion_Plan.md`) | **NOT used** — absent from `go.mod` and codebase; all SQL hand-written |
+| Migrations | `goose` | `github.com/pressly/goose/v3 v3.29.0`, embedded `*.sql` (`goose_db_version` table) |
+| MCP server | MCP Streamable HTTP | `github.com/modelcontextprotocol/go-sdk v1.8.0`, stateless JSON mode, 92 tools |
+| Auth / OAuth | OAuth 2.1 + PKCE, Argon2id, API keys | Implemented (`golang.org/x/crypto`, HS256 JWTs, S256 PKCE, `crm_` API keys) |
+| Mail | IMAP + Gmail OAuth + SMTP | `emersion/go-imap v1.2.1`, `emersion/go-message v0.18.2`, stdlib SMTP/TLS |
+| Frontend | React + TS + Vite (`Implementaion_Plan.md` says Vite 5) | React `^19.3.1`, React Router `^7.18.5`, TS `~7.0.2`, Vite `^8.3.6`, Tailwind `^3.4.19`, `lucide-react`, `animejs ^5.0.0`, `oxlint ^1.90.0` |
+| Static serving | `//go:embed` (`Implementaion_Plan.md`) / `public/` (`release.sh`) | Disk `web/dist` served via `os.OpenRoot` (`internal/app/app.go:404`, `server.go:118`) |
+| Reverse proxy | Nginx (`docker-compose.yml`) / Caddy (`docs/one-click-update.md`) | Repo ships `nginx/` only; no Caddyfile or Compose override |
+| Versioning | `0.1.0` | `0.1.0` synced across `config.go:123`, `mcp/server.go:249`, `openapi.yaml:4`, `web/package.json:4` |
 
 ---
 
 ## 4. Architecture Assessment
 
-TORQ CRM's high-level modular-monolith architecture is **well-suited for a self-hosted single-node CRM**:
+**Verified sound design:**
+- **Zero circular dependencies** across all `cmd/` and `internal/` non-test packages; every `internal/` package has at least one importer.
+- **Shared service layer:** 89 of 92 MCP tools call the exact same domain service methods as REST handlers, inheriting permission checks, workspace isolation, validation, and FTS5 sync.
+- **Fail-closed production boundaries:** Non-local environments require `CRM_OAUTH_SECRET` (>= 32 chars), `CRM_ENCRYPTION_KEY` (non-empty), `CRM_SECURITY_ADMIN_EMAILS`, `CSRFEnabled`, `SessionCookieSecure`, non-loopback CORS origins, and `CRM_UPDATER_TOKEN` (>= 32 chars when `CRM_UPDATER_URL` is set).
+- **Bounded concurrency/memory:** `jobs.Pool` (8 workers, 256 queue, serialized close), rate-limit maps capped at 10,000 + overflow, `metrics.Registry` capped at 512 labels + overflow, `MemoryTracker` capped at 1,000 samples, `GOMEMLIMIT=128MiB` default in `cmd/crm/main.go:42-44` (`400MiB` in `Dockerfile`).
+- **Host-side updater isolation:** `torq-updater` runs outside Docker so `crm` never mounts `/var/run/docker.sock`.
 
-- **Genuine shared service layer:** REST handlers and 89 of 92 MCP tools share `internal/service/*` directly (`pipelines.*`, `mail.oauth.providers`, and `mail.sync` bypass services via `pipelineRepo` / `mail.Providers()` / `mailSvc`).
-- **Clean dependency direction:** No circular Go package dependencies found; `internal/model`, `internal/permissions`, `internal/oauthscopes`, `internal/jsonutil`, and `internal/uuid` stay focused.
-- **Single-writer fit:** Pure-Go SQLite with WAL mode and `replicas: 1` + `Recreate` matches the self-hosted constraint (though the app ignores `web/dist` embedding and splits state across disk `credentials.key` in dev).
-- **Primary architectural weaknesses:**
-  1. **Security boundary split:** Human sessions carry every scope (`OwnerScopes()`), so operator authorization depends on `AdminHandler.requireAdminScope` (`CRM_SECURITY_ADMIN_EMAILS`). That check is missing from `/api/v1/status` and all MCP `admin.*` tools (`H-03`), and disabled whenever `CRM_ENV != "production"` (`C-02`).
-  2. **Identity collapse on OAuth MCP tokens:** OAuth access tokens set `ActorType: "user"` (`H-01`), collapsing human vs AI-agent privilege separation.
-  3. **Incomplete async/worker architecture:** `internal/jobs` is an in-memory channel with no persistence, priority, retry, or DLQ, yet workflow `delay` steps hold worker slots up to 24 hours (`H-07`), and shutdown closes SQLite before background work stops (`H-05`).
-  4. **Unfinished extensibility subsystems:** Webhook dispatch, workflow triggers/actions (except `delay`), integration sync/test, activities/notes/attachments, and Customer 360 exist as schemas/UI/stubs rather than working subsystems.
+**Architectural weaknesses:**
+- **Missing layers / symmetry:** No `internal/service/pipelines` (`app/pipelines.go` and MCP call `PipelineRepository` directly); `admin_handlers.go` bypasses `internal/service/admin` and duplicates `AgentRepository.List` in raw SQL; `activities`, `notes`, and `Customer 360` are absent above the schema.
+- **Missing event bus / automation wiring:** Neither REST nor MCP CRUD mutations dispatch outbound webhooks or trigger workflows.
+- **Single SQLite `*sql.DB` pool (`MaxOpenConns=4`)** with `DEFERRED` write transactions and no reader/writer split exposes concurrent writes to `SQLITE_BUSY` (`DB-02`).
+- **Dual proxy model** (Nginx in default `docker-compose.yml` vs host Caddy documented for VPS one-click updates) lacks a Compose profile/override (`OPS-04`).
 
 ---
 
 ## 5. Go Backend Review
 
-### Lifecycle & Initialization
-- `cmd/crm/main.go`: loads config → `ensureLocalEncryptionKey` (auto-writes `credentials.key` `0600` in `development`/`local`/`test`/`""`, fails on other envs if empty without validating hex format) → ldflags overrides → `logging.New` → `signal.NotifyContext` → `app.New` → `net.Listen` → `server.Serve`.
-- **Middleware stack** (`internal/httpserver/server.go:154-213`, `internal/app/app.go:330-355`): `s.publicMiddleware` logger → `metricsReg.Middleware` → `CORSMiddleware` (short-circuits `OPTIONS` before security headers/rate limit) → `SecurityHeadersMiddleware` → `RequestSizeMiddleware` → `RateLimitMiddleware` → `TimeoutMiddleware` (context-only, no `ResponseWriter` race) → `CrossOriginMiddleware` (gated on `CSRFEnabled`!) → `CSRFMiddleware` (gated on `CSRFEnabled`) → `publicMux` → `mux` (duplicate logger → `SessionMiddleware` → `AuditMiddleware`) → `ServeStatic("/", "web/dist")`.
-- **Shutdown flaw (`H-05`):** `App.Shutdown` cancels ctx, waits up to `ShutdownTimeout` on `jobs.Shutdown` (which returns early on timeout without waiting for `<-p.done`), and immediately calls `db.Close()`. Neither `mailSvc.Stop()` nor `memTracker.Stop()` is called, and `mailSvc.Stop()` lacks a `WaitGroup`. On `server.Shutdown` failure, deferred `application.Close()` calls `jobs.Shutdown(context.Background())`, which can hang indefinitely.
-- **Partial-init cleanup (`L-06`):** If `app.New` fails after launching `jp`/`memTracker`/`mailSvc`, `defer` cancels ctx and closes `db` only (none currently return errors after that point). No custom JSON panic-recovery middleware or `http.Server.ErrorLog`.
+**Verified working:**
+- Clean `config.Load()` validation & strict environment parsing (`internal/config/config.go:142-396`, `environment.go`, `runtime_environment.go`).
+- Atomic local key creation (`O_CREATE|O_EXCL`, `0o600` in `cmd/crm/main.go:136-189`).
+- `jobs.Pool` panic recovery with stack logging and mutex-serialized `close(p.queue)` (`internal/jobs/jobs.go:70-167`).
+- `os.OpenRoot` + `filepath.Localize` static file confinement (`internal/httpserver/server.go:109-168`).
+- `AuditMiddleware` strips bodies/credentials, caps create-response capture for ID extraction, resolves `ClientIP(r, trustedProxies)`, UTF-8-safely truncates `User-Agent` to 512 bytes (`internal/httpserver/audit_middleware.go:107-161`).
+- Process memory collectors correctly handle Linux `/proc/self/status`, Windows `PROCESS_MEMORY_COUNTERS_EX`, and overflow checks (`internal/processmetrics/`).
+- HTTP server enforces `ReadHeaderTimeout: 10s`, `ReadTimeout: 15s`, `WriteTimeout: 30s`, `IdleTimeout: 60s` (`cmd/crm/main.go:79-103`).
 
-### Concurrency, Resource & Quality Findings
-- `metrics.statusWriter` lacks `Unwrap()`, `Flush()`, `Hijack()`, and a double-`WriteHeader` guard (`L-01`). Currently mitigated on `/mcp` by `Stateless: true, JSONResponse: true`.
-- `metrics.RecordMCPToolCall` stores unbounded `tool + "|" + status` map keys (`H-09`).
-- `email.Service.SetJobPool` writes `s.jobPool` without `s.mu` (`M-19`).
-- `mail.Service.PollAll` and manual `PollWorkspace` can poll/refresh the same OAuth connection concurrently (`M-14`).
-- `workflows.Repository.Update` overwrites `run_count`/`success_count`/`failure_count`/`last_run_at` from stale snapshot, racing `RecordResult`.
-- `jobs.Pool` counts only panics as `failed`, drops queued jobs silently on cancel, and `Submit()` is a no-op (`M-23`).
-- `memtrack` reports `runtime.MemStats.HeapSys` as `RSSBytes`, lacks `interval <= 0` guard, and `Stop()` panics on double-close (`M-22`).
-- `logging.New()` never wires `RedactAttr` into `slog.HandlerOptions.ReplaceAttr` (`M-26`).
-- `cmd/imapstub/main.go:77-83` mutates `mm.Messages` without a mutex (dev-only stub).
-- `ServeStatic` calls `os.OpenRoot(fsPath)` per static/404 request instead of once at startup (`I-04`).
+**Key defects (detailed in Section 19):**
+- `BE-01` (Medium): Prometheus HTTP metrics always label `route="unmatched"`.
+- `BE-02` (Medium): `logging.RedactAttr` skips non-string `slog` values including `error`.
+- `BE-03` (Medium): Panic recovery catches `http.ErrAbortHandler`, ignores committed headers, bypasses metrics.
+- `BE-04`–`BE-11` (Low): unredacted path in rate-limit logs, `CRM_ENV=""` policy drift, untracked `ReleaseFeed` goroutine, `8 MiB` vs `10 MiB` body cap, `CompanyHandler` silent bool parse & missing logger, `CRM_MAIL_INSECURE_SKIP_VERIFY` parsing drift, unused/partially wired config knobs, `jobs.Pool` counter skew & +7s shutdown overrun.
 
 ---
 
 ## 6. CRM Business Functionality Review
 
-| Feature | Backend Status | Frontend Status | Key Verified Notes & Gaps |
-|---|---|---|---|
-| **Companies** | Working (except converted NULL rows `C-01`) | Working (minor bugs) | CRUD + archive + CSV. `OwnerID` validated in `references.go`. Invalid `is_client` query param silently parsed as `false`. |
-| **Contacts** | Working (except converted NULL rows `C-01`) | Working (minor bugs) | CRUD + archive + CSV. `OwnerID` unvalidated (`H-04`). `FindDuplicate` ignores `firstName`/`lastName`, unused on Create/Import (`L-07`). |
-| **Leads** | Working (except conversion output `C-01`) | Working (minor bugs) | CRUD + archive + atomic tx conversion + CSV. `Convert` maps `"lead already converted"` to `400` instead of `409`. `Update` lets caller set/revert `status="converted"`. `company_id` missing from form. |
-| **Deals & Pipelines** | Partial | Partial | CRUD + archive + pipeline list (`GET /api/v1/pipelines`). **`deals.Update` never sets `won_at`/`lost_at` (`M-04`)**. Archived pipelines still returned/defaulted (`M-08`). CSV omits `amount` (`M-18`). |
-| **Tasks** | Working (except ref bug `H-04`) | Working | CRUD + archive + complete + CSV. `Task.ProjectID` ref check bypassed when `RelatedType="project"` (`H-04`). `AssigneeID` unvalidated. `created_by` silently ignored (safe). |
-| **Projects** | Working | Working | CRUD + archive + CSV. `OwnerID` unvalidated (`H-04`). |
-| **Calendar** | Working | Working | CRUD + archive + CSV. `MeetingURL` lacks scheme validation (`L-08`). `calendar_events.create` MCP schema omits required `end_time` (`M-02`). |
-| **Emails & Templates** | Partial | Partial | Draft CRUD, human-only approve (bypassed by OAuth `H-01`), SMTP w/ TLS+SSRF+header checks, retry. `parseAddresses` breaks quoted commas (`M-19`), stuck `queued` on enqueue error (`M-19`), `ApplyTemplate` does no variable substitution, `EmailRepository.Delete` omits `AND status='draft'` (`M-06`). |
-| **Mail / IMAP / Inbox** | Partial | Partial | IMAP sync, Google OAuth, inbox list/get/flag, click allowlist. Missing authz on `BeginOAuthConnect` (`H-02`), `isAuthError` `"no "` bug (`H-08`), no PKCE / concurrent poll race (`M-14`), `UpdateConnection` can't disable `UseTLS`, Inbox/Unread show archived (`M-24`), tracking bugs (`M-15`), Gmail OAuth cannot send SMTP (no XOAUTH2). |
-| **Dashboard** | Partial | Working | SQLite aggregates (`DashboardInsights` handles currencies + legacy timestamps). `DashboardTotals` mixes currencies & integer-truncates (`M-05`). `RecentActivity` always `[]`; `Stage.Color` always `""`; duplicate stage rows per currency (`M-05`). |
-| **Workflows** | Stub / Partial | Partial | CRUD + manual execute + **`delay` only**. All 6 `action` types, `condition`, `webhook`, `mcp_call` return `ErrNotConfigured`. Triggers (`schedule`, `event`, `webhook`) unwired. No cancel API. Delay blocks worker up to 24h (`H-07`). |
-| **Integrations** | Stub / Partial | Partial | CRUD + AES-GCM credentials + sync logs. **`Sync` and `Test` return `ErrNotConfigured`** (`M-17`). SSRF check inspects only `config["urls"]`. UI omits `last_error` and never calls `listLogs`. |
-| **Webhooks** | Stub / Partial | Partial | CRUD + SSRF + HMAC-signed `Test`. **No event dispatch anywhere**; `RecordTrigger` never called; secret fallback bug (`M-16`). |
-| **Activities / Notes / Attachments / Saved Views** | **Not Implemented** | **Not Implemented** | Tables exist in `00002_core_schema.sql`; **zero repos, services, REST routes, MCP tools, or UI pages** (`/activity` redirects to `/audit`). |
-| **Customer 360** | **Not Implemented** | **Not Implemented** | No unified Customer 360 table, endpoint, MCP tool, or page exists. |
-| **CSV Import / Export** | Partial | Partial (exports current page only) | Formula neutralization works; backend drops `deals.amount` & `leads.lead_score`, corrupts `tags`/`attendee_ids`, omits `id`/`custom_fields`, returns `500` on `ErrScopeDenied` (`M-18`). |
-| **Backup / Restore** | Partial | Partial | Workspace-scoped restore works with allowlist, but lacks FK workspace validation, `trusted_schema=OFF`, pre-lock mem cap (`H-06`), atomic backup snapshot/`no-store` (`M-26`), and UI confirmation (`M-25`). |
+| Feature | Status | Key Gaps |
+| --- | --- | --- |
+| Contacts (CRUD, search, filter, CSV) | **Partial** | `ContactRepository.FindDuplicate` unused on create/import; CSV omits `custom_fields`, swallows parse errors, caps at `100000` rows; frontend requires `last_name` + `email` while backend requires only `first_name`; no status enum check. |
+| Companies (CRUD, search, filter, CSV) | **Partial** | No dedupe; CSV omits `custom_fields` & swallows parse errors; invalid `is_client` silently becomes `false`; `CompanyHandler` has no logger. |
+| Leads (CRUD, assign, qualify, convert, CSV) | **Partial** | Atomic tx conversion works, **but** no activities/history log; `Convert` response omits created IDs; omitted deal `amount` becomes `0`; race returns `400` vs `409`; `PATCH` status to/from `converted` hits `500`; CSV allows `converted` with `NULL` `converted_at`. |
+| Deals & Pipelines | **Partial** | REST read-only for pipelines (`GET /api/v1/pipelines`); `deals.Create` skips `StageMeta` (`won_at`/`lost_at`/default `probability`) & allows empty `currency`; `company_id` filter dropped in service/handler; MCP `pipelines.create` skips stage validation. |
+| Tasks & Projects | **Working** (enum gaps) | CRUD, completion (`completed_at`), due dates, priorities, and workspace refs work; no enum allowlist on `status`/`priority`. |
+| Calendar | **Working** (agent bug + enum gaps) | RFC3339 & `end > start` validated; **broken for API-key agents** (`MCP-01`); no status enum check. |
+| Activities & Notes / Customer History | **Not Implemented** | `activities` (`00002_core_schema.sql:191`), `notes` (`:208`), and `model.Activity` (`model.go:179`) exist; zero repos/services/handlers/MCP tools/UI read or write them. Dashboard `recent_activity` is hardcoded `[]`. |
+| Customer 360 | **Not Implemented** | Zero matches for `Customer360` / `customer_360` / `customer360` in `internal/` or `web/src/`. |
+| Outbound Emails & Templates | **Partial** | Drafts, templates, human-only approval gate, SMTP TLS/SSRF guard, open/click tracking work. `Approve` sets `status="queued"` with no background queue poller (manual `/send` still required). |
+| Mail Inbox, Gmail OAuth & Tracking | **Partial** | IMAP poll, auto-link via `FindDuplicate`, SSRF checks, open-redirect allowlist, sealed `mail_oauth` UI work. Missing scopes return `500` (`API-01`), callback lacks browser cookie (`SEC-01`), PKCE verifier in-memory only, cannot unlink `related_type`, MCP `mail.oauth.providers` env-only (`MCP-02`). |
+| Dashboard Metrics & Insights | **Partial** | Real SQL aggregations, **but** `DashboardTotals` sums across currencies (`DB-07`), `PipelineStageMetric` drops `currency`/`category` (`API-08`), `RecentActivity` hardcoded empty. |
+| Workflows & Executions | **Stubbed / Broken** | CRUD + async enqueue work; **only `delay` (max 30s) executes**. Every action (`create_task`, `assign_owner`, `add_note`, `update_field`, `create_email_draft`, `notify`), `condition`, `webhook`, and `mcp_call` returns `service.ErrNotConfigured`. |
+| Integrations | **Stubbed / Broken** | CRUD + sealed creds + sync logs work; `Sync` and `Test` always fail with `service.ErrNotConfigured` (`501`). `validateSyncURLs` drops `SSRFAllowedCIDRs`. |
+| Webhooks | **Partial** | CRUD, sealed secret, HMAC-SHA256 `Test` work. No CRM event dispatcher wired; `Update` drops `SSRFAllowedCIDRs`. |
+| Agents, API Keys, MCP, OAuth 2.1 | **Working** (minor gaps) | Key sealing, reveal/rotate throttle, scope intersection, rate limits, operator allowlist fail-closed work. Minor `admin:*` scope & throttling gaps (`SEC-02`, `SEC-04`). |
+| Admin, Backup & Deployment | **Partial** | `VACUUM INTO` backup + isolated `ATTACH` restore work, **but** `BackupImport` deletes destination rows before checking backup workspace (`DB-01`); `admin_handlers.go` stubs `Workflows`/`Integrations` & zeroes CPU/disk/network; `DeploymentPage` infinite fetch loop (`FE-01`); `torq-updater` rollback order bug (`OPS-01`). |
 
 ---
 
 ## 7. REST API and OpenAPI Review
 
-### Critical Drift (`M-01`)
-`api/openapi/openapi.yaml` (`info.version: 0.1.0`, not served by the app) is severely out of sync with `internal/app/app.go`:
-- **Breaking path mismatch:** Spec declares `POST /api/v1/{companies,contacts,leads,deals,tasks,projects}`. Server registers **`POST /api/v1/{entity}/create`** (`internal/app/app.go:414,419,424,431,436,442`). Sending `POST /api/v1/companies` hits `List` and returns **`405 method_not_allowed`**.
-- **Missing security metadata:** Zero `components.securitySchemes` or `security` blocks (only `/api/v1/pipelines` mentions auth/scopes in description).
-- **Missing query parameters:** `GET /api/v1/deals` omits `category`, `close_from`, `close_before`, `inactive_before`; `GET /api/v1/tasks` omits `active_only`, `due_after`, `unscheduled`, `due_before`, `due_on`; `GET /api/v1/projects` omits `priority`.
-- **Schema/status mismatches:** `DealCreate` marks `pipeline_id`, `stage_id`, `currency` required (service requires only `name`); `Limit` says `1..200` (server silently clamps); `Id` says `format: uuid` (server accepts arbitrary strings); `400/401/403/405/500` omitted across most routes.
-- **~65+ registered routes completely absent from OpenAPI:** auth (`login`, `register`, `logout`, `me`, `admin/settings/password`), `/metrics`, `/api/v1/search`, `/api/v1/dashboard/metrics`, `/leads/{id}/convert`, `/tasks/{id}/complete`, all emails & templates, calendar, all 14 CSV export/import routes, workflows & executions, integrations & credentials/sync/test/logs, webhooks & test, mail OAuth/connections/sync/inbox & `/t/o/{token}`, `/t/c/{token}`, MCP & OAuth 2.1 (`/.well-known/*`, `/oauth/*`, `/api/v1/mcp/*`), all 15 `/api/v1/admin/*` routes, and agents/API keys.
-
-### Other REST API Observations
-- List handlers silently ignore `strconv.Atoi`/`ParseBool` errors (`?is_client=invalid` → `false`, invalid `limit`/`offset` → `0`) (`L-03`).
-- `GET /api/v1/search` returns `"results": null` when `q == ""` (`internal/httpserver/search_handler.go:39`).
-- `email-templates/{id}` (`app.go:446`) defaults unknown HTTP methods (e.g., `POST`/`PUT`) to `GetTemplate` instead of `405`.
-- `LeadHandler.Convert` returns `400` instead of `409` on already-converted lead.
-- `Admin` routes comment at `app.go:534` misleadingly says `(public for monitoring)` — they are actually on protected `s.mux`.
-- `app.go:394` mounts user `ChangePassword` under `/api/v1/admin/settings/password`.
-- `internal/httpserver/server.go:191-200` method-mismatch fallback behavior (`404` vs `405` on method-constrained Go 1.27 ServeMux patterns): **NEEDS VERIFICATION**.
+Programmatic comparison of `internal/app/app.go` (**133** registered route patterns) vs `api/openapi/openapi.yaml` (**128** defined paths, version `0.1.0`):
+- **In OpenAPI but missing from `app.go`:** `0`.
+- **In `app.go` but missing from OpenAPI (5 paths / 7 operations):**
+  - `GET /api/v1/admin/deployment/status`
+  - `POST /api/v1/admin/deployment/check`
+  - `POST /api/v1/admin/deployment/update`
+  - `GET /api/v1/mail/oauth/config`
+  - `POST /api/v1/mail/oauth/config`
+  - `DELETE /api/v1/mail/oauth/config`
+  - `GET /api/v1/releases`
+- **Method / status mismatches:**
+  - `/api/v1/agents/{id}/restore` (`openapi.yaml:721`): spec `post`, handler `PATCH` only (`405` on `POST`).
+  - `/api/v1/auth/register` (`openapi.yaml:615`): spec `409`, actual `400 registration_failed`.
+  - `/api/v1/admin/settings/password` (`openapi.yaml:621`): spec `401`, actual `400 validation_failed`.
+  - `/api/v1/tasks/{id}/complete` (`openapi.yaml:630`): spec `200`, actual `204`.
+  - `/api/v1/mail/connections/{id}/test` (`openapi.yaml:683`): spec `200`, actual `204`.
+  - `/api/v1/admin/{workflows,integrations,agents}` (`openapi.yaml:711-713`): spec claims "stats"; actual returns empty stubs or raw-SQL list.
+- **Undocumented query params:** `/search` (`entities`), `/dashboard/metrics` (`day`), `/deals` (`category`, `close_from`, `close_before`, `inactive_before`), `/tasks` (`active_only`, `due_after`, `unscheduled`, `due_before`, `due_on`), `/projects` (`priority`), filter/sort/pagination params on `/calendar`, `/inbox`, `/agents`, `/api-keys`, `/integrations`, `/admin/audit`, and `?action=delete` on `/agents/{id}` & `/api-keys/{id}`.
+- **Schema / security drift:** `Id` param specifies `format: uuid` despite `"pipeline_default_<uuid>"` / `"stage_discovery_<uuid>"` and non-UUID MCP client/token IDs; `DealCreate` requires `pipeline_id`, `stage_id`, `currency` (service allows empty `currency`); `TaskCreate` exposes ignored `created_by`; top-level `security: [sessionCookie, bearerAuth]` implies Bearer works on REST endpoints, though `SessionMiddleware` restricts Bearer auth to `/mcp` & `/api/v1/mcp` only.
 
 ---
 
 ## 8. MCP Server and AI Agent Integration Review
 
-### Transport & Authentication (`internal/mcp/server.go`, `internal/app/app.go:770-820`)
-- Uses `github.com/modelcontextprotocol/go-sdk v1.8.0` with `StreamableHTTPOptions{Stateless: true, JSONResponse: true}` — **no server-side session map / session leaks**. `DisableLocalhostProtection` defaults to `false` (protects localhost from DNS rebinding). SDK caps request body at 4 MiB (app caps at 10 MiB).
-- Auth order in `handleMCP`: browser session cookie (`SessionMiddleware` on `/api/v1/mcp`) → `Authorization: Bearer <token>` (JWT via `oauthSvc.ValidateAccessToken` or API key via `agentService.ValidateApiKey`).
-- **Working guarantees:** Non-nil tool error always produces `CallToolResult{IsError: true}` in `go-sdk@v1.8.0/mcp/tool.go:428-441` (no tool returns success on error, except `search.global` partial skips). `remotePeerIP(r)` strips client-forged `X-Forwarded-For` for MCP audit IP. API keys intersect key scopes with parent agent scopes and check `agent.Enabled`, expiry, and revocation.
-- **Defects found:** OAuth tokens set `ActorType: "user"` (`H-01`); `mail.oauth.connect` has no scope check (`H-02`); `admin.*` bypasses `adminEmails` (`H-03`); no `audit_logs` entry on MCP mutations (`M-13`); 10 tools have broken JSON input schemas (`M-02`); `pipelines.create` hardcodes `Category: "open"` on Won/Lost (`M-09`); CORS/CSRF/`WWW-Authenticate`/rate-limit/dropped-filter edge cases (`M-26`); `audit_ip_test.go` tests a local copy helper instead of real middleware (`L-11`); detached `context.Background()` goroutine in `mail.sync` (`H-05`).
-- **`response.json` (`I-01`):** Root-level 1-line JSON-RPC `tools/list` output matching all 92 tools in `internal/mcp/tools.go` verbatim (0 extra, 0 missing, 0 secrets). Stray artifact that should be removed.
+- **SDK & Transport:** `github.com/modelcontextprotocol/go-sdk v1.8.0`, `Name: "crm"`, hardcoded `Version: "0.1.0"`, stateless Streamable HTTP (`Stateless: true, JSONResponse: true`), POST-only, no resources or prompts.
+- **Registered Tools:** **92** `mcp.AddTool` registrations in `internal/mcp/tools.go` (matches `knownMCPToolNames` in `internal/mcp/server.go:196-214` 92/92).
+- **Auth & Audit:** Accepts session cookie (CSRF enforced), OAuth 2.1 HS256 JWT (`ActorType: "agent"`, `2 req/s, burst 30`), or `crm_` API key (`ActorType: "agent"`, effective scope intersection, `min(key, agent)` rate limit). Unauthenticated calls return `401` with RFC 9728 `WWW-Authenticate`. Peer IP uses socket `RemoteAddr` only. SDK `toolForErr` wraps every returned `error` as `CallToolResult{IsError: true}` so tools do not falsely succeed on DB failures (except `mail.connections.delete`, `MCP-04`, which skips `RowsAffected()`).
+- **Shared service layer:** 89/92 tools reuse the domain service layer. Exceptions: `pipelines.{list,create,stages}` call `repository.PipelineRepository` directly; `mail.oauth.providers` calls env-only `mail.Providers()`.
 
-### Complete Inventory of All 92 Registered MCP Tools (`internal/mcp/tools.go`)
+### Capability Check
+- **Contacts:** Create / list / get / update / archive / global search — **Yes** (missing `company_id`, `sort`, `order` filters).
+- **Companies:** Create / list / get / update / archive / global search — **Yes** (missing `is_client` filter).
+- **Leads:** Create / list / get / update status / archive / convert — **Yes** (`converted` transitions require `leads.convert`; missing `source`, `owner_id`, `priority`, `sort`, `order` filters).
+- **Deals:** Create / list / get / update / archive — **Yes** (`deals.create` skips `StageMeta`; `deals.list` exposes only `query`, `limit`, `offset`).
+- **Pipelines:** List / create / stages — **Partial** (no update, archive/delete, stage CRUD, or `is_default`).
+- **Tasks:** Create / list / get / update / complete / archive — **Yes** (missing due-date/project/assignee/related filters).
+- **Activities:** **No** (not implemented).
+- **Customer 360:** **No** (not implemented).
 
-| # | Tool Name | Scope Checked | Target (Shared w/ REST?) | Key Notes / Issues |
-|---|---|---|---|---|
-| 1–5 | `companies.{list,get,create,update,archive}` | `companies:read` / `:write` | `companySvc.*` (yes) | OK; no `audit_logs` entry |
-| 6–10 | `contacts.{list,get,create,update,archive}` | `contacts:read` / `:write` | `contactSvc.*` (yes) | OK; no `audit_logs` |
-| 11–15 | `leads.{list,get,create,update,archive}` | `leads:read` / `:write` | `leadSvc.*` (yes) | OK; no `audit_logs` |
-| 16 | `leads.convert` | `leads:write` + conditional `contacts`/`companies`/`deals:write` | `leadSvc.Convert` (yes) | **Schema bug (`M-02`)**: all 9 fields required. Output poisoned by `C-01`! |
-| 17–21 | `deals.{list,get,create,update,archive}` | `deals:read` / `:write` | `dealSvc.*` (yes) | `update` never sets `won_at`/`lost_at` (`M-04`) |
-| 22–27 | `tasks.{list,get,create,update,archive,complete}` | `tasks:read` / `:write` | `taskSvc.*` (yes) | `create` ignores `created_by`; `ProjectID` ref bug (`H-04`) |
-| 28–32 | `projects.{list,get,create,update,archive}` | `projects:read` / `:write` | `projectSvc.*` (yes) | OK |
-| 33 | `search.global` | Per-entity `*:read` (soft-skip) | `searchSvc.Search` (yes) | Hardcoded score `1.0`, swallows errors (`M-07`) |
-| 34–35 | `emails.{list,get}` | `emails:read` | `emailSvc.*` (yes) | OK |
-| 36 | `emails.create` | `emails:write` | `emailSvc.CreateDraft` (yes) | **Schema bug (`M-02`)**: all 8 fields required |
-| 37 | `emails.update` | `emails:write` | `emailSvc.Update` (yes) | Drafts only |
-| 38 | `emails.delete` | `emails:write` | `emailSvc.Delete` (yes) | **Hard-deletes** row (returns text `"Email archived"`); repo lacks draft guard (`M-06`) |
-| 39 | `emails.approve` | `emails:send` + `ActorType=="user"` | `emailSvc.Approve` (yes) | **OAuth bypass (`H-01`)** |
-| 40 | `emails.send` | `emails:send` (+approval if `agent`) | `emailSvc.Send` (yes) | **OAuth bypass (`H-01`)** |
-| 41 | `emails.retry` | `emails:send` (+approval if `agent`) | `emailSvc.RetryFailed` (yes) | **OAuth bypass (`H-01`)** |
-| 42–43 | `emails.templates.{list,get}` | `emails:read` | `emailSvc.*` (yes) | OK |
-| 44 | `emails.templates.create` | `emails:write` | `emailSvc.CreateTemplate` (yes) | **Schema bug (`M-02`)**: all 4 fields required |
-| 45 | `emails.templates.update` | `emails:write` | `emailSvc.UpdateTemplate` (yes) | OK |
-| 46 | `emails.templates.delete` | `emails:write` | `emailSvc.ArchiveTemplate` (yes) | **Hard-deletes** (text says `"archived"`) |
-| 47 | `emails.templates.apply` | `emails:read` + `emails:write` | `emailSvc.ApplyTemplate` (yes) | **Schema bug (`M-02`)**: all 6 fields required; no variable substitution |
-| 48 | `mail.connections.list` | `integrations:read` | `mailSvc.ListConnections` (yes) | Secrets stripped |
-| 49–50 | `mail.connections.{create,update}` | `integrations:write` | `mailSvc.*` (yes) | **Schema bug (`M-02`)**: all 11 fields required (incl. unused `id`); SSRF-blocked |
-| 51–52 | `mail.connections.{delete,test}` | `integrations:write` | `mailSvc.*` (yes) | Pinned dial + TLS/STARTTLS |
-| 53 | `mail.sync` | `emails:send` (inline) | `mailSvc.PollWorkspace` async (yes) | Detached `context.Background()` (`H-05`); async errors unseen; stale comment |
-| 54 | `mail.oauth.providers` | `integrations:read` (inline) | `mail.Providers()` (direct) | OK (no secrets leaked) |
-| 55 | `mail.oauth.connect` | **NONE** | `mailSvc.BeginConnect` (yes) | **Authz bypass (`H-02`)** |
-| 56 | `inbox.list` | `emails:read` | `mailSvc.ListInbound` (yes) | **Schema bug (`M-02`)**: all 8 fields required |
-| 57 | `inbox.get` | `emails:read` | `mailSvc.GetInbound` (yes) | OK |
-| 58 | `inbox.mark` | `emails:write` | `mailSvc.UpdateInboundFlags` (yes) | **Schema bug (`M-02`)**: all 5 fields required |
-| 59 | `emails.tracking` | `emails:read` | `mailSvc.GetTracking` (yes) | Timestamps decoding bug (`M-15`) |
-| 60–61 | `calendar_events.{list,get}` | `calendar:read` | `calendarSvc.*` (yes) | OK |
-| 62 | `calendar_events.create` | `calendar:write` | `calendarSvc.Create` (yes) | **Inverse schema mismatch (`M-02`)**: `end_time` omitted from `required` |
-| 63–64 | `calendar_events.{update,delete}` | `calendar:write` | `calendarSvc.*` (yes) | `delete` soft-archives |
-| 65–66 | `workflows.{list,get}` | `workflows:read` | `workflowSvc.*` (yes) | OK |
-| 67–68 | `workflows.{create,update}` | `workflows:write` | `workflowSvc.*` (yes) | `steps[]` requires all 5 fields (`M-02`) |
-| 69 | `workflows.delete` | `workflows:write` | `workflowSvc.Archive` (yes) | Soft-archives |
-| 70 | `workflows.execute` | `workflows:execute` | `workflowSvc.Execute` (yes) | **Schema bug (`M-02`)**; only `delay` works (`H-07`) |
-| 71–72 | `workflows.executions.{list,get}` | `workflows:read` | `workflowSvc.*` (yes) | `list` silently drops `status` arg (`M-26`) |
-| 73–74 | `integrations.{list,get}` | `integrations:read` | `integrationSvc.*` (yes) | `list` silently drops `query` arg (`M-26`) |
-| 75–77 | `integrations.{create,update,delete}` | `integrations:write` | `integrationSvc.*` (yes) | SSRF checks only `config.urls` (`M-17`); `delete` archives |
-| 78 | `integrations.sync` | `integrations:write` | `integrationSvc.Sync` (yes) | **Stub** — always returns `ErrNotConfigured` (`M-17`) |
-| 79–80 | `webhooks.{list,get}` | `webhooks:read` | `webhookSvc.*` (yes) | `list` drops `query` (`M-26`); secrets stripped |
-| 81–84 | `webhooks.{create,update,delete,test}` | `webhooks:write` | `webhookSvc.*` (yes) | `create` omits required `secret` (`M-02`); allows `http://`; ignores allowed CIDRs (`M-16`) |
-| 85 | `admin.audit_logs.list` | `audit:read` | `adminSvc.ListAuditLogs` (yes) | Bypasses `adminEmails` (`H-03`) |
-| 86 | `admin.settings.get` | `settings:read` | `adminSvc.ListSettings` (yes) | Bypasses `adminEmails`; raw unmasked values (`H-03`) |
-| 87 | `admin.settings.set` | `settings:write` | `adminSvc.SetSetting` (yes) | **Schema bug (`M-02`)**; bypasses `adminEmails` (`H-03`) |
-| 88 | `admin.schema.get` | `admin:read` | `adminSvc.GetSchemaTables` (yes) | Bypasses `adminEmails`; global DB schema (`H-03`) |
-| 89 | `admin.stats.get` | `workflows:read`+`integrations:read`+`agents:read` | `adminSvc.Get*Stats` (yes) | Diverges from `admin:read`; bypasses `adminEmails` (`H-03`) |
-| 90 | `pipelines.list` | `deals:read` (inline) | `pipelineRepo.List` (direct) | Includes archived pipelines (`M-08`) |
-| 91 | `pipelines.create` | `deals:write` (inline) | `pipelineRepo.Create` (direct) | **Bug (`M-09`)**: sets `Category: "open"` on Won/Lost |
-| 92 | `pipelines.stages` | `deals:read` (inline) | `pipelineRepo.Get` (direct) | Checks `WorkspaceID` |
+### Complete MCP Tool Inventory (92 Tools)
 
-*REST endpoints absent from MCP:* `dashboard/metrics`, `agents*`, `api-keys*`, CSV export/import, `integrations/{id}/{credentials,test,logs}`, `mail.connections.get`, `admin/{health,metrics,queues,memory,memory/gc,schema/migrations,workflows,integrations,agents,backup/*,mcp/*}`, `auth/me`, `admin/settings/password`.
+All handlers use `jsonschema-go` struct tags (fields without `omitempty` are required), extract `actor := auth.FromContext(ctx)`, and wrap errors via SDK `IsError: true`.
+
+| Tool | Description | Required | Optional | Extra Validation | Scope(s) | Backend Target | DB Effects | Output |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `companies.list` | List companies | — | `query,status,limit,offset,sort,order` | — | `companies:read` | `companySvc.List` | Read `companies` | `{companies,total}` |
+| `companies.get` | Get company | `id` | — | WS check | `companies:read` | `companySvc.Get` | Read `companies` | `{company}` |
+| `companies.create` | Create company | `name` | `domain,industry,size_band,website,phone,email,address,is_client,status,owner_id,tags,custom_fields,notes` | non-empty name; URL/email/owner | `companies:write` | `companySvc.Create` | Insert `companies`+FTS | `{company}` |
+| `companies.update` | Update company | `id` | same as create | WS check; URL/email/owner | `companies:write` | `companySvc.Update` | Update `companies`+FTS | `{company}` |
+| `companies.archive` | Archive company | `id` | — | WS check | `companies:write` | `companySvc.Archive` | Set `archived_at`+FTS | text + `{}` |
+| `contacts.list` | List contacts | — | `query,status,limit,offset` | — | `contacts:read` | `contactSvc.List` | Read `contacts` | `{contacts,total}` |
+| `contacts.get` | Get contact | `id` | — | WS check | `contacts:read` | `contactSvc.Get` | Read `contacts` | `{contact}` |
+| `contacts.create` | Create contact | `first_name` | `last_name,email,phone,job_title,company_id,owner_id,status,tags,custom_fields,notes` | non-empty first_name; email/refs | `contacts:write` | `contactSvc.Create` | Insert `contacts`+FTS | `{contact}` |
+| `contacts.update` | Update contact | `id` | same as create | WS check; email/refs | `contacts:write` | `contactSvc.Update` | Update `contacts`+FTS | `{contact}` |
+| `contacts.archive` | Archive contact | `id` | — | WS check | `contacts:write` | `contactSvc.Archive` | Set `archived_at`+FTS | text + `{}` |
+| `leads.list` | List leads | — | `query,status,limit,offset` | — | `leads:read` | `leadSvc.List` | Read `leads` | `{leads,total}` |
+| `leads.get` | Get lead | `id` | — | WS check | `leads:read` | `leadSvc.Get` | Read `leads` | `{lead}` |
+| `leads.create` | Create lead | `display_name` | `first_name,last_name,email,phone,company_name,company_id,job_title,status,source,owner_id,priority,estimated_value,currency,lead_score,expected_close,follow_up_date,tags,custom_fields,description,qualification` | score 0–100; value>=0; dates; refs | `leads:write` | `leadSvc.Create` | Insert `leads`+FTS | `{lead}` |
+| `leads.update` | Update lead | `id` | same as create | WS check; blocks `converted` toggle | `leads:write` | `leadSvc.Update` | Update `leads`+FTS | `{lead}` |
+| `leads.archive` | Archive lead | `id` | — | WS check | `leads:write` | `leadSvc.Archive` | Set `archived_at`+FTS | text + `{}` |
+| `leads.convert` | Convert lead | `id` | `contact_id,company_id,deal_name,pipeline_id,stage_id,amount,currency,expected_close` | WS check; not converted; refs | `leads:write` + conditional `contacts/companies/deals:write` | `leadSvc.Convert` | Tx: lead + relations+FTS | `{lead}` |
+| `deals.list` | List deals | — | `query,limit,offset` | — | `deals:read` | `dealSvc.List` | Read `deals` | `{deals,total}` |
+| `deals.get` | Get deal | `id` | — | WS check | `deals:read` | `dealSvc.Get` | Read `deals` | `{deal}` |
+| `deals.create` | Create deal | `name` | `pipeline_id,stage_id,amount,currency,probability,expected_close,company_id,primary_contact_id,lead_id,owner_id,source,description,lost_reason,custom_fields` | prob 0–100; amount>=0; date; refs | `deals:write` | `dealSvc.Create` | Insert `deals`+FTS | `{deal}` |
+| `deals.update` | Update deal | `id` | same as create | WS check; stage meta; refs | `deals:write` | `dealSvc.Update` | Update `deals`+FTS | `{deal}` |
+| `deals.archive` | Archive deal | `id` | — | WS check | `deals:write` | `dealSvc.Archive` | Set `archived_at`+FTS | text + `{}` |
+| `tasks.list` | List tasks | — | `query,status,limit,offset` | — | `tasks:read` | `taskSvc.List` | Read `tasks` | `{tasks,total}` |
+| `tasks.get` | Get task | `id` | — | WS check | `tasks:read` | `taskSvc.Get` | Read `tasks` | `{task}` |
+| `tasks.create` | Create task | `title` | `description,status,priority,due_date,assignee_id,related_type,related_id,project_id,created_by` (ignored),`custom_fields` | date; refs | `tasks:write` | `taskSvc.Create` | Insert `tasks`+FTS | `{task}` |
+| `tasks.update` | Update task | `id` | same minus `created_by` | WS check; `completed_at`; refs | `tasks:write` | `taskSvc.Update` | Update `tasks`+FTS | `{task}` |
+| `tasks.archive` | Archive task | `id` | — | WS check | `tasks:write` | `taskSvc.Archive` | Set `archived_at`+FTS | text + `{}` |
+| `tasks.complete` | Complete task | `id` | — | WS check | `tasks:write` | `taskSvc.Complete` | Set `completed`+FTS | text + `{}` |
+| `projects.list` | List projects | — | `query,status,limit,offset` | — | `projects:read` | `projectSvc.List` | Read `projects` | `{projects,total}` |
+| `projects.get` | Get project | `id` | — | WS check | `projects:read` | `projectSvc.Get` | Read `projects` | `{project}` |
+| `projects.create` | Create project | `name` | `description,status,priority,owner_id,company_id,start_date,end_date,progress,custom_fields` | progress 0–100; dates; refs | `projects:write` | `projectSvc.Create` | Insert `projects`+FTS | `{project}` |
+| `projects.update` | Update project | `id` | same as create | WS check; progress; dates; refs | `projects:write` | `projectSvc.Update` | Update `projects`+FTS | `{project}` |
+| `projects.archive` | Archive project | `id` | — | WS check | `projects:write` | `projectSvc.Archive` | Set `archived_at`+FTS | text + `{}` |
+| `search.global` | FTS5 search (6 entities) | `query` | `limit` (1–50, default 10) | — | per-entity `<e>:read` | `searchSvc.Search` | Read `fts_*`+tables | `{results}` |
+| `emails.list` | List emails | — | `status,related_type,limit,offset` | — | `emails:read` | `emailSvc.List` | Read `emails` | `{emails,total}` |
+| `emails.get` | Get email | `id` | — | WS check | `emails:read` | `emailSvc.Get` | Read `emails` | `{email}` |
+| `emails.create` | Create draft | `to,subject` | `cc,bcc,body,body_html,related_type,related_id` | non-empty body/html; headers/addr/refs | `emails:write` | `emailSvc.CreateDraft` | Insert `emails`, opt `email_tracking` | `{email}` |
+| `emails.update` | Update draft | `id` | `to,cc,bcc,subject,body,body_html` | draft only; WS check; headers | `emails:write` | `emailSvc.Update` | Update `emails`+FTS | `{email}` |
+| `emails.delete` | Delete draft | `id` | — | draft only; WS check | `emails:write` | `emailSvc.Delete` | Delete `emails`+FTS | text + `{}` |
+| `emails.approve` | Approve draft | `id` | — | `ActorType=="user"` only; draft only | `emails:send` | `emailSvc.Approve` | Update `status='queued'` | `{email}` |
+| `emails.send` | Queue & send email | `id` | — | agents need `approved_at!=nil`; SSRF+TLS | `emails:send` | `emailSvc.Send` | Update `emails`, enqueue job | `{email}` |
+| `emails.retry` | Retry failed emails | — | — | `RetryCount<3`; agents skip unapproved | `emails:send` | `emailSvc.RetryFailed` | Update `emails`, enqueue job | `{result}` |
+| `emails.templates.list` | List templates | — | — | — | `emails:read` | `emailSvc.ListTemplates` | Read `email_templates` | `{templates}` |
+| `emails.templates.get` | Get template | `id` | — | WS check | `emails:read` | `emailSvc.GetTemplate` | Read `email_templates` | `{template}` |
+| `emails.templates.create` | Create template | `name,subject` | `body,body_html` | non-empty name/subject | `emails:write` | `emailSvc.CreateTemplate` | Insert `email_templates` | `{template}` |
+| `emails.templates.update` | Update template | `id` | `name,subject,body,body_html` | WS check | `emails:write` | `emailSvc.UpdateTemplate` | Update `email_templates` | `{template}` |
+| `emails.templates.delete` | Delete template | `id` | — | WS check | `emails:write` | `emailSvc.ArchiveTemplate` | Delete `email_templates` | text + `{}` |
+| `emails.templates.apply` | Draft from template | `id,to` | `cc,bcc,related_type,related_id` | WS check + draft checks | `emails:read`+`emails:write` | `emailSvc.ApplyTemplate` | Insert `emails` | `{email}` |
+| `mail.connections.list` | List IMAP connections | — | — | secrets stripped / `json:"-"` | `integrations:read` | `mailSvc.ListConnections` | Read `mail_connections` | `{connections}` |
+| `mail.connections.create` | Create IMAP conn | `name,email_address,imap_host,password` | `imap_port,use_tls,username,mailbox,poll_interval_seconds` | email, SSRF, port 1–65535, seal pw | `integrations:write` | `mailSvc.CreateConnection` | Insert `mail_connections` | `{connection}` |
+| `mail.connections.update` | Update IMAP conn | `id` | same + `enabled` | WS check; SSRF; clears OAuth | `integrations:write` | `mailSvc.UpdateConnection` | Update `mail_connections` | `{connection}` |
+| `mail.connections.delete` | Delete IMAP conn | `id` | — | **no `RowsAffected` check (`MCP-04`)** | `integrations:write` | `mailSvc.DeleteConnection` | Delete `mail_connections` | `{deleted}` |
+| `mail.connections.test` | Test IMAP login | `id` | — | WS check; SSRF-pinned dial+TLS | `integrations:write` | `mailSvc.TestConnection` | Clears `last_error` | `{ok:true}` |
+| `mail.sync` | Trigger WS IMAP poll | — | — | single-flight per WS | `emails:send` (`MCP-06`) | `mailSvc.PollWorkspace` | Async ingest `inbound_messages` | `{ok,started}` |
+| `mail.oauth.providers` | List mail OAuth providers | — | — | **env-only bug (`MCP-02`)** | `integrations:read` | `mail.Providers()` | None | `{providers}` |
+| `mail.oauth.connect` | Start mail OAuth | `provider` | — | needs `CRM_PUBLIC_URL`; PKCE S256 | `integrations:write` | `mailSvc.BeginConnect` | Insert `mail_oauth_states` | `{authorization_url,provider}` |
+| `inbox.list` | List inbound mail | — | `connection_id,query,is_read,is_archived,related_type,related_id,limit,offset` | — | `emails:read` | `mailSvc.ListInbound` | Read `inbound_messages` | `{messages,total}` |
+| `inbox.get` | Get inbound mail | `id` | — | WS check | `emails:read` | `mailSvc.GetInbound` | Read `inbound_messages` | `{message}` |
+| `inbox.mark` | Mark/link inbound | `id` | `is_read,is_archived,related_type,related_id` | WS check; no ref check/unlink | `emails:write` | `mailSvc.UpdateInboundFlags` | Update `inbound_messages` | `{message}` |
+| `emails.tracking` | Email tracking stats | `email_id` | — | WS check | `emails:read` | `mailSvc.GetTracking` | Read `email_tracking`,`email_events` | `{tracking,events}` |
+| `calendar_events.list` | List events | — | `query,start_from,start_to,limit,offset` | — | `calendar:read` | `calendarSvc.List` | Read `calendar_events` | `{events,total}` |
+| `calendar_events.get` | Get event | `id` | — | WS check | `calendar:read` | `calendarSvc.Get` | Read `calendar_events` | `{event}` |
+| `calendar_events.create` | Create event | `title,start_time,end_time` | `description,all_day,location,meeting_url,attendee_ids,related_type,related_id,status` | RFC3339; end>start; **API-key bug (`MCP-01`)** | `calendar:write` | `calendarSvc.Create` | Insert `calendar_events` | `{event}` |
+| `calendar_events.update` | Update event | `id` | same minus `related_*` | WS check; RFC3339; `OrganizerID` bug | `calendar:write` | `calendarSvc.Update` | Update `calendar_events` | `{event}` |
+| `calendar_events.delete` | Archive event | `id` | — | WS check | `calendar:write` | `calendarSvc.Archive` | Set `archived_at` | text + `{}` |
+| `workflows.list` | List workflows | — | `query,status,limit,offset` | — | `workflows:read` | `workflowSvc.List` | Read `workflows` | `{workflows,total}` |
+| `workflows.get` | Get workflow | `id` | — | WS check | `workflows:read` | `workflowSvc.Get` | Read `workflows` | `{workflow}` |
+| `workflows.create` | Create workflow | `name,trigger_type` | `description,trigger_config,steps,status` | non-empty name | `workflows:write` | `workflowSvc.Create` | Insert `workflows`+FTS | `{workflow}` |
+| `workflows.update` | Update workflow | `id` | same as create | WS check | `workflows:write` | `workflowSvc.Update` | Update `workflows`+FTS | `{workflow}` |
+| `workflows.delete` | Archive workflow | `id` | — | WS check | `workflows:write` | `workflowSvc.Archive` | Set `archived_at`+FTS | text + `{}` |
+| `workflows.execute` | Execute workflow | `id` | `trigger_data` | `status='active'`; **steps stubbed (`API-02`)** | `workflows:execute` | `workflowSvc.Execute` | Insert `workflow_executions` | `{execution}` |
+| `workflows.executions.list` | List executions | — | `workflow_id,status,limit,offset` | — | `workflows:read` | `workflowSvc.ListExecutions` | Read `workflow_executions` | `{executions,total}` |
+| `workflows.executions.get` | Get execution | `id` | — | WS check | `workflows:read` | `workflowSvc.GetExecution` | Read `workflow_executions` | `{execution}` |
+| `integrations.list` | List integrations | — | `query,provider,status,limit,offset,sort,order` | creds `json:"-"` | `integrations:read` | `integrationSvc.List` | Read `integrations` | `{integrations,total}` |
+| `integrations.get` | Get integration | `id` | — | WS check | `integrations:read` | `integrationSvc.Get` | Read `integrations` | `{integration}` |
+| `integrations.create` | Create integration | `name,provider` | `config,enabled` | SSRF (empty allowlist) | `integrations:write` | `integrationSvc.Create` | Insert `integrations` | `{integration}` |
+| `integrations.update` | Update integration | `id` | `name,config,enabled,status` | WS check; SSRF (empty allowlist) | `integrations:write` | `integrationSvc.Update` | Update `integrations` | `{integration}` |
+| `integrations.delete` | Archive integration | `id` | — | WS check | `integrations:write` | `integrationSvc.Archive` | Set `archived_at` | text + `{}` |
+| `integrations.sync` | Sync integration | `id` | — | **always `ErrNotConfigured` (`API-02`)** | `integrations:write` | `integrationSvc.Sync` | Logs failed sync | error |
+| `webhooks.list` | List webhooks | — | `query,status,limit,offset,sort,order` | secret cleared/`json:"-"` | `webhooks:read` | `webhookSvc.List` | Read `webhooks` | `{webhooks,total}` |
+| `webhooks.get` | Get webhook | `id` | — | WS check; secret cleared | `webhooks:read` | `webhookSvc.Get` | Read `webhooks` | `{webhook}` |
+| `webhooks.create` | Create webhook | `name,url,events,secret` | `status` | HTTP(S), SSRF, seals secret | `webhooks:write` | `webhookSvc.Create` | Insert `webhooks` | `{webhook}` |
+| `webhooks.update` | Update webhook | `id` | same as create | WS check; SSRF drops CIDRs | `webhooks:write` | `webhookSvc.Update` | Update `webhooks` | `{webhook}` |
+| `webhooks.delete` | Archive webhook | `id` | — | WS check | `webhooks:write` | `webhookSvc.Archive` | Set `archived_at` | text + `{}` |
+| `webhooks.test` | Test webhook | `id` | — | SSRF+SecureHTTPClient+HMAC | `webhooks:write` | `webhookSvc.Test` | Updates trigger stats | text + `{}` |
+| `admin.audit_logs.list` | List audit logs | — | `query,actor_type,actor_id,resource_type,resource_id,limit,offset,sort,order` | `requireOperator` | `admin:read`+`audit:read` | `adminSvc.ListAuditLogs` | Read `audit_logs` | `{logs,total}` |
+| `admin.settings.get` | List settings | — | `category` | `requireOperator`; blocks `mail_oauth` | `admin:read`+`settings:read` | `adminSvc.ListSettings` | Read `settings` | `{settings}` |
+| `admin.settings.set` | Upsert setting | `category,key,value` | `description` | `requireOperator`; blocks `mail_oauth` | `admin:write`+`settings:write` | `adminSvc.SetSetting` | Upsert `settings` | text + `{}` |
+| `admin.schema.get` | SQLite schema | — | — | `requireOperator` | `admin:read` | `adminSvc.GetSchemaTables` | Read `sqlite_master`/pragmas | `{schema}` |
+| `admin.stats.get` | Ops stats | — | — | `requireOperator` | `admin:read`+`workflows/integrations/agents:read` | `adminSvc.Get*Stats` | Aggregates | `{workflows,integrations,agents}` |
+| `pipelines.list` | List pipelines | — | — | direct repo | `deals:read` | `pipelineRepo.List` | Read `pipelines` | `{pipelines,total}` |
+| `pipelines.create` | Create pipeline | `name` | `stages:[{name,probability,category}]` | skips stage validation (`MCP-05`) | `deals:write` | `pipelineRepo.Create` | Tx: pipeline+stages | `{pipeline,stages}` |
+| `pipelines.stages` | List stages | `pipeline_id` | — | post-fetch WS check | `deals:read` | `pipelineRepo.Get` | Read `pipelines`,`stages` | `{pipeline,stages}` |
 
 ---
 
 ## 9. Authentication and Authorization Review
 
-- **Owner auth (working basics):** Argon2id (`t=1, m=65536, p=4`), dummy hash timing equalization for unknown email, 256-bit random session token stored SHA-256-hashed, `HttpOnly` + `SameSite=Lax` + `Secure` (`|| r.TLS != nil`) cookie, expired session purge on login, optimistic-lock `ChangePassword` tx revoking other sessions, `OwnerBootstrap` no-op if `users` non-empty.
-- **Agents & API keys:** Format `"crm_" + hex(24 random bytes)`, SHA-256 hash stored, `Hash`/`KeySealed` tagged `json:"-"`, scope intersection with parent agent, `agent.Enabled` and expiry checked on every request. **Defects:** `UpdateApiKey` lost-update race can un-revoke or revert rotated keys (`M-11`), `allowKey` overflow map never evicts and mutates shared rate limit (`L-04`), `CreateMCPKey` grants full `OwnerScopes()` when agent holds them, `RevealApiKey`/`RotateApiKey` check scope but not `ActorType == "user"` at service layer (`L-04`).
-- **OAuth 2.1 + PKCE + DCR:** RFC 9728/8414 metadata; `POST /oauth/register` requires logged-in user session (contradicts open DCR implication in README, prevents unauthenticated DCR spam); `GET/POST /oauth/authorize` uses auto-escaped `html/template` + `oauth_consent` double-submit cookie, exact `redirect_uri` match, mandatory PKCE `S256`; atomic single-use `ConsumeAuthorizationCode`; HS256 JWT with `iss`, `sub`, `aud`, `iat`, `exp` (1h), `jti`, `scope`, `client_id`, `workspace_id` + DB liveness check. **Defects:** `ActorType: "user"` (`H-01`), non-atomic refresh rotation race (`M-10`), non-loopback `http://` redirects + plaintext auth codes + no `/oauth/token` throttle + non-constant-time PKCE compare + no JWT header `alg`/`typ` check + `oauth_consent` missing `|| r.TLS != nil` (`L-02`), `LoginPage.tsx` drops `?next=` (`M-03`), `oauthIssuer` defaults to `https://0.0.0.0:8080` (`H-12`).
-- **RBAC / Operator allowlist:** Exact-match scopes in `internal/permissions/permissions.go` (deny-by-default). All 15 `AdminHandler` endpoints call `requireAdminScope`, and `/api/v1/mcp/{clients,tokens}` use `RequireAdminRead`/`RequireAdminWrite`. **Exceptions:** `/api/v1/status` and MCP `admin.*` bypass `adminEmails` (`H-03`); empty `adminEmails` fails open in non-`production` envs (`C-02`).
+**Verified working:**
+- **Passwords:** Argon2id PHC (`m=65536,t=1,p=4,k=32`), 2-slot concurrency semaphore respecting `ctx.Done()`, dummy hash on missing user (`internal/auth/password.go:19-112`, `auth.go:167-186`).
+- **Sessions:** 256-bit random tokens stored as SHA-256 hex, `HttpOnly`, `SameSite=Lax`, `Secure` forced in non-local envs. `ChangePassword` uses CAS, deletes other sessions, and revokes all OAuth access+refresh tokens (`internal/auth/change_password.go:44-62`).
+- **API Keys:** `crm_` + 192-bit random hex, SHA-256 hashed, expiry/revocation/enabled/workspace/scope-intersection/rate-limit checks (`internal/service/agents/service.go:577-621`). Key CRUD/reveal/rotate require `ActorType == "user"`.
+- **Encryption at rest:** AES-256-GCM (`enc:v1:`, random nonce, AAD `crm-integration-v1`) via `CRM_ENCRYPTION_KEY` (`internal/security/credentials.go:16-68`). Fail-closed writes for webhooks, integrations, mail connections, and `mail_oauth`.
+- **Gmail OAuth (`mail_oauth`):** Sealed per workspace in `settings`, raw/ciphertext never returned, blocked case-insensitively in generic `admin.Service.{Get,Set,List,Delete}Setting` (`internal/service/admin/service.go:116-203`), gated on `RequireAdminRead`/`RequireAdminWrite`.
+- **OAuth 2.1 + PKCE:** DCR requires authenticated session, `redirect_uris` restricted to HTTPS or loopback HTTP, mandatory `S256`, atomic single-use auth codes (10m) and refresh tokens (30d), HS256 JWT (1h) verified against DB row, `Cache-Control: no-store`, confidential client auth on revoke.
+- **CSRF & CORS:** `http.CrossOriginProtection` + constant-time double-submit `CSRFMiddleware` (`ExemptPaths` skips login/register/OAuth token/revoke/authorize/mail callback; Bearer-only exemption on `/mcp`).
+- **Admin gates:** `CRM_SECURITY_ADMIN_EMAILS` mandatory in non-local envs; `requireAdminScope` fails closed when empty and `COUNT(*) FROM users > 1`.
+
+**Security gaps:** `SEC-01` (High — Gmail OAuth callback lacks browser cookie binding), `SEC-02` (Medium — `admin:*` DCR + single-user agent MCP `admin.*`), `SEC-03`–`SEC-07` (Low — `oauth_consent` param binding, refresh family revocation & PKCE charset/length, unauthenticated `/metrics`, throttling/self-rate-limit drift, `CRM_MAIL_ALLOW_PRIVATE_HOSTS=1` allowed in prod & legacy plaintext webhook secrets).
+
+**Cross-check of `docs/security-review-2026-11-10.md`:** MCP auth/identity, key revocation/scope intersection, human-only email approval, SSRF/DNS-rebinding/TLS 1.2+, session hashing/flags, Origin+CSRF, Argon2id cap, new-write sealing, `os.Root`, auth/MCP audit logs, password-change revocation, and click-tracking open redirect are all **verified fixed**. Legacy plaintext webhook secret fallback and unblocked `CRM_MAIL_ALLOW_PRIVATE_HOSTS=1` remain open (`SEC-07`).
 
 ---
 
 ## 10. Database and Data Integrity Review
 
-- **Engine:** `modernc.org/sqlite v1.60.1`, pure Go, no `sqlc`. Default pool `MaxOpenConns: 4` (`internal/config/config.go:95`).
-- **Working basics:** Escaped `file:///` URI with query-string `_pragma=foreign_keys(1)` and `busy_timeout`, mandatory WAL mode, safe legacy filename detection, `sync.Once` `Close()` with `wal_checkpoint(TRUNCATE)`. Embedded migrations `00001`–`00016` run via Goose. `LeadRepository.ConvertWithRelations`, `EmailRepository.{ClaimForSending,QueueForSending,QueueRetry}`, and `MailRepository.ConsumeOAuthState` use proper atomic updates/transactions. No `r.db` calls inside `*sql.Tx` closures (deadlock-safe at `MaxOpenConns=1`).
-- **Confirmed defects:**
-  - **CRITICAL:** `lead_conversion.go` NULL inserts vs plain-`string` scans (`C-01`).
-  - **HIGH:** `references.go` `Task.ProjectID` collision & missing non-`Company` `OwnerID`/`AssigneeID` checks (`H-04`).
-  - **MEDIUM:** Missing `workspace_id` WHERE predicates on single-record repo ops and empty-workspace list ops, `UpdateInboundFlags` returning cross-tenant row if unguarded, `EmailRepository.Delete` deleting non-drafts (`M-06`).
-  - **MEDIUM:** Archived pipelines still queried/defaulted/accepted (`M-08`).
-  - **MEDIUM:** Migration `00016` duplicate case-email upgrade crash risk, `00009`/`00014` Down gaps, inconsistent timestamp formats (`time.Time` vs `RFC3339` vs `datetime('now')`), ignored `db.Config` fields (`CacheSizeKiB`, `MmapSizeBytes`, `PRAGMAForeignKeys`), missing schema FKs (`workspace_id` on `00001`/`00002`/`00011`, `sessions.user_id`, `tasks.project_id`, `deals.lead_id`, `email_events.*`, `oauth_*`), zero `CHECK` constraints, `inbound_messages` `UNIQUE(connection_id, uid)` omitting `mailbox`, unused `audit_events` table, missing indexes (`M-26`).
-  - **MEDIUM:** Dead/buggy `createFTS5Triggers` fallback in `internal/db/migrate.go` omits `rowid` (safe only because `00008` creates them first with `IF NOT EXISTS`).
-  - **LOW:** Unescaped SQL `LIKE` wildcards `%`/`_` (`L-05`), raw `json.Marshal(nil)` writing `"null"` (`L-06`), `PipelineRepository.Default` TOCTOU (`L-07`), `lead_conversion` omits `lead.OwnerID` (`L-07`), inconsistent soft-archive columns (`archived_at` vs `is_archived` vs `revoked_at` vs none).
+- **Verified stack:** `modernc.org/sqlite v1.60.1`, `pressly/goose/v3 v3.29.0` embedded migrations (`00001`–`00016`, `goose_db_version`), NO `sqlc`.
+- **PRAGMAs:** `journal_mode=WAL` (verified), `foreign_keys=ON` (per-conn DSN + verified), `busy_timeout=5000ms`, `synchronous=NORMAL`, `temp_store=MEMORY`, `cache_size=-4000`, `page_size=4096`, `mmap_size=64MiB`. Single `*sql.DB` pool (`MaxOpenConns=4`, `MaxIdleConns=2`).
+- **Verified working:** Zero SQL injection vectors found (all values bound with `?`, dynamic `ORDER BY` via switch allowlists, identifiers quoted via `quoteSQLiteIdentifier`), consistent `rows.Err()` / `defer rows.Close()`, atomic claim/consume queries (`ConvertWithRelations`, `MoveStage`, `ClaimForSending`, `ConsumeAuthorizationCode`, `ConsumeRefreshToken`, `ConsumeOAuthState`), `VACUUM INTO` backup and `ATTACH` isolation with `trusted_schema(OFF)` + `validateRestoredWorkspaceLinks`.
+- **Confirmed defects:** `DB-01` (High — `BackupImport` deletes destination rows before checking backup workspace), `DB-02`–`DB-07` (Medium — `DEFERRED` write txs on WAL pool, Windows URI normalization in `BackupImport`, migration `00016` duplicate-email hard fail, missing `workspace_id` predicates in single-row repo methods, 4 mixed timestamp formats + index-defeating SQL functions, `DashboardTotals` cross-currency sum), `DB-08`–`DB-11` (Low — unescaped `LIKE`, schema FK/`CHECK`/`sessions`-index gaps, broken down migrations, unchecked `RowsAffected`/unbounded lists/N+1).
 
 ---
 
 ## 11. Frontend Review
 
-- **Structure & Build:** React 19.3.1, TS 7.0.2, Vite 8.3.6, `createBrowserRouter`, all 23 pages lazy-loaded via `React.lazy()`. Zero dead internal routes. **Unused deps:** `@astryxdesign/{cli,core,theme-neutral}`, `@stylexjs/stylex`, `framer-motion` (0 imports). **Duplicate root files:** `base.css`/`tokens.css` diverged from `web/src/` copies. **Dead UI code:** 20/30 exports in `components.tsx` (1,566 lines), 3 unused assets in `web/src/assets/`, unused helpers in `CrmUI`/`WorkUI`/`AutomationUI`, unused `api.ts` methods. `tsconfig.app.json` leaves `noUnusedLocals`/`noUnusedParameters`/`erasableSyntaxOnly` false.
-- **Security (solid):** Zero `dangerouslySetInnerHTML`, `innerHTML`, `eval`, `javascript:` URLs, or `localStorage` tokens. Email HTML preview uses `<iframe sandbox="" referrerPolicy="no-referrer">` with strict document CSP. External `target="_blank"` links carry `rel="noopener noreferrer"`. `safeInternalPath` blocks open redirects. Client CSV export escapes formulas.
-- **Confirmed bugs:**
-  - `LoginPage.tsx:17-21` drops `?next=` from `/oauth/authorize` (`M-03`).
-  - `MailInboxPage.tsx:593-601` omits `is_archived: false` in Inbox/Unread and filters "Video & media" client-side per page (`M-24`).
-  - Dropdowns silently clamped (`limit: 1000` → 200 on Contacts/Deals; no limit → 25 agents in `McpConnectionsPage`); multi-step Send/Reply creates duplicate drafts on partial failure; `SettingsPage` Restore has no confirmation dialog; `DealsPage` resets filters on URL clean; `WorkflowsPage` calls `crypto.randomUUID()` (fails on HTTP LAN) and maps execution workflow names from current page of 12; page-only client-side sorting; `AgentsPage`/`WebhooksPage` mask errors as empty states; redundant `/auth/me` calls (2–3x per mount); `useAdminData` never wires `AbortController.signal` (`M-25`).
-  - Accessibility & minor UI (`L-09`): nested `<button>` inside `<div role="button">` (`EmailsPage:717`, `MailInboxPage:913`), incomplete ARIA tablist (`McpConnectionsPage:379`), mouse-only clickable `<tr>`, non-form drawers disabling Enter/validation, file inputs not reset on cancel/error, `"CalDAV"` false claim on `HomePage.tsx:1442`.
+- **Routes (`web/src/App.tsx`, lazy-loaded):** Public (`/`, `/login`, `/signup`, redirects `/administration`→`/admin` and `/activity`→`/audit`, `*`). Protected: `/dashboard`, `/leads`, `/deals`, `/contacts`, `/companies`, `/tasks`, `/projects`, `/inbox`, `/outbox`, `/calendar`, `/admin`, `/agent-console`, `/workflows`, `/integrations`, `/webhooks`, `/agents`, `/mcp-connections`, `/audit`, `/system`, `/deployment`, `/settings`.
+- **Verified working:** Zero `dangerouslySetInnerHTML`/`innerHTML`/`eval`/`javascript:`; sandboxed email iframes with strict CSP; `safeInternalPath` and `safeHttpUrl` guards; no auth tokens in `localStorage`/`sessionStorage`; CSRF headers sent on all mutating calls (`api.ts`, `mcp-console.ts`, `McpConnectionsPage.tsx`, `SettingsPage.tsx`); native `<dialog>` with focus return & Escape, tab-trapped `Modal`/`ConfirmDialog`, `FormField` ARIA wiring, `aria-live` toasts, Ctrl/Cmd+K command palette, Kanban keyboard `<select>` fallback; zero completely dead buttons found.
+- **Confirmed defects:** `FE-01` (High — infinite fetch loop on `DeploymentPage`), `FE-02`–`FE-08` (Medium — client-side sorting on paginated tables, dropdown lookups clamped at 200 active records, StrictMode disconnect race on `AgentConsolePage`, approve-then-send retry drops edits, no global 401 redirect + non-admin 403s, static `<Select>` drops custom industries/currencies, unguarded `response.json()` + dropped `AbortSignal`), `FE-09`–`FE-16` (Low — `#google-gmail` link/scroll, unconfirmed OAuth delete, delete error behind dialog, workflow validation field binding, swallowed non-400 errors, unguarded `.map` on OAuth lists, `active` badge gray, unused exports & 25 `oxlint` warnings).
 
 ---
 
 ## 12. Search Review
 
-SQLite FTS5 powers `/api/v1/search` and `search.global` across 6 tables (`companies`, `contacts`, `leads`, `deals`, `tasks`, `projects`) with parameterized `MATCH` and `"word"*` prefix quoting joined by `AND`. Per-entity `permissions.Authorize(actor, entity+":read")` and `workspace_id` + `archived_at IS NULL` joins are enforced.
-
-**Confirmed defects (`M-07`):**
-1. **Cross-entity ranking broken:** All 6 SQL queries return literal `1.0` as score; `sortByScore` is a no-op, so `companies` fill `Limit` and crowd out later entities.
-2. **Truncated `Total`:** Computed *after* `allResults[:opts.Limit]`.
-3. **SQL `NULL` drops subtitles:** `COALESCE(c.domain || ' ' || c.industry, '')` yields `NULL` when either column is `NULL` (same in contacts/leads).
-4. **Silent error swallowing:** DB/FTS errors and unauthorized entity checks `continue` silently (returns empty success even with 0 scopes).
-5. **Dead/stale FTS:** `emails_fts` and `workflows_fts` (`00006`) are never queried; archived rows stay in `fts_*` forever (filtered post-`MATCH`); `leads.qualification`, `tags`, `custom_fields`, and company contact fields are unindexed; `00004` falsely claims `external content mode`.
-6. **Dead fuzz test:** `FuzzSearchQuery` leaves `Actor` empty, so it executes **0** queries.
-7. **Other:** Returned `url` overwrites `/entity/id` with `/api/v1/entity/id`; no `Offset` pagination; `SearchOptions.Workspace` ignored; `SearchHandler` returns `null` on empty `q`.
+- **Implementation:** 6 active standalone FTS5 tables (`fts_companies`, `fts_contacts`, `fts_leads`, `fts_deals`, `fts_tasks`, `fts_projects`) with rowid-preserving triggers repaired in `00008_repair_fts_rowids.sql` and re-ensured on startup in `internal/db/migrate.go:95-179`. Prefix queries (`"<word>"* AND ...`), per-entity `entity:read` authorization, workspace isolation, and `archived_at IS NULL` post-filter.
+- **Issues documented under `INFO-02` & `API-17`:** `00004` comment falsely says "external content mode"; `emails_fts` & `workflows_fts` (`00006`) are maintained on every write but never queried; `leads.qualification` is unindexed; archived rows remain in FTS5 (skewing BM25 stats); `total` is capped at `len(entities)*limit` (max 300); cross-entity `-bm25()` scores are unnormalized; duplicate `?entities=` inflates results; invalid `?entities=` returns `500` and empty `q` returns `null`; quote-escaping edge case `""""""*` untested because `fuzz_test.go` omits triggers/notes and discards `svc.Search` errors.
 
 ---
 
 ## 13. Security Review
 
-### Automated Static & Vulnerability Scans Executed
-- **`go vet ./...`**: PASS (exit 0)
-- **`staticcheck ./...`**: PASS (exit 0, 0 findings)
-- **`govulncheck ./...`**: **FAIL (exit 3) — 6 reachable Go `1.27.4` standard-library vulnerabilities** (0 third-party module vulnerabilities; all 6 fixed in `go1.27.5`):
-  - `GO-2026-7052` — Excessive CPU in `net/http/httputil` ReverseProxy trailers (`http2@go1.27.4`)
-  - `GO-2026-7051` — Excessive CPU in IDNA processing (`net/http@go1.27.4`)
-  - `GO-2026-7049` — HTTPS proxy HTTP/2 connection pooled under target authority (`net/http@go1.27.4`)
-  - `GO-2026-7039` — Small field names pin large `Content-Disposition` headers (`mime/multipart@go1.27.4`)
-  - `GO-2026-7038` — Excessive memory from unused JSON decode errors (`encoding/json@go1.27.4`)
-  - `GO-2026-7037` — Excessive allocations in media type parsing (`net/http`, `mime/multipart`)
-- **`gosec ./...`** (53 findings across 99 files / 25,822 lines; note `docs/security-review-2026-11-10.md` claimed 17):
-  - `17 G202 (MED)` / `1 G201 (MED)`: dynamic SQL assembly (reviewed in `internal/repository/*` — all allowlisted identifiers + bound params; **no SQLi**).
-  - `8 G104 (LOW)`: unhandled `rows.Close()` / `out.Close()` errors (e.g., `admin_handlers.go:729,733`, `dashboard_insights.go:104,110,129`, `migrate.go:68,74`).
-  - `7 G115 (HIGH)`, `6 G124 (MED)`, `3 G304 (MED)`, `2 G117 (MED)`, `2 G120 (MED)`, `1 G103 (LOW)`: integer conversion / cookie / file path / marshaling / form-parse warnings (not individually triaged beyond key checks).
-  - `1 G402 (HIGH)` (`internal/service/mail/service.go:675`): **True positive** — `CRM_MAIL_INSECURE_SKIP_VERIFY=1` bypasses `config.Config.Validate()` TLS refusal (`M-20`).
-  - `1 G118 (HIGH)` (`internal/mcp/tools.go:1143`): **True positive** — detached `context.Background()` goroutine in `mail.sync` (`H-05`).
-  - `2 G101 (HIGH)` (`mail/oauth.go:38`, `repository/agents.go:21`): **False positives** (public Google URLs & SQL column names).
-  - `1 G710 (MED)` (`mail_handlers.go:293`): **Mitigated** (allowlisted click target check in `RecordEvent`).
-  - `1 G706 (LOW)` (`cmd/imapstub/main.go:140`): dev-only stub.
-
-### Confirmed Security Controls (Working)
-- Zero SQL injection; zero DOM XSS; zero `localStorage` tokens; strict `os.OpenRoot` static serving.
-- DNS-pinned IP dialing + redirect re-validation + bounded response reader + TLS >= 1.2 on outbound HTTP/IMAP/SMTP (except explicit `CRM_MAIL_INSECURE_SKIP_VERIFY=1`).
-- Click tracking open-redirect allowlist enforced (`track_click_test.go`).
-- `POST /oauth/register` gated by authenticated human session; PKCE `S256` mandatory; `oauth_consent` cookie double-submit + auto-escaped template.
-- Email HTML sandboxed iframe + strict CSP; email header CR/LF rejection + `mail.ParseAddressList` validation.
-
-### Confirmed Security Weaknesses
-Covered in Section 19: `C-02`, `H-01`, `H-02`, `H-03`, `H-04`, `H-06`, `H-07`, `H-09`, `H-10`, `H-11`, `H-13`, `M-10`, `M-11`, `M-12`, `M-13`, `M-14`, `M-18`, `M-19`, `M-20`, `L-02`, `L-04`, `L-08`, `L-12`.
+Confirmed attack paths are ranked strictly in Section 19 (no theoretical speculation). Summary of highest-risk security findings:
+- **`SEC-01` (High):** Cross-tenant Gmail mailbox-link CSRF on `/api/v1/mail/oauth/callback` when registration/multi-workspace is enabled.
+- **`DB-01` (High):** Authenticated admin importing a backup from another workspace wipes their own workspace data.
+- **`OPS-03` (High):** Kubernetes manifest placeholder secret strings are 33 chars long and satisfy `CRM_OAUTH_SECRET` `len >= 32` boot validation.
+- **`SEC-02` (Medium):** DCR allows `admin:*` scopes; without `CRM_SECURITY_ADMIN_EMAILS` in single-user mode, OAuth JWTs access MCP `admin.*`.
+- **`BE-02` (Medium):** Non-string `slog` attrs including `error` bypass log redaction.
+- **`OPS-07` (Medium):** `torq-updater` does not load `<RepoDir>/.env` into its log-redaction secret list.
+- **Confirmed clean:** SQL injection, XSS, static file traversal (`os.OpenRoot`), CSV formula injection (`spreadsheetSafeCSVCell`), open redirects on `/login` & `/t/c/`, `mail_oauth` generic admin/MCP leakage, API key exposure, SSRF/DNS rebinding on outbound HTTP/IMAP/SMTP (except CIDR allowlist omission in `webhooks.Update`/`integrations.validateSyncURLs`).
+- **`npm audit --omit=dev`:** `0` vulnerabilities. Go `govulncheck`: **NOT VERIFIED — `govulncheck` not installed locally**.
 
 ---
 
 ## 14. Performance and Resource Usage
 
-**Runtime memory and latency measurements: `NOT VERIFIED — NO LIVE RUNTIME BENCHMARK EXECUTED`** (audit-only; no server started, no load test run, no `web/node_modules` for bundle size check).
-
-Documented targets (`< 250 MiB` normal, `< 400 MiB` heavy, `< 500 MiB` ceiling) **cannot be confirmed or refuted** from static inspection alone.
-
-Static performance & resource risks identified:
-- **`memtrack` measures `HeapSys`, not OS RSS (`M-22`)**, under-counting stacks, SQLite/mmap, and C/off-heap allocations.
-- **Argon2id + mmap headroom:** `passwordSlots` permits 2 concurrent 64 MiB derivations (`128 MiB` transient spikes) alongside `64 MiB` SQLite mmap and `GOMEMLIMIT=400MiB` inside a `512 MiB` Compose limit.
-- **Unbounded in-memory maps:** `metrics.mcpCount`/`mcpSum` (`H-09`), `credentialThrottle.byKey` (`M-12`), `agents.keyLimits` (10k cap without eviction, `L-04`).
-- **CSV export RAM buffering:** `collectExportPages` buffers up to `100,000` structs before writing byte 1 (`M-18`).
-- **Pre-lock upload spike:** `BackupImport` calls `ParseMultipartForm(100<<20)` before acquiring `importMu` (`H-06`).
-- **IMAP polling overhead:** Fetches `BODY[]` (up to 4 MiB each × 50 messages = 200 MiB/poll/connection) every 60s even for already-ingested UIDs; no multipart depth/aggregate cap (`M-14`).
-- **Frontend:** N+1 HTTP calls in `useWorkNames` (`work-data.ts:12`), up to 5,000-row sequential loads in `loadWorkBoard`/`loadCalendarRange`, un-debounced searches on 6 pages (`L-10`). `React.lazy()` code-splitting is properly implemented on all 23 pages.
+- **Documented targets:** `< 250 MiB` normal, `< 400 MiB` heavier load, `< 500 MiB` ceiling.
+- **Current audit measurement:** **NOT MEASURED — runtime benchmark not executed in this read-only audit.** No memory, CPU, throughput, or latency numbers are claimed for this pass.
+- **Static efficiency findings:**
+  - `GOMEMLIMIT=128MiB` default (`cmd/crm/main.go:42-44`); `400MiB` in `Dockerfile:40`.
+  - `FE-01` causes continuous polling waste on `/deployment`.
+  - `OPS-05` rewrites full 1000-line JSON `deploy.log` per output line once full (~4 MiB I/O amplification per line).
+  - `DB-06` SQL function wrappers prevent index usage on calendar/task/deal/audit filters.
+  - `DB-09` missing `sessions(expires_at)` index forces full scan on login cleanup; redundant indexes increase write overhead.
+  - `DB-11` unbounded list queries (`ListFailed`, `ListTemplates`, `ListSettings`, `ListConnections`, `ListStages`) & N+1 `ListStages` in `app/pipelines.go:34-42`.
+  - `BE-12` `/metrics` calls `runtime.ReadMemStats` (brief STW) on every unauthenticated scrape.
+  - Frontend Vite production bundle sizes (measured directly from `vite build`): largest JS chunks are `index-*.js` **`375.36 kB`** (gzip **`118.12 kB`**), `HomePage-*.js` **`103.46 kB`** (gzip **`33.44 kB`**), `AgentConsolePage-*.js` **`31.41 kB`** (gzip **`9.76 kB`**), `MailInboxPage-*.js` **`26.98 kB`** (gzip **`8.09 kB`**).
 
 ---
 
 ## 15. Deployment and Self-Hosting Review
 
-- **`Dockerfile`:** 3-stage non-root (`crm:1000`) build, `EXPOSE 8080`, `CRM_ENV=production`. **Defects:** `golang:1.26.0-alpine` vs `go 1.27.4` (`H-14`); unnecessary `gcc/musl-dev/sqlite-dev/sqlite-libs/CGO_ENABLED=1` for pure-Go `modernc.org/sqlite`; redundant `COPY web/dist` in `go-builder` and `COPY db/migrations` in `runtime`; unused `ARG COMMIT`; `chown -R crm:crm /app` lets runtime user overwrite its own binary; `HEALTHCHECK` hits `/health` instead of `/ready` (`L-13`).
-- **`docker-compose.yml`:** Loopback-only bindings (`127.0.0.1:{8080,9090,3000,3100}`). **Defects:** fails to boot in production (`C-03`); missing `CRM_OAUTH_ISSUER` → `https://0.0.0.0:8080` (`H-12`); deprecated `version: '3.8'`; unpinned `:latest` / `:alpine` tags; missing `read_only`, `cap_drop: [ALL]`, `no-new-privileges`, `condition: service_healthy`; `GRAFANA_PASSWORD` absent from `.env.example`; no automated backup job (`L-13`).
-- **`nginx/conf.d/crm.conf`:** TLS 1.2/1.3, HSTS, `proxy_buffering off`. **Defects:** exposes `/metrics` (`H-10`); single peer-IP rate-limit/login-throttle bucket (`H-11`); `client_max_body_size 10m` blocks 10–50 MiB imports; `return 301 https://$host$request_uri;` reflects untrusted `Host`; HSTS lacks `includeSubDomains`; no `server_tokens off` (`L-13`).
-- **`k8s/`:** Correctly uses `replicas: 1`, `strategy: Recreate`, `ReadWriteOnce` PVC, `automountServiceAccountToken: false`, UID 1000. **Defects:** missing `CRM_OAUTH_SECRET` / `CRM_SECURITY_ADMIN_EMAILS` + placeholder non-hex `CRM_ENCRYPTION_KEY` (`C-03`); `kustomization.yaml` strips `crm:` image prefix + unexpanded `${VERSION}` (`H-16`); `PodDisruptionBudget` `minAvailable: 1` blocks node drains (`H-16`); `NetworkPolicy` blocks Prometheus scrape & outbound SMTP/IMAP/HTTPS (`H-15`); hardcoded `storageClassName: fast-ssd` (`L-13`).
-- **`monitoring/`:** `crm-overview.json` matches all 7 exported metrics accurately! **Defects:** `prometheus.yml` has only `kubernetes_sd_configs` (broken in Compose), unmounted alerts rule path, 18 dead alert rules referencing non-existent metrics, wrong `namespace`/`pod` labels, `cadvisor` `:10255` over HTTPS, `node-exporter` missing `:9100`, stdout-only logs vs Promtail `/app/logs/*.log` (`H-15`).
-- **`Makefile` & `scripts/release.sh`:** `make api` calls nonexistent `api:generate`; `.github/workflows/ci.yml` missing and gitignored; `make migrate` is POSIX-only (`L-14`). `release.sh` fails on missing `mkdir -p`, multi-platform `--load`, `CGO_ENABLED=1` cross-compile, unauthenticated benchmarks, nonexistent `config.example.yaml`, self-hashed checksums (`H-14`).
+- **Single binary (`make build`):** Ready (`CGO_ENABLED=0`, pure-Go SQLite, embedded migrations). Keep `web/dist` and `CHANGELOG.md` alongside binary CWD.
+- **Docker Compose:** **Needs manual intervention before first boot.** Default `up -d` starts `nginx` without a profile, failing on missing `./certs/{fullchain,privkey}.pem` and colliding with host Caddy on ports `80`/`443` (`OPS-04`). `CRM_OWNER_EMAIL`/`CRM_OWNER_PASSWORD` default empty while signup is locked (`OPS-14`). `monitoring` profile ships broken `promtail`, missing `alertmanager`, K8s SD in Compose, and `:latest` tags (`OPS-11`).
+- **VPS + Caddy + `torq-updater`:** Strong architecture (non-root `crm` container, read-only rootfs, `cap_drop: [ALL]`, `no-new-privileges`, `127.0.0.1:8080`, `ConstantTimeCompare` bearer auth, no shell exec). Fix `OPS-01`, `OPS-05`, `OPS-06`, `OPS-07`, `OPS-08`, and `OPS-09` before trusting unattended rollbacks.
+- **Kubernetes:** **Not ready verbatim** (`OPS-03`, `OPS-10`).
+- **`scripts/release.sh`:** **Broken** (`OPS-02`); use `.github/workflows/release.yml` instead (note `release.yml` does not yet package `torq-updater` binaries, `OPS-13`).
+- **GitHub Actions CI:** Latest run `52779792639` on `9f87652` passed (`success`, `2m22s`). Actions use floating `@v7` tags rather than commit SHAs; `ci.yml` omits `go build ./cmd/updater` and security scans (`OPS-13`).
 
 ---
 
 ## 16. Documentation Review
 
-Major documentation drift confirmed against source:
-- **Embedded SPA claim (FALSE):** `README.md`, `cmd/crm/main.go:3`, `server.go:95`, `Makefile`, `PRD.md`, `Implementaion_Plan.md` claim `web/dist` is embedded; actually disk-served (`I-04`).
-- **`.env.example` / `README.md`:** list 4 boot-enforced production vars, omitting `CRM_SECURITY_ADMIN_EMAILS` and `CRM_ENCRYPTION_KEY`; `.env.example:69` falsely calls `CRM_SECURITY_ADMIN_EMAILS` optional; `CRM_OAUTH_ISSUER` undocumented everywhere.
-- **`Implementaion_Plan.md` / `PRD.md` / `CHANGELOG.md`:** claim `sqlc`, Vite 5, Go 1.23, Argon2id iterations=3, PWA/service worker, RBAC roles, SSO, 2FA, TanStack Query/Axios/Zustand/Zod, persistent priority/DLQ/retry job queue, K8s HPA, `gosec`/`govulncheck` clean, and 8 missing docs (`Tech.md`, `THREAT_MODEL.md`, etc.).
-- **`docs/api-docs.md`:** lists wrong create paths (missing `/create`), 16+ nonexistent endpoints, JWT login response, `X-RateLimit-*` headers, `sk_live_` keys.
-- **`docs/admin-guide.md` / `docs/developer-guide.md`:** claim nonexistent `./crm migrate` CLI commands, wrong defaults (`CORS=*`, `COOKIE_SECURE=true`), nonexistent Grafana dashboards, and fictitious `web/src/` layout.
-- **`DESIGN.md`:** verbatim auto-extracted Zapier home scrape committed in repo root (`I-02`).
-- **`docs/agent-console-ui.md:20`:** says 77 MCP tools (actual: 92). `docs/automation-ui.md:18`: stale claim about missing integration test/logs routes.
-- **`docs/security-review-2026-11-10.md` status vs `6394ca5`:** Fixed since then: `CRM_OAUTH_SECRET` & `CRM_SECURITY_ADMIN_EMAILS` required in prod, MCP tool-call logging, webhook secret sealing, integration sync logs, IMAP OAuth/click targets, API key reveal, Go `1.27.4`. Still open: integration `Sync`/`Test` stubs, workflow action stubs, unaudited public auth routes, unvalidated `CRM_ENCRYPTION_KEY` hex format at boot, universal `OwnerScopes()`.
-- **`web/AGENTS.md` / `web/GEMINI.md`:** instruct Astryx usage while app uses zero Astryx imports (`I-03`). `web/README.md` is unmodified Vite starter template.
+- **0 broken local relative markdown links** across root `*.md`, `docs/*.md`, `k8s/*.md`, `monitoring/*.md`.
+- **Major drift (`DOC-01`, `DOC-02`, `DOC-03`):**
+  - `LICENSE:148` non-standard wording (`"deliberate faithless acts"` → `NOASSERTION` on GitHub).
+  - `docs/admin-guide.md`, `docs/api-docs.md`, `docs/developer-guide.md`, `docs/user-guide.md` contain numerous nonexistent endpoints, unimplemented features (SSO, 2FA, RBAC roles, Outlook, CalDAV, report builder, PWA), wrong library claims (`sqlc`, `axios`, `Zustand`, `TanStack`, `Zod`, `oapi-codegen`, `mockery`), and stale paths (`/app/logs/*.log`, `yourorg/crm`, `main`/`develop`).
+  - `README.md` omits `CRM_ENCRYPTION_KEY` from prod boot-failure list and omits `cmd/updater/`, `deploy/`, `docs/one-click-update.md`.
+  - `PRD.md` cites Go `1.23`; `Implementaion_Plan.md` has filename typo, Vite 5 / `//go:embed` / HPA / 25+ alerts / 5 missing docs.
+  - `TORQ_CRM_GITHUB_RELEASE_SETUP_REPORT.md` is stale point-in-time (`0.0.0`, `@v4`/`@v5`).
+  - `internal/app/app.go:627` misleading comment says `// Admin endpoints (public for monitoring)`.
 
 ---
 
 ## 17. Testing and QA Review
 
-### Commands Executed (Non-Destructive, Cached Go `1.27.4` Toolchain)
+### Executed Checks (Non-Destructive)
 
-| Check | Result | Details |
-|---|---|---|
-| `go vet ./...` | **PASS** (exit 0) | No issues reported |
-| `go test -count=1 ./...` | **PASS** (exit 0) | **186 tests passed across 39 packages** (18 packages with tests passed; 21 packages `[no test files]`) |
-| `staticcheck ./...` | **PASS** (exit 0) | 0 issues reported |
-| `gosec ./...` | **FAIL** (exit 1) | 53 issues across 99 files (see Section 13 triage) |
-| `govulncheck ./...` | **FAIL** (exit 3) | **6 reachable Go `1.27.4` stdlib vulnerabilities** (fixed in `1.27.5`) |
-| `go test -race ./...` | **NOT VERIFIED** | `gcc` unavailable on PATH (Windows host) |
-| `web`: `typecheck` / `lint` / `build` | **NOT VERIFIED** | `web/node_modules` not installed; audit-only prohibited `npm install` |
+| Check | Result | Notes |
+| --- | --- | --- |
+| `C:\go1275\go\bin\go.exe vet ./...` (`CGO_ENABLED=0`) | **PASS** (exit 0) | No warnings |
+| `C:\go1275\go\bin\go.exe test -count=1 ./...` (`CGO_ENABLED=0`) | **PASS** (exit 0) | **20** packages passed; **20** packages `[no test files]` |
+| `npx tsc -b --noEmit` (`web/`) | **PASS** (exit 0) | Zero type errors |
+| `npx oxlint` (`web/`, via `rtk bypass`) | **PASS** (exit 0) | **0 errors, 25 warnings** (54 files, 116 rules): `17 react(set-state-in-effect)`, `4 react(only-export-components)`, `3 eslint(no-unused-vars)`, `1 react-hooks(exhaustive-deps)` |
+| `npx vite build --outDir $env:TEMP\torq-audit-web-dist --emptyOutDir` | **PASS** (exit 0) | Built in `3.25s`; temp dir removed after build |
+| `npm audit --omit=dev --json` (`web/`) | **PASS** (exit 0) | `0` vulnerabilities |
+| `gh run list --limit 5` | **PASS** (read-only) | Run `52779792639` (`9f87652`): `success` (`2m22s`) |
+| `go test -race ./...` (local Windows) | **NOT VERIFIED** | `gcc` not installed (`CGO_ENABLED=0`); CI Linux ran `-race` and passed (`52779792639`) |
+| `govulncheck ./...` | **NOT VERIFIED** | `govulncheck` not installed locally |
 
-**Packages with passing tests (18):** `internal/app` (6.6s), `internal/auth` (9.2s), `internal/config` (2.9s), `internal/db` (8.7s), `internal/httpserver` (11.3s), `internal/jobs` (2.5s), `internal/jsonutil` (3.0s), `internal/mcp` (1.5s), `internal/memtrack` (6.1s), `internal/metrics` (2.7s), `internal/processmetrics` (2.2s), `internal/repository` (11.3s), `internal/security` (4.4s), `internal/service/email` (4.0s), `internal/service/mail` (10.5s), `internal/service/oauth` (5.2s), `internal/service/search` (4.7s), `internal/service/webhooks` (6.6s). *(Remaining 21 packages report `[no test files]`: `cmd/crm`, `cmd/imapstub`, `db/migrations`, `internal/logging`, `internal/model`, `internal/oauthscopes`, `internal/permissions`, `internal/service`, `internal/service/{admin,agents,calendar,companies,contacts,dashboard,deals,integrations,leads,projects,tasks,workflows}`, `internal/uuid`.)*
-
-### Test Quality Weaknesses
-- **False-confidence tests:**
-  - `internal/repository/lead_conversion_test.go` asserts raw `SELECT COUNT(*)` and never calls `companyRepo.Get`/`contactRepo.Get`/`dealRepo.Get` → missed **`C-01`**.
-  - `internal/service/search/fuzz_test.go` never populates `Actor` → executes **0** queries (`M-07`).
-  - `internal/mcp/audit_ip_test.go` tests a local copy helper rather than `NewServer` middleware (`L-11`).
-  - `internal/httpserver/backup_import_isolation_test.go` (and parts of `backup_import_validation_test.go`, `credential_throttle_test.go`) assert on **source-text strings**, not runtime behavior (`L-11`).
-  - `internal/memtrack/memtrack_test.go` logs instead of failing on `RSSBytes == 0` / unchanged `GCCount`.
-  - `internal/config/config_test.go` doesn't assert error text mentions `oauth_secret`.
-- **Zero test runner in `web/`** (no Vitest/Playwright/Jest).
-- **Major untested areas:** 10 of 14 services, 10 of 30 repos, migration `Up`/`Down` + `00016` duplicate case emails, shutdown lifecycle, OAuth HTTP flow + refresh rotation race, `UpdateApiKey` vs `RevokeApiKey` race, MCP tool schemas & `ActorType`, CSV round-trips, `mail.oauth.connect` authz, `BackupImport` end-to-end.
+**Packages with `[no test files]` (20 of 40):** `cmd/crm`, `cmd/imapstub`, `db/migrations`, `internal/logging`, `internal/model`, `internal/oauthscopes`, `internal/permissions`, `internal/service`, `internal/service/{admin,agents,calendar,companies,contacts,dashboard,deals,integrations,leads,projects,tasks,workflows}`, `internal/uuid`. Frontend (`web/`) has **no test runner** configured. `internal/service/search/fuzz_test.go` discards `svc.Search` errors (`_, _ =`) and omits triggers/`notes` from its fake schema.
 
 ---
 
 ## 18. End-to-End Workflow Verification
 
-| Workflow | Status | Verified Path & Exact Failure Point |
-|---|---|---|
-| **A. Contact creation** | **WORKS (static trace + REST test)** | `ContactsPage` → `POST /api/v1/contacts/create` → CSRF + Session + Audit → `contacts.Service.Create` → `validateEntityReferences` → SQLite → response → UI. *Minor caveats:* `OwnerID` unvalidated (`H-04`); non-form drawer lacks Enter submit; client CSV omits `id`/`custom_fields`. |
-| **B. Lead management & conversion** | **BROKEN at post-conversion read (`C-01`)** | Create/Update/Assign/Status work; `POST /api/v1/leads/{id}/convert` executes atomic tx, **but** inserts `NULL` into `companies`/`contacts`/`deals` columns scanned as plain Go `string`, breaking subsequent `Get`/`List` on converted records. Duplicate conversion returns `400` instead of `409`. |
-| **C. Deal & pipeline management** | **PARTIALLY BROKEN (`M-04`, `M-08`, `M-09`, `M-18`)** | Create/List/Assign work; moving deal to Won/Lost via `PATCH /api/v1/deals/{id}` **never sets `won_at`/`lost_at`**, dropping won deals from `SalesCycleDays`/`WonThisMonth`/`Revenue`. Archived pipelines still appear. MCP-created pipelines mark Won/Lost as `"open"`. CSV drops `amount`. |
-| **D. Agent MCP interaction** | **PARTIALLY BROKEN (`H-01`, `H-02`, `H-03`, `M-02`, `M-13`)** | API-key agent → `/mcp` → stateless Streamable HTTP → tool discovery (92 tools) → shared service → SQLite works for simple schemas (`companies.*`, `contacts.*`, `deals.list`, etc.). **Breaks on:** 10 tools with over-required JSON schemas (`M-02`), `integrations.sync` / non-delay `workflows.execute` stubs, `admin.*` missing `adminEmails` (`H-03`), `mail.oauth.connect` missing scope (`H-02`), OAuth JWT bypassing email approval (`H-01`), no `audit_logs` write (`M-13`). |
-| **E. OAuth 2.1 agent authorization** | **PARTIALLY BROKEN (`M-03`, `H-01`, `H-12`, `M-10`)** | Discovery → authenticated DCR → `/oauth/authorize` (PKCE `S256`) → `/oauth/token` → scoped JWT → DB liveness check/revoke exist. **Breaks on:** logged-out browser flow drops `?next=` in `LoginPage.tsx` (`M-03`); Docker/K8s default issuer is `https://0.0.0.0:8080` (`H-12`); OAuth tokens get `ActorType: "user"` (`H-01`); refresh rotation is non-atomic (`M-10`). |
-| **F. Search** | **PARTIALLY BROKEN (`M-07`)** | `WorkspaceShell` (debounced 220ms) → `GET /api/v1/search?q=...` → FTS5 `MATCH` → UI works for single-entity hits, **but** hardcoded `1.0` score crowds out later entities, `Total` is post-truncation, SQL `NULL` drops subtitles, errors are swallowed, and `emails_fts`/`workflows_fts` are unused. |
-| **G. Application lifecycle** | **PARTIALLY BROKEN (`C-03`, `H-05`)** | Local dev startup/migrations/listen/serve work (`go test` verified). **Breaks on:** Compose/K8s production boot (`C-03`), graceful shutdown closing DB before `jobs`/`mailSvc`/`mail.sync` stop (`H-05`), and potential hang in `jobs.Close()` if `server.Shutdown` errors. |
+| Workflow | Path Traced | Status | Exact Break / Friction Point |
+| --- | --- | --- | --- |
+| **A — Contact creation** | `ContactsPage` → `POST /api/v1/contacts/create` → `contacts.Service.Create` → `ContactRepository.Create` → SQLite + FTS5 → `201` → refresh | **Works (with caveats)** | Company picker clamped at 200 active (`FE-03`); no dedupe (`API-07`); frontend requires `last_name`+`email` stricter than backend; non-400 errors hidden (`FE-13`). |
+| **B — Lead management & conversion** | `LeadsPage` → `POST/PATCH /api/v1/leads/*` → `POST /api/v1/leads/{id}/convert` → `ConvertWithRelations` tx → SQLite + FTS5 | **Partial** | `PATCH` to/from `converted` hits `500` (`API-04`); convert omits created IDs, zeros omitted `amount`, races return `400` vs `409`, no dedupe (`API-05`); row Convert button stays enabled with 0 pipelines. |
+| **C — Deal management & pipeline data** | `DealsPage` → `GET /api/v1/pipelines`, `POST/PATCH /api/v1/deals/*` → `deals.Service` → `DealRepository` → `DashboardMetrics` | **Partial** | `Create` skips `StageMeta` & allows empty `currency` (`API-06`); `company_id` filter dropped (`API-13`); dropdowns clamped at 200 (`FE-03`); multi-currency `DashboardTotals` / `PipelineStageMetric` inaccurate (`DB-07`, `API-08`). |
+| **D — Agent MCP interaction** | Client → `/mcp` → Auth (JWT / API key) → `tools/list` (92 tools) → `tools/call` → service → SQLite + audit/metrics | **Works (with caveats)** | API-key `calendar_events.{create,update}` fails (`MCP-01`); `mail.oauth.providers` env-only (`MCP-02`); `workflows.execute` & `integrations.sync` stubbed (`API-02`); `mail.connections.delete` silent success (`MCP-04`). |
+| **E — OAuth 2.1 + PKCE agent auth** | RFC 9728 `401` → DCR (`/oauth/register`) → `GET/POST /oauth/authorize` (`S256`) → `POST /oauth/token` → Bearer `/mcp` → refresh/revoke | **Works (static trace)** | Core flow solid. Gaps: `admin:*` DCR + single-user agent `admin.*` (`SEC-02`), `oauth_consent` param binding (`SEC-03`), no refresh family revocation (`SEC-04`). Live round-trip not executed. |
+| **F — Global search** | `WorkspaceShell` Ctrl/Cmd+K (220ms debounce) → `GET /api/v1/search?q=&limit=8` → `search.Service` → FTS5 `MATCH` + BM25 → `recordUrl` | **Works** | Invalid `?entities=` returns `500`, empty `q` returns `null` (`API-17`); `total` capped at 300 & unnormalized cross-entity BM25 (`INFO-02`). |
+| **G — Application lifecycle** | `GOMEMLIMIT` → `config.Load` → `ensureLocalEncryptionKey` → `db.Open` (WAL) → `db.Migrate` → HTTP/MCP/`mailSvc`/`releaseFeed` → `Shutdown` | **Works (with caveats)** | `ReleaseFeed.StartAutoCheck` goroutine untracked (`BE-06`); `jobs.Pool` shutdown can overrun timeout by +7s (`BE-11`); `CRM_ENV=""` key-gen mismatch (`BE-05`). |
 
 ---
 
 ## 19. Confirmed Findings
 
-*Every finding below is verified directly from repository source or executed tool output. Recommendations are separated in Section 20 for non-defect improvements.*
+*(Deduplicated; format: ID | Severity | Confidence | Category | File:Line | Evidence | Impact | Recommended Fix.)*
 
-### CRITICAL (3)
+### High Severity (10)
 
-#### `C-01` — Lead conversion inserts SQL `NULL`s scanned as plain `string`, crashing `Get`/`List`
-- **Severity:** CRITICAL | **Confidence:** CONFIRMED | **Category:** Database / CRM Data Integrity
-- **Affected:** `internal/repository/lead_conversion.go:46,64,116`, `internal/repository/companies.go:220-258`, `internal/repository/contacts.go:240-290`, `internal/repository/deals.go:315-380`, `db/migrations/00002_core_schema.sql:6-130`
-- **Explanation & Evidence:** `ConvertWithRelations` omits nullable columns (`companies`: `domain, industry, size_band, website, phone, email, address, owner_id`; `contacts`: `owner_id`; `deals`: `source, lost_reason`), inserting SQL `NULL`. `scanCompany`, `scanContact`, and `scanDeal` scan those columns into plain Go `string`, producing `sql: Scan error ... converting NULL to string is unsupported`. (`lead_conversion_test.go` missed it by running raw `SELECT COUNT(*)`.) Same plain-string scan pattern affects nullable columns in `agents.go`, `calendar.go`, `emails.go`, `integrations.go`, `webhooks.go`, and `tasks.go`.
-- **Repro:** Convert a lead with `company_name` or `deal_name`, then call `GET /api/v1/companies`, `GET /api/v1/contacts`, or `GET /api/v1/deals`.
-- **Impact:** Permanently breaks listing/fetching converted companies, contacts, and deals (and pages displaying them) until rows are manually updated in SQLite.
-- **Fix:** Insert `''` (or make columns `NOT NULL DEFAULT ''`) in `ConvertWithRelations` and use `sql.NullString`/`*string` in all repository scan helpers; add repository round-trip assertions to `lead_conversion_test.go`.
+- **`SEC-01`** | **HIGH** | HIGH CONFIDENCE | Security / OAuth | `internal/httpserver/mail_handlers.go:379-430`, `internal/service/mail/oauth.go:303-376`, `internal/app/app.go:581`
+  - **Explanation & Evidence:** `BeginOAuthConnect` returns `authorization_url` without setting a cookie binding `state` to the caller's browser. `OAuthCallback` is `NoAuth`, resolves `wsID, userID, provider` solely from `state`, and consumes it using that same `wsID`.
+  - **Attack Path & Impact:** In multi-workspace/open-registration deployments, an attacker starts Google OAuth in Workspace B and tricks a victim into consenting; the victim's code links their Gmail inbox into Workspace B (cross-tenant mailbox hijacking). *(Lower impact in closed single-owner deployments.)*
+  - **Fix:** Set an `HttpOnly`, `SameSite=Lax`, `Secure` (non-local/TLS) cookie binding `state` in `BeginOAuthConnect` and verify constant-time match in `OAuthCallback` before consuming `state`.
 
-#### `C-02` — Open signup + empty `CRM_SECURITY_ADMIN_EMAILS` + `OwnerScopes()` enables full DB exfiltration in non-`production` envs
-- **Severity:** CRITICAL | **Confidence:** CONFIRMED | **Category:** Auth / Authorization / Multi-Tenant Isolation
-- **Affected:** `internal/httpserver/auth_handlers.go:194`, `internal/auth/auth.go:65-67,413`, `internal/httpserver/admin_handlers.go:588-605,630-671`, `internal/config/config.go:277-304`, `internal/app/app.go:297-299,319-324`
-- **Explanation & Evidence:** `POST /api/v1/auth/register` is unconditionally public. `SessionMiddleware` grants every user full `OwnerScopes()` (incl. `admin:read`, `admin:write`). `requireAdminScope` skips the allowlist whenever `len(h.adminEmails) == 0`. `config.Validate()` enforces `admin_emails`, `oauth_secret`, secure cookies, CSRF, and non-localhost CORS only when `strings.EqualFold(c.Server.Env, "production")`. Default `development`, `staging`, or any non-`production` string skips all of these.
-- **Repro:** On a `CRM_ENV=development` or `staging` instance without `CRM_SECURITY_ADMIN_EMAILS`, `POST /api/v1/auth/register` → `GET /api/v1/admin/backup/download`.
-- **Impact:** Any unauthenticated attacker downloads all workspaces' CRM records, Argon2id hashes, session hashes, token hashes, and sealed credentials. In the same modes, missing `CRM_OAUTH_SECRET` derives the HMAC key from `cfg.Database.Path`.
-- **Fix:** Fail closed when `adminEmails` is empty; apply strict production gates to every env outside an explicit `development|local|test` allowlist; add `CRM_ALLOW_REGISTRATION=false` toggle.
+- **`DB-01`** | **HIGH** | HIGH CONFIDENCE | Database / Data Loss | `internal/httpserver/admin_handlers.go:838-911` (`AdminHandler.BackupImport`)
+  - **Explanation & Evidence:** Lines `843-853` execute `DELETE FROM <table_name> WHERE workspace_id=?` (and `pipeline_stages`) unconditionally for every table in `dataOnlyRestoreTables` *before* checking whether `actor.WorkspaceID` exists in `import_db.workspaces`. Line `896` then inserts `WHERE workspace_id = (SELECT id FROM import_db.workspaces WHERE id = ?)`.
+  - **Impact:** Importing a valid backup from a different workspace/install silently deletes all destination workspace CRM records and commits 0 rows with HTTP `200 OK`.
+  - **Fix:** Assert `SELECT 1 FROM import_db.workspaces WHERE id = ?` exists before running any `DELETE`, returning `400` if absent.
 
-#### `C-03` — Production Docker Compose and Kubernetes manifests fail to boot
-- **Severity:** CRITICAL | **Confidence:** CONFIRMED | **Category:** Deployment / Configuration
-- **Affected:** `docker-compose.yml:20-72`, `k8s/deployment.yaml:44,52,69-70`, `internal/config/config.go:292,305,309`, `cmd/crm/main.go:132-139`
-- **Explanation & Evidence:** Production startup requires `CRM_OAUTH_SECRET`, `CRM_SECURITY_ADMIN_EMAILS`, non-empty `CRM_ENCRYPTION_KEY`, and non-localhost CORS. `docker-compose.yml` omits `CRM_OAUTH_SECRET`, `CRM_SECURITY_ADMIN_EMAILS`, `CRM_PUBLIC_URL`, `CRM_OAUTH_ISSUER`, and `env_file: .env`, defaults `CRM_ENCRYPTION_KEY` empty, and hardcodes `https://yourdomain.com`. `k8s/deployment.yaml` omits `CRM_OAUTH_SECRET` and `CRM_SECURITY_ADMIN_EMAILS`, sets `CRM_ENCRYPTION_KEY` to literal `"GENERATE_WITH_OPENSSL_RAND_HEX_32"` (passes `main.go:132` then fails every AES-GCM call in `credentials.go`), and sets CORS to `yourdomain.com` vs Ingress `crm.yourdomain.com`.
-- **Repro:** Follow `README.md:166-180` (`cp .env.example .env && docker compose up -d`) or apply `k8s/deployment.yaml`.
-- **Impact:** Guaranteed boot failure / `CrashLoopBackOff` on documented production installs.
-- **Fix:** Wire `env_file` / explicit required `${VAR:?...}` env entries in Compose and K8s secrets; validate `CRM_ENCRYPTION_KEY` as 64-char hex at boot; align CORS origins with Ingress host.
+- **`FE-01`** | **HIGH** | HIGH CONFIDENCE | Frontend / Performance | `web/src/DeploymentPage.tsx:166,184-237`, `web/src/ToastContext.tsx:100-120`
+  - **Explanation & Evidence:** `useToastActions()` returns a fresh `{ success, error, warning, info }` object literal every render (`ToastContext.tsx:119`). `DeploymentPage` puts `[toast]` in `loadStatus`'s `useCallback` deps (`:229`); the effect at `:231` runs `loadStatus(false)` and `api.get('/releases')` whenever `loadStatus` changes, calling `setStatus(data)` → re-render → new `toast` → infinite fetch loop.
+  - **Impact:** Continuously hammers `/api/v1/admin/deployment/status?since=0` and `/api/v1/releases` while `/deployment` is open (also resets the 1.5s poll timer every render).
+  - **Fix:** Memoize `useToastActions()` with `useMemo` and destructure stable callbacks in `DeploymentPage.tsx`; add `AbortController` cleanup.
 
----
+- **`API-01`** | **HIGH** | HIGH CONFIDENCE | REST API / Error Handling | `internal/httpserver/mail_handlers.go:31-49`, `internal/permissions/permissions.go:47-49`
+  - **Explanation & Evidence:** `MailHandler.handleError` omits `writeKnownServiceError` and matches `strings.Contains(msg, "unauthorized") || strings.Contains(msg, "forbidden")`, whereas permission sentinels are `"no workspace context"`, `"no actor identity"`, and `"scope denied"`.
+  - **Impact:** Missing scopes on `/api/v1/mail/*`, `/api/v1/inbox/*`, `/api/v1/emails/{id}/tracking`, and `POST /api/v1/mail/sync` return HTTP `500` instead of `403`.
+  - **Fix:** Call `if writeKnownServiceError(w, err) { return }` at the top of `MailHandler.handleError`.
 
-### HIGH (16)
+- **`API-02`** | **HIGH** | HIGH CONFIDENCE | CRM / Workflows & Integrations | `internal/service/workflows/service.go:315-384`, `internal/service/integrations/service.go:228-265`
+  - **Explanation & Evidence:** Every workflow action (`create_task`, `assign_owner`, `add_note`, `update_field`, `create_email_draft`, `notify`), `condition`, `webhook`, and `mcp_call` returns `service.ErrNotConfigured`; only `delay` (max 30s) runs. `integrations.Service.Sync` and `Test` unconditionally record failed sync logs and return `service.ErrNotConfigured`. *(Covers both REST and MCP.)*
+  - **Impact:** Workflow executions return `201 Created` (`running`) then fail asynchronously; integration sync/test always fail with `501` / MCP `IsError: true`.
+  - **Fix:** Implement executors/adapters or gate/document unimplemented step types clearly at create/execute time.
 
-#### `H-01` — OAuth 2.1 MCP access tokens assign `ActorType: "user"`, bypassing human-only email approval gates
-- **Severity:** HIGH | **Confidence:** CONFIRMED | **Category:** MCP / Authorization
-- **Affected:** `internal/service/oauth/service.go:417-422`, `internal/service/email/service.go:273,322,558`
-- **Evidence:** `ValidateAccessToken` returns `ActorType: "user"`. `email.Service.Approve` checks `actor.ActorType != "user"`, while `Send` and `RetryFailed` gate approval checks on `actor.ActorType == "agent"`.
-- **Impact:** AI agents authenticating via OAuth 2.1 + PKCE with `emails:send` can approve drafts, send unapproved emails, and retry unapproved failed emails (unlike API-key agents which correctly get `"agent"`).
-- **Fix:** Assign `ActorType: "agent"` (or a distinct `"oauth_agent"` type checked by human-only gates) in `ValidateAccessToken`.
+- **`MCP-01`** | **HIGH** | HIGH CONFIDENCE | MCP / Calendar | `internal/service/calendar/service.go:66`, `internal/repository/references.go:62-64`, `internal/repository/calendar.go:45,120`, `internal/app/app.go:938`
+  - **Explanation & Evidence:** API-key auth sets `actor.ActorID = key.AgentID` (`app.go:938`); `calendar.Service.Create` assigns `OrganizerID: actor.ActorID` (`calendar/service.go:66`); `validateEntityReferences` validates `OrganizerID` strictly against `users` (`references.go:62-64`).
+  - **Impact:** Every `calendar_events.create` (and `update` of agent-organized events) via API key fails with `ErrInvalidReference`. OAuth agents pass only because `claims.Sub` is a `users.id`.
+  - **Fix:** Validate `OrganizerID` against `users` or `agents` (matching `actor.ActorType`), or treat `organizer_id` as an actor reference without restricting to `users`.
 
-#### `H-02` — Missing `integrations:write` authorization on `mail.oauth.connect`
-- **Severity:** HIGH | **Confidence:** CONFIRMED | **Category:** Authorization / Mail OAuth
-- **Affected:** `internal/httpserver/mail_handlers.go:333-353`, `internal/mcp/tools.go:1172-1179`, `internal/service/mail/oauth.go:91-123`
-- **Evidence:** None of the REST handler, MCP tool, or `mail.Service.BeginConnect` calls `permissions.Authorize(actor, "integrations:write")`.
-- **Impact:** Any authenticated actor (including a zero-scope or read-only agent API key) can insert `mail_oauth_state` rows and generate provider OAuth authorization URLs.
-- **Fix:** Enforce `permissions.Authorize(actor, "integrations:write")` (and consider restricting to human sessions) inside `BeginConnect` and both callers.
+- **`OPS-01`** | **HIGH** | HIGH CONFIDENCE | Deployment / Rollback | `cmd/updater/main.go:854-876` (`failWithRollback`)
+  - **Explanation & Evidence:** On failed update, `docker compose up -d --no-deps` runs at lines `854-856` while `git reset --keep prevSHA` runs afterward at line `869`.
+  - **Impact:** If the pulled commit modifies `docker-compose.yml` (new `${VAR:?}`, mount change, syntax error), automatic rollback fails using the new compose file.
+  - **Fix:** Run `git reset --keep prevSHA` before restarting the previous image (or snapshot the previous compose config).
 
-#### `H-03` — MCP `admin.*` tools and `/api/v1/status` bypass `CRM_SECURITY_ADMIN_EMAILS` and diverge from REST admin scopes
-- **Severity:** HIGH | **Confidence:** CONFIRMED | **Category:** Authorization / Operator Boundary
-- **Affected:** `internal/app/app.go:404`, `internal/mcp/tools.go:980-1055`, `internal/service/admin/service.go`, `internal/repository/admin.go:335-374`
-- **Evidence:** `/api/v1/status` checks `permissions.Authorize(actor, "admin:read")` directly instead of `adminHandler.RequireAdminRead`. MCP `admin.*` tools never check `adminEmails` and use weaker/different scopes (`audit:read`, `settings:read/write` returning unmasked values, `workflows:read+integrations:read+agents:read`, `admin:read` exposing global DB schema).
-- **Impact:** Non-operator users/tokens in production bypass `CRM_SECURITY_ADMIN_EMAILS` to inspect runtime/DB metadata, audit logs, and unmasked workspace settings.
-- **Fix:** Wrap `/api/v1/status` with `RequireAdminRead` and enforce operator allowlist + consistent `admin:read`/`admin:write` gates on MCP `admin.*` tools.
+- **`OPS-02`** | **HIGH** | HIGH CONFIDENCE | Release Script | `scripts/release.sh:190-204,227-243,320-348`
+  - **Explanation & Evidence:** Copies `${DIST_DIR}/public` (app serves `web/dist`), packages host `${DIST_DIR}/crm` discarding cross-compiled binaries, hashes self-referencing `release-manifest-${VERSION}.json` while writing it inside `${ARTIFACTS_DIR}`, copies all `*.md` including internal plans, and benchmarks unauthenticated routes against `data/crm.db`.
+  - **Impact:** Artifacts built by `scripts/release.sh` serve 404 for the entire SPA and omit target-architecture binaries.
+  - **Fix:** Fix paths/arch packaging/manifest staging or retire `scripts/release.sh` in favor of `.github/workflows/release.yml`.
 
-#### `H-04` — `validateEntityReferences` map-key collision bypasses `Task.ProjectID` workspace check (and non-`Company` owner checks missing)
-- **Severity:** HIGH | **Confidence:** CONFIRMED | **Category:** Data Integrity / Cross-Workspace Isolation
-- **Affected:** `internal/repository/references.go:25-70`
-- **Evidence:** `refs["projects"] = v.ProjectID` is overwritten by `refs[table] = relatedID` when `Task.RelatedType` is `"project"`/`"projects"`. Also only `*model.Company` adds `refs["users"] = v.OwnerID`; `Contact`, `Lead`, `Deal`, `Project`, `Task.AssigneeID`, and `CalendarEvent.OrganizerID` skip user-workspace validation (contradicting `companies.go`/`owner_reference_test.go` comments).
-- **Impact:** Tasks can link to another workspace's project ID; other entities can reference foreign `users.id` values.
-- **Fix:** Validate `refs` as a slice of `{table, id}` pairs instead of a map keyed by table name, and validate `OwnerID`/`AssigneeID`/`OrganizerID` on every entity that accepts them.
+- **`OPS-03`** | **HIGH** | HIGH CONFIDENCE | Kubernetes / Secrets | `k8s/deployment.yaml:76-81,133`, `k8s/kustomization.yaml:16-28`, `k8s/README.md:7-8`, `cmd/crm/main.go:136`
+  - **Explanation & Evidence:** `CRM_OAUTH_SECRET` and `CRM_ENCRYPTION_KEY` placeholders are `"GENERATE_WITH_OPENSSL_RAND_HEX_32"` (33 chars — passes `len >= 32` in `config.go:352`; `main.go:136` checks only `!= ""`, deferring hex validation until first seal). `kustomization.yaml` injects literal `"${VERSION}"` into Deployment labels (invalid K8s label chars). `image: crm:latest` and unused `GRAFANA_PASSWORD` injected into `crm` pod.
+  - **Impact:** `kubectl kustomize k8s/ | kubectl apply -f -` fails label validation; unedited Secret boots production with a predictable OAuth signing secret and broken encryption.
+  - **Fix:** Remove placeholder secret values, validate hex `CRM_ENCRYPTION_KEY` at startup, fix `k8s/README.md` and labels, drop `GRAFANA_PASSWORD` from `crm-secrets`.
 
-#### `H-05` — Shutdown race closes SQLite while background jobs, `mailSvc` pollers, and detached `mail.sync` goroutines still run
-- **Severity:** HIGH | **Confidence:** CONFIRMED | **Category:** Concurrency / Lifecycle
-- **Affected:** `internal/app/app.go:365-388`, `internal/jobs/jobs.go:108-120`, `internal/service/mail/service.go:95-120`, `internal/mcp/tools.go:1143`, `cmd/crm/main.go:71,113-118`
-- **Evidence:** `jobs.Shutdown` returns on `<-ctx.Done()` without waiting for `<-p.done`; `App.Shutdown`/`Close` never stop `mailSvc` or `memTracker`; `mailSvc.Stop()` has no `WaitGroup`; `mcp/tools.go:1143` launches `mail.sync` with detached `context.Background()` (`gosec` `G118`); `main.go` closes DB before deferred `application.Close()` calls `jobs.Shutdown(context.Background())`, which can also hang forever if `server.Shutdown` fails.
-- **Impact:** SQLite closed-DB errors, interrupted writes/OAuth token refreshes, or indefinite exit hang during graceful shutdown/restart.
-- **Fix:** Track `mailSvc`/`mail.sync` goroutines with a `WaitGroup` bound to shutdown context, give `jobs.Close()` a bounded wait, stop all workers before `db.Close()`, and call `memTracker.Stop()` with `sync.Once`.
+- **`OPS-04`** | **HIGH** | HIGH CONFIDENCE | Docker Compose | `docker-compose.yml:124-141`, `nginx/conf.d/crm.conf:4,10-12`
+  - **Explanation & Evidence:** `nginx` runs without a Compose profile, binds host `80:80`/`443:443`, mounts absent `./certs:/etc/nginx/certs:ro`, hardcodes `server_name crm.example.com`, lacks hardening/healthcheck/limits, and uses floating `nginx:alpine`.
+  - **Impact:** Fresh `docker compose up -d` crash-loops immediately and collides with host Caddy on ports 80/443.
+  - **Fix:** Put `nginx` behind a Compose profile (`profiles: ["nginx"]`), pin its tag, and add healthcheck/hardening.
 
-#### `H-06` — `BackupImport` allows cross-workspace FK linking, UUID probing, untrusted schema eval, and pre-lock DoS
-- **Severity:** HIGH | **Confidence:** CONFIRMED | **Category:** Security / Database
-- **Affected:** `internal/httpserver/admin_handlers.go:676-898`
-- **Evidence:** `PRAGMA defer_foreign_keys = ON` checks only global PK existence (not `workspace_id`); PKs copied verbatim leak cross-tenant UUID collisions; uploaded SQLite attached without `PRAGMA trusted_schema = OFF` or `integrity_check`; `r.ParseMultipartForm(100 << 20)` executes *before* `<-h.importMu` (no `r.Context().Done()` select); `importDSN` omits URL escaping; `wal_checkpoint(FULL)` error ignored.
-- **Impact:** Cross-tenant record linkage and UUID probing by authorized importers (unauthenticated in non-prod via `C-02`), concurrent upload RAM spikes, and expanded SQLite parser attack surface.
-- **Fix:** Set `PRAGMA trusted_schema = OFF`, run `PRAGMA quick_check`, verify every imported FK stays inside `actor.WorkspaceID` (or remap IDs), acquire `importMu` with context before parsing multipart (lower memory threshold), and escape `importDSN` with `url.URL`.
+### Medium Severity (36)
 
-#### `H-07` — Workflow `executeDelay` blocks worker-pool goroutines up to 24 hours (DoS)
-- **Severity:** HIGH | **Confidence:** CONFIRMED | **Category:** Availability / DoS
-- **Affected:** `internal/service/workflows/service.go:238,354-374`
-- **Evidence:** `executeDelay` blocks the executing `jobs.Pool` worker goroutine with `time.NewTimer(duration)` for up to `24h`. Default pool has 8 workers (`docker-compose.yml:42`). No cancel endpoint exists; `exec.Status == "cancelled"` check is dead code.
-- **Impact:** 8 authenticated `POST /api/v1/workflows/{id}/execute` calls with `duration: "24h"` starve all background workers (including email delivery) for 24 hours.
-- **Fix:** Schedule delayed steps via persistent timer/re-enqueue instead of blocking a worker goroutine, and add an execution cancellation API.
+| ID | Category | Location | Evidence & Impact | Recommended Fix |
+| --- | --- | --- | --- | --- |
+| `BE-01` | Observability | `app.go:375-380`, `security.go:238`, `auth.go:428`, `metrics.go:151-154` | `TimeoutMiddleware`/`SessionMiddleware` clone `*http.Request` via `WithContext`; `metrics` reads `req.Pattern == ""` → every Prometheus route labeled `"unmatched"`. | Pass mutable `*routeLabel` in context populated from `Handler(r)`. |
+| `BE-02` | Logging / Security | `internal/logging/logging.go:78-94` | Sensitive-key & value redaction sit inside `if a.Value.Kind() == slog.KindString`; `error` (`KindAny`) & non-string attrs log unredacted. | Match sensitive keys for all kinds; redact `error`/`fmt.Stringer` strings. |
+| `BE-03` | HTTP / Reliability | `internal/httpserver/server.go:196-205`, `metrics.go:144-177` | Recovers `http.ErrAbortHandler`, writes 500 JSON even after headers committed, unwinds past `metricsReg.Middleware`. | Re-panic `ErrAbortHandler`, track `wroteHeader`, recover inside metrics. |
+| `SEC-02` | Auth / OAuth / MCP | `oauth_handlers.go:77-111`, `oauth/service.go:108-113`, `mcp/server.go:126-147` | DCR permits `admin:*`; when `CRM_SECURITY_ADMIN_EMAILS` is unset in single-user mode, OAuth agent JWTs pass `requireOperator`. | Reject `ActorType != "user"` unconditionally in `requireOperator` and/or drop `admin:*` from DCR. |
+| `API-03` | OpenAPI / REST | `agent_handlers.go:153-157`, `openapi.yaml:721` | `/api/v1/agents/{id}/restore`: spec `post`, handler `PATCH` only (`405`). | Align spec or handler method. |
+| `API-04` | REST / Leads | `lead_handlers.go:134-149`, `leads/service.go:198-202` | `PATCH /leads/{id}` switching `status` to/from `converted` hits unhandled error string → `500`. | Map sentinel error to `400`/`409`. |
+| `API-05` | CRM / Leads | `lead_handlers.go:151-174`, `lead_conversion.go:18-133` | Convert omits created IDs, turns omitted `amount` into `0`, race returns `400` vs `409`, empty body fails `EOF`, no dedupe. | Return `{lead,company_id,contact_id,deal_id}`, use `*int64` amount fallback, `409` on race, accept empty body. |
+| `API-06` | CRM / Deals | `internal/service/deals/service.go:88-120` | `Create` omits `StageMeta` (`won_at`/`lost_at`/default `probability`) and accepts empty `currency`. | Apply `StageMeta` on `Create`; require or default `currency`. |
+| `API-07` | CRM / CSV | `contacts/service.go`, `companies/service.go`, `leads/service.go`, `export_handlers.go:128-252,274,524-565` | `FindDuplicate` unused on create/import; CSV omits `custom_fields`, swallows parse errors, truncates silently at `100000`, imports `converted` with `NULL` `converted_at`. | Wire optional dedupe, surface CSV errors, flag truncation, guard `converted`. |
+| `API-08` | Dashboard | `internal/service/dashboard/service.go:69-76,118-142` | `PipelineStageMetric` drops `currency`/`category` (duplicate `stage_id` rows); `RecentActivity` hardcoded `[]`. | Add `currency`/`category` and wire real activity feed or document omission. |
+| `API-09` | SSRF Policy | `webhooks/service.go:264`, `integrations/service.go:296-298` | `webhooks.Update` and `integrations.validateSyncURLs` hardcode empty `SSRFAllowedCIDRs`. | Pass `s.allowedCIDRs` / configured CIDRs. |
+| `API-10` | Admin API | `admin_handlers.go:205-210,328-352,414-507` | `Workflows`/`Integrations` hardcoded empty; `Metrics` zeroes CPU/disk/network; `Agents` raw SQL returns `rate_limit` as `*string` & `scopes` as JSON string. | Wire `admin.Service` stats & `agents.Service.ListAgents`; update OpenAPI. |
+| `API-11` | OpenAPI Drift | `api/openapi/openapi.yaml` vs `app.go` | Missing 5 paths / 7 ops (`deployment/*`, `mail/oauth/config`, `releases`), wrong status codes, undocumented query params, `format: uuid` on non-UUIDs, misleading top-level Bearer `security`. | Sync `openapi.yaml` with actual routes/auth/schemas. |
+| `MCP-02` | MCP / Mail | `internal/mcp/tools.go:1186-1196` | `mail.oauth.providers` calls env-only `mail.Providers()`, ignoring workspace-saved `mail_oauth` DB settings. | Call `t.mailSvc.ListProvidersForWorkspace`. |
+| `DB-02` | SQLite / Concurrency | `internal/db/tx.go:13`, `admin_handlers.go:822`, `lead_conversion.go:19`, `mail.go:526`, `oauth.go:166`, `pipelines.go:202`, `auth.go:292` | `DEFERRED` write transactions on `MaxOpenConns=4` WAL pool upgrade read snapshots → immediate `SQLITE_BUSY` ignoring `busy_timeout`. | Use `BEGIN IMMEDIATE` or pin a `MaxOpenConns(1)` writer pool. |
+| `DB-03` | Backup / Windows | `internal/httpserver/admin_handlers.go:757,798` | `BackupImport` builds `file:` URI without `filepath.Abs`/leading `/` normalization. | Reuse URI-builder helper from `internal/db/db.go`. |
+| `DB-04` | Migrations | `db/migrations/00016_security_hardening.sql:6-7` | `CREATE UNIQUE INDEX ... LOWER(email)` fails hard on upgraded DBs with duplicate normalized emails across workspaces. | Pre-check collisions and document/remediate before mutating. |
+| `DB-05` | Tenant Defense-in-Depth | `internal/repository/*.go` (15 repos incl. `Archive`, `Get`, `Update`, `List`) | Single-row/archive mutations omit `AND workspace_id = ?`; empty `opts.WorkspaceID` silently drops tenant filter (currently guarded by services). | Require non-empty `workspaceID` in repository SQL predicates. |
+| `DB-06` | DB / Indexes | `repository/*.go` (`created_at` comparisons, `julianday`, `substr`, `sqliteInstant`) | Four incompatible timestamp text encodings + wrapped indexed columns cause wrong comparisons and full table scans. | Normalize writes to UTC `RFC3339Nano`, backfill, query raw columns. |
+| `DB-07` | Dashboard / Money | `internal/repository/dashboard.go:20-26` | `DashboardTotals` sums/averages `deals.amount` across currencies without `GROUP BY d.currency`. | Group totals by currency (matching `DashboardInsights`). |
+| `FE-02` | Frontend / Tables | `ContactsPage`, `CompaniesPage`, `LeadsPage`, `DealsPage` | Sort dropdowns sort only the active 25-row page client-side instead of sending `sort`/`order` to backend. | Pass server `sort`/`order` and reset `page` to 1. |
+| `FE-03` | Frontend / Data Loss | `ContactsPage.tsx:119`, `DealsPage.tsx:185,194`, `repository.go:20` | Dropdown lookups request `limit: 1000, status: 'active'`, clamped to `MaxLimit = 200`; >200th or inactive links vanish on edit. | Use searchable `RecordPicker` + by-ID fetch for selected record. |
+| `FE-04` | Frontend / React | `web/src/AgentConsolePage.tsx:84,125,147-176` | StrictMode unmount aborts connect without clearing `connectingRef.current`; missing `catalog` dep. | Clear `connectingRef.current` in cleanup; memoize `catalog`. |
+| `FE-05` | Frontend / Mail | `EmailsPage.tsx:124-127`, `MailInboxPage.tsx:231-233,341-343` | After approve succeeds and send fails, retrying Send ignores subsequent edits and dispatches stale approved email. | Lock fields once approved or warn before retry. |
+| `FE-06` | Frontend / Auth | `api.ts:91-125`, `WorkspaceShell.tsx:92`, `DashboardPage.tsx:133`, `SettingsPage.tsx:519-599` | No global 401 redirect on session expiry; non-allowlisted users poll admin deployment, get Dashboard audit error, and see admin-only Backup UI. | Global 401 handler; expose admin capability on `/auth/me` or hide on 403. |
+| `FE-07` | Frontend / Forms | `CompaniesPage`, `LeadsPage`, `DealsPage` | Static `<Select>` lists omit custom industry/currency values, silently blanking/resetting them on edit. | Inject fallback `<option>` for current unknown value. |
+| `FE-08` | Frontend / API | `admin-data.ts:30-35`, `McpConnectionsPage.tsx:212-224` | Unguarded `response.json()` throws `SyntaxError` on HTML 502s; `loadHealth` drops `AbortSignal`. | Parse text via `try/catch`; forward `signal`. |
+| `OPS-05` | Updater / I/O | `cmd/updater/main.go:488-495` | `len(u.logs)%25 == 0` after truncating to `maxLogLines=1000` (`1000%25==0`) rewrites full JSON `deploy.log` every line. | Check `u.nextIdx%25 == 0`. |
+| `OPS-06` | Updater / Concurrency | `cmd/updater/main.go:640-655,759-780` | `Check()` unlocks `u.mu` before `git fetch`, racing with `StartUpdate()`/`runUpdate()`. | Serialize Git operations with a shared busy flag/mutex. |
+| `OPS-07` | Updater / Secrets | `cmd/updater/main.go:377-397` | `collectSecrets()` reads only updater `os.Environ()`, never `<RepoDir>/.env` (`CRM_ENCRYPTION_KEY`, `CRM_OAUTH_SECRET`, etc.). | Parse secret keys from `<RepoDir>/.env` into `u.secrets` per run. |
+| `OPS-08` | Updater / Health | `cmd/updater/main.go:1037,1065-1091` | `"active, proxy_unreachable"` satisfies `HasPrefix(..., "active")`, suppressing public HTTPS failure warnings. | Check `strings.Contains(caddyStatus, "proxy_unreachable")`. |
+| `OPS-09` | Updater / Systemd | `deploy/torq-updater.service:1-25`, `cmd/updater/main.go:114-156,781,1280` | Runs as `root`, lacks `git safe.directory` docs, doesn't reject `0.0.0.0` bind, no `TimeoutStopSec=` (90s SIGKILL vs 20m build). | Document `safe.directory`, guard non-private bind IPs, set `TimeoutStopSec=`. |
+| `OPS-10` | Kubernetes | `k8s/deployment.yaml:233,287-307` | Legacy `NetworkPolicy` namespace labels, egress blocks `80/143/25/9099`, `configuration-snippet` disabled on modern `ingress-nginx`. | Use `kubernetes.io/metadata.name`, review egress, document snippet. |
+| `OPS-11` | Monitoring / Compose | `docker-compose.yml:142-210`, `monitoring/prometheus.yml`, `promtail-config.yml:21` | `promtail` mounts no logs; `prometheus.yml` references absent `alertmanager:9093` and runs K8s SD in Compose; `:latest` tags. | Split Compose/K8s configs, mount logs ro, pin tags, fix alertmanager. |
+| `DOC-01` | License | `LICENSE:148` | `"deliberate faithless acts"` deviates from Apache 2.0 `"deliberate and grossly negligent acts"` → `NOASSERTION`. | Review legally and restore verbatim Apache 2.0 text if intended. |
+| `DOC-02` | Docs | `docs/{admin-guide,api-docs,developer-guide,user-guide}.md` | Extensive phantom routes, unimplemented features (SSO/2FA/RBAC/CalDAV/Outlook/PWA), wrong stack claims (`sqlc`/`axios`/`Zustand`). | Rewrite guides strictly from source code & OpenAPI. |
 
-#### `H-08` — `isAuthError` matches substring `"no "`, permanently disabling OAuth mail connections on transient errors
-- **Severity:** HIGH | **Confidence:** CONFIRMED | **Category:** Reliability / Mail Sync
-- **Affected:** `internal/service/mail/service.go:498-503`
-- **Evidence:** `strings.Contains(msg, "no ")` triggers on `"no such host"`, `"no route to host"`, `"no mailbox"`, `"no oauth tokens stored"`.
-- **Impact:** Temporary DNS/network blips permanently disable connected OAuth mailboxes until manually re-enabled.
-- **Fix:** Check typed IMAP/SMTP response codes or explicit auth phrases (e.g., `"authentication failed"`, `"invalid credentials"`, `"bad credentials"`) instead of `"no "`.
+### Low Severity (40)
 
-#### `H-09` — Unbounded Prometheus label cardinality in `RecordMCPToolCall`
-- **Severity:** HIGH | **Confidence:** CONFIRMED | **Category:** Availability / Memory DoS
-- **Affected:** `internal/metrics/metrics.go:47-63,185-190`, `internal/mcp/server.go:169-178,196-198`
-- **Evidence:** `r.mcpCount` and `r.mcpSum` insert `tool + "|" + status` with no cap (unlike `requestCount`, capped at 512), using raw client-supplied `p.Name` even for nonexistent tools. `SplitN(k, "|", 2)` also corrupts labels if `tool` contains `"|"`.
-- **Impact:** Any authenticated MCP client sending random tool names grows process memory indefinitely and bloats `/metrics`.
-- **Fix:** Only record known registered tool names (bucket unknown names under `"unknown"`), cap map cardinality, and use a struct key `{tool, status}` instead of `"|"` concatenation.
+- **`BE-04`** (`security.go:137,158`): `RateLimitMiddleware` logs unredacted `r.URL.Path` (tracking tokens/MCP hashes); `RequestSizeMiddleware` uses `getClientIP(r)` instead of `ClientIP(r, trustedProxies)`.
+- **`BE-05`** (`cmd/crm/main.go:139-143`, `config.go:174-176`): `ensureLocalEncryptionKey` treats `CRM_ENV=""` as local while `config.IsLocalEnv` treats it as strict.
+- **`BE-06`** (`releases.go:141-168`, `app.go:306,413-460`): `ReleaseFeed.StartAutoCheck` goroutine untracked on shutdown.
+- **`BE-07`** (`jsonutil.go:17,57-59`, `security_config.go:16`): `MaxBodyBytes` (8 MiB) undercuts default `MaxRequestBodySize` (10 MiB) and yields `400` instead of `413`.
+- **`BE-08`** (`handlers.go:71-80,134-146`): `CompanyHandler.List` turns invalid `is_client` into `false` and drops error logs (no logger injected).
+- **`BE-09`** (`mail/service.go:106` vs `config.go:346`): `CRM_MAIL_INSECURE_SKIP_VERIFY` checks `== "1"` instead of `cfg.Security.MailInsecureSkipVerify` (`ParseBool`).
+- **`BE-10`** (`config.go:63,111`, `audit_middleware.go:45,135-138`): Unused/unwired config fields (`AuditLogMaxEntries`, `Idempotency*`, `PRAGMAForeignKeys`, `SSRFBlockPrivateIPs`); `AuditLogMaxSize` only truncates after 64 KiB buffering.
+- **`BE-11`** (`jobs.go:100-103,148-167`, `main.go:114-124`): `enqueued.Add(1)` runs after channel send; shutdown can overrun deadline by up to +7s; no retry/backoff.
+- **`SEC-03`** (`oauth_handlers.go:130-137,236-240`): `oauth_consent` cookie does not bind consent form params server-side (same-site tamper only).
+- **`SEC-04`** (`oauth/service.go:183-185,297-315`, `repository/oauth.go:296-322`): No refresh-token family revocation on replay; no RFC 7636 length/charset check on PKCE values.
+- **`SEC-05`** (`app.go:454/478`, `metrics.go:183-248`): Unauthenticated `/metrics` exposes route/MCP inventory and triggers `runtime.ReadMemStats` STW *(deduped with `BE-12`)*.
+- **`SEC-06`** (`oauth_handlers.go:305`, `agent_handlers.go:291,318`, `agents/service.go:163-197`): `OAuthHandler.Token` keys throttle on caller `clientID`; `AgentHandler` reveal/rotate uses `peerIP(r)` ignoring trusted proxies; `agents:write` agent can edit own `RateLimit`.
+- **`SEC-07`** (`mail/service.go:100`, `config.go:336-359`, `webhooks/service.go:70-71`, `mail_handlers.go:276`): `CRM_MAIL_ALLOW_PRIVATE_HOSTS=1` not blocked in prod; legacy plaintext webhook secrets still accepted; case-sensitive `http://`/`https://` click check.
+- **`API-12`** (`app/pipelines.go:24`, `admin_handlers.go`): No `pipelines` service; `admin_handlers.go` bypasses `admin.Service`; REST lacks pipeline create / workspace settings routes.
+- **`API-13`** (`deals/service.go:53-67`, `deal_handlers.go:70-79`, `mcp/tools.go:346-352`): `deals.ListInput` omits repo-supported `company_id`; MCP `listDeals` drops all filters except `query,limit,offset`.
+- **`API-14`** (`repository/validation.go:17-120`, `00002_core_schema.sql`): No enum allowlists/CHECKs on `status`, `priority`, `category`, `currency`.
+- **`API-15`** (`mail/service.go:446-478`, `mail/oauth.go:381,433`): `UpdateInboundFlags` cannot unlink `related_type` and skips ref checks; PKCE `code_verifier` stored in memory only *(deduped with `MCP-07`)*.
+- **`API-16`** (`email/service.go:269-302`): `Approve` sets `status="queued"` without enqueueing; no background poller exists.
+- **`API-17`** (`search_handler.go:38,63-67`, `search.go:154`): Invalid `?entities=` returns `500`; empty `q` returns JSON `null` instead of `[]`.
+- **`MCP-03`** (`mcp/server.go:216-243,332-354`): `isMutatingMCPTool` suffix denylist logs unknown/denied calls to `audit_logs` and drops `resource_id` for non-`id` args.
+- **`MCP-04`** (`mcp/tools.go:1140-1146`, `repository/mail.go:179-182`): `mail.connections.delete` skips `RowsAffected()` → false success on missing/foreign ID.
+- **`MCP-05`** (`mcp/tools.go:1384-1427`, `repository/pipelines.go:29-54`): `pipelines.create` skips stage name non-empty & probability `0..100` checks.
+- **`MCP-06`** (`mcp/tools.go:1156-1183`, `mail_handlers.go:136-163`): `mail.sync` / `SyncNow` gated on `emails:send` (outbound) instead of `integrations:write` + stale comments.
+- **`MCP-07`** (`tasks/service.go:38,100`, `auth.go:385`, `mcp/server.go:248,367-370`, `app.go:873`, `agents/service.go`): Ignored `created_by` in MCP schema; `SessionMiddleware` lacks `TrimSpace` on `Bearer `; hardcoded MCP `Version`; `DisableLocalhostProtection: false` proxy Host note; `tools/list` unfiltered by scope; hardcoded `2 rps` OAuth limit; `agents.Service` mutators rely on `SessionMiddleware` rather than checking `ActorType=="user"`.
+- **`DB-08`** (`repository/*.go`, `admin_handlers.go:438,455`): Unescaped `LIKE` wildcards (`%`, `_`, `\`) in 10+ filter functions; raw SQL duplicates `AgentRepository.List`.
+- **`DB-09`** (`00001`, `00002`, `00007`, `00011`, `00012`): Missing FKs (`workspaces`, `sessions.user_id`, `deals.lead_id`, `tasks.project_id`), missing `sessions(expires_at,user_id)` indexes, non-UNIQUE `idx_api_keys_hash`, zero `CHECK` constraints, redundant indexes.
+- **`DB-10`** (`00004`, `00008`, `00009`, `00014`): Incomplete/irreversible down migrations (`00004` leaves `trg_*` triggers).
+- **`DB-11`** (`repository/*.go`, `db.go:165,223,297`, `admin_handlers.go:714,765`): Unchecked `RowsAffected()`, unbounded list queries, N+1 `ListStages`, swallowed `json.Marshal` errors, `RecordEvent` 10k cap divergence, `ev.URL` in `bounce_reason`, 32-bit hex prefix revocation, `quick_check` vs `integrity_check`, full DSN logged at `Info`.
+- **`FE-09`** (`MailInboxPage.tsx:955`, `SettingsPage.tsx:369`): `<a href="/settings#google-gmail">` causes full reload without scroll-to-hash; no Inbox Gmail connect button when `conns.length > 0`.
+- **`FE-10`** (`SettingsPage.tsx:101-116,461`): Google OAuth credential delete lacks `ConfirmDialog`.
+- **`FE-11`** (`MailInboxPage.tsx:1071`): Mailbox delete error renders behind open dialog.
+- **`FE-12`** (`WorkflowsPage.tsx:76-81,163`): Step JSON validation error binds to Step Name input.
+- **`FE-13`** (`ContactsPage`, `CompaniesPage`, `LeadsPage`, `DealsPage`, `AgentsPage`, `WebhooksPage`): Non-400 `ApiError` messages replaced with generic `'Failed to save'`.
+- **`FE-14`** (`McpConnectionsPage.tsx:514,519,586`, `repository/oauth.go:39-43`): Unguarded `.map` on nullable `scopes`/`redirect_uris`.
+- **`FE-15`** (`components.tsx:705-736`): `getStatusBadge('active')` falls back to neutral gray.
+- **`FE-16`** (`components.tsx`, `CrmUI.tsx`, `WorkUI.tsx`, `AutomationUI.tsx`, `AdminArea.tsx`, `WebhooksPage.tsx:23`, `SettingsPage.tsx:124`, `WorkspaceShell.tsx:274`, `admin-data.ts:64`, `DashboardPage.tsx:397`): Unused dead UI exports, duplicate `Webhook` interface, timer cleanup, `<details key>` remount, CSV prefix mismatch, misleading stage count label, 25 `oxlint` warnings.
+- **`OPS-12`** (`cmd/updater/main.go:343-355,664,863,1019,1184,1203`, `deployment_handlers.go:42`): `sc.Err()` ignored, `latestVer` not checked with `safeNameRe`, mount check skipped on inspect error, `force` decode ignored, 30s vs 25s check timeout, `rolledBack` stays `true` if `git reset --keep` fails.
+- **`OPS-13`** (`ci.yml`, `release.yml`, `Dockerfile`): Mutable `@v7` action tags, no `cmd/updater` build/release packaging or security scans, floating `node:24-alpine` / `alpine:3.20`, unused `/app/logs`.
+- **`OPS-14`** (`docker-compose.yml:89-90`): Empty default `CRM_OWNER_EMAIL`/`CRM_OWNER_PASSWORD` with signup locked leaves fresh stack unloggable.
+- **`DOC-03`** (`README.md`, `PRD.md`, `Implementaion_Plan.md`, `TORQ_CRM_GITHUB_RELEASE_SETUP_REPORT.md`, `docs/one-click-update.md`, `app.go:627`): Missing `CRM_ENCRYPTION_KEY`/updater refs, filename typo, phantom docs, stale report & comment.
 
-#### `H-10` — Unauthenticated `/metrics` endpoint exposed publicly through Nginx and K8s Ingress
-- **Severity:** HIGH | **Confidence:** CONFIRMED | **Category:** Security / Information Disclosure
-- **Affected:** `internal/app/app.go:399`, `nginx/conf.d/crm.conf:15-23`, `k8s/deployment.yaml:207-216`
-- **Evidence:** `/metrics` uses `HandleFuncNoAuth` with no IP filter; neither Nginx nor K8s Ingress blocks `/metrics`.
-- **Impact:** Internet users can read Go runtime stats, uptime, route patterns, job counters, and MCP tool names/counts/latencies.
-- **Fix:** Block `/metrics` in Nginx and K8s Ingress (or serve metrics on a separate internal listener port).
+### Informational (7)
 
-#### `H-11` — Shared single-IP rate-limit and login-throttle bucket behind Nginx
-- **Severity:** HIGH | **Confidence:** CONFIRMED | **Category:** Availability / Deployment
-- **Affected:** `nginx/conf.d/crm.conf:18-20`, `internal/security/security.go:244`, `internal/httpserver/auth_handlers.go:82,106`
-- **Evidence:** Backend intentionally ignores `X-Forwarded-For`, so behind Nginx every client appears as Nginx's single container IP for both global rate limiting (`100 RPS / 200 burst`) and login throttling (`1/s, burst 5`).
-- **Impact:** One unauthenticated attacker hitting `/api/v1/auth/login` can lock out every legitimate user from logging in or using the API. Audit logs also attribute all requests to Nginx's IP.
-- **Fix:** Add explicit trusted-proxy CIDR configuration (`CRM_TRUSTED_PROXIES`) so `X-Forwarded-For` is parsed strictly from trusted proxy hops, and add `limit_req_zone` at Nginx.
-
-#### `H-12` — `oauthIssuer` defaults to `https://0.0.0.0:8080` in Docker/K8s
-- **Severity:** HIGH | **Confidence:** CONFIRMED | **Category:** OAuth 2.1 / Deployment
-- **Affected:** `internal/app/app.go:310-317`, `Dockerfile:73`, `docker-compose.yml:27-28,60`, `k8s/deployment.yaml:24-25,52`
-- **Evidence:** When `CRM_OAUTH_ISSUER` is empty, `oauthIssuer = scheme + "://" + cfg.HTTP.Addr()`. Containers bind `0.0.0.0:8080` with `SessionCookieSecure=true`, yielding `https://0.0.0.0:8080`.
-- **Impact:** OAuth discovery metadata and JWT `iss`/`aud` claims advertise an unroutable address, breaking RFC 8414/9728 OAuth 2.1 clients.
-- **Fix:** Default `oauthIssuer` from `CRM_PUBLIC_URL` and require one of `CRM_OAUTH_ISSUER`/`CRM_PUBLIC_URL` in production.
-
-#### `H-13` — Six reachable Go `1.27.4` standard-library vulnerabilities (`govulncheck`)
-- **Severity:** HIGH | **Confidence:** CONFIRMED | **Category:** Dependencies / Security
-- **Affected:** `go.mod:3` (`go 1.27.4`) — call traces in `internal/security/httpclient.go`, `internal/service/webhooks/service.go`, `internal/httpserver/admin_handlers.go`, `internal/httpserver/oauth_handlers.go`, `internal/jsonutil/jsonutil.go`, `internal/service/oauth/service.go`, `cmd/crm/main.go`.
-- **Evidence:** `govulncheck ./...` (exit 3) reported `GO-2026-7052`, `GO-2026-7051`, `GO-2026-7049`, `GO-2026-7039`, `GO-2026-7038`, `GO-2026-7037` — all in Go `1.27.4` stdlib, all fixed in **`go1.27.5`** (0 third-party vulnerabilities).
-- **Impact:** CPU/memory DoS vectors in HTTP/2, IDNA, `mime/multipart`, and `encoding/json`, plus HTTPS proxy HTTP/2 pooling bug.
-- **Fix:** Upgrade `go.mod`, CI, and `Dockerfile` to Go `1.27.5` (or newer).
-
-#### `H-14` — `Dockerfile` Go `1.26.0` vs `go.mod` `1.27.4`, and broken `scripts/release.sh`
-- **Severity:** HIGH | **Confidence:** CONFIRMED | **Category:** Build / Release Engineering
-- **Affected:** `Dockerfile:21`, `go.mod:3`, `scripts/release.sh:10,83,96-169,206,229,250,284,299-332`
-- **Evidence:** `Dockerfile` pins `golang:1.26.0-alpine` (fails offline against `go 1.27.4`). `release.sh` omits `mkdir -p "${DIST_DIR}/public"` (`set -euo pipefail`), runs `docker buildx --platform linux/amd64,linux/arm64 --load` (always invalid), cross-compiles with `CGO_ENABLED=1` without cross-CC, runs unauthenticated benchmarks, greps `"FAIL"` falsely, references missing `config.example.yaml`, risks self-hashing `checksums-*.txt`, and installs tools via `go install ...@latest`.
-- **Impact:** Offline container builds fail and `scripts/release.sh` cannot produce a release.
-- **Fix:** Pin `Dockerfile` to `golang:1.27.5-alpine` with `CGO_ENABLED=0`; repair `release.sh` steps (or replace with minimal CI release workflow).
-
-#### `H-15` — Monitoring, logging, and K8s NetworkPolicy pipeline is largely non-functional
-- **Severity:** HIGH | **Confidence:** CONFIRMED | **Category:** Observability / Infrastructure
-- **Affected:** `internal/logging/logging.go:26`, `monitoring/promtail-config.yml:18`, `monitoring/prometheus.yml:14-72`, `monitoring/alerts.yml`, `docker-compose.yml:119-121,144`, `k8s/deployment.yaml:249-271`
-- **Evidence:** App logs only to `os.Stdout` (Promtail tails empty `/app/logs/*.log`). Compose Prometheus has only `kubernetes_sd_configs`, never mounts alerts rules, has no Alertmanager, and `GRAFANA_PASSWORD` is absent from `.env.example`. `alerts.yml` references 18 metrics that do not exist in `internal/metrics/metrics.go` plus mismatched `namespace`/`pod` labels. K8s `NetworkPolicy` blocks Prometheus scraping from `monitoring` namespace AND blocks outbound SMTP (465/587), IMAP (993), and HTTPS (443 for webhooks/OAuth/integrations).
-- **Impact:** Zero Promtail logs, broken Compose Prometheus, 18 dead alerts, and broken outbound email/IMAP/webhooks in K8s.
-- **Fix:** Use container stdout logging driver (drop `/app/logs` volume), add Compose static scrape target + mount alerts, align `alerts.yml` with exported metrics, and allow K8s egress (443/465/587/993) + `monitoring` ingress on 8080.
-
-#### `H-16` — `k8s/kustomization.yaml` corrupts image name, leaves `${VERSION}` unexpanded, and PDB blocks node drains
-- **Severity:** HIGH | **Confidence:** CONFIRMED | **Category:** Kubernetes Deployment
-- **Affected:** `k8s/kustomization.yaml:12-28`, `k8s/deployment.yaml:95,98,107,123,227-236`
-- **Evidence:** `replacements` overwrites `containers.[name=crm].image` with raw `data.CRM_SERVER_VERSION`, stripping `crm:`. Neither Kustomize nor K8s expands `${VERSION}` (invalid label value). `PodDisruptionBudget` sets `minAvailable: 1` with `replicas: 1`.
-- **Impact:** Invalid K8s image/labels and blocked cluster maintenance/node drains.
-- **Fix:** Use Kustomize `images:` transform (or `envsubst` before apply), valid label values, and remove or adjust PDB for single-replica StatefulSet/Deployment.
-
----
-
-### MEDIUM (26)
-
-#### `M-01` — OpenAPI spec declares wrong `POST` create paths (`405`), no `securitySchemes`, and misses ~65+ routes
-- **Severity:** MEDIUM | **Confidence:** CONFIRMED | **Category:** API / Documentation
-- **Affected:** `api/openapi/openapi.yaml:60-591`, `internal/app/app.go:392-581`
-- **Evidence:** Spec uses `POST /api/v1/{entity}` instead of `/api/v1/{entity}/create`; zero `securitySchemes`; missing query filters, schemas, error codes, and ~65+ routes (full list in Section 7).
-- **Impact:** Generated SDKs/clients hit `405` on create and cannot discover most endpoints.
-- **Fix:** Regenerate/update `openapi.yaml` from actual routes and add `securitySchemes` + CI spec validation.
-
-#### `M-02` — 10 MCP tools have broken JSON input schemas (plus 2 inverse mismatches & `steps[]` over-required)
-- **Severity:** MEDIUM | **Confidence:** CONFIRMED | **Category:** MCP / Schemas
-- **Affected:** `internal/mcp/tools.go:1066-1078,1181-1220,830-833`, `internal/service/{admin,email,leads,calendar,webhooks}/service.go`, `internal/model/model.go:295-301`
-- **Evidence:** Missing `omitempty` tags cause `go-sdk@v1.8.0` (`tool.go:409-424`) to reject valid calls omitting optional fields on: `admin.settings.set`, `emails.create`, `emails.templates.apply`, `emails.templates.create`, `inbox.list`, `inbox.mark`, `leads.convert`, `mail.connections.create`, `mail.connections.update`, `workflows.execute` (and `steps[]` in `workflows.{create,update}`). Inversely, `calendar_events.create` omits required `end_time` and `webhooks.create` omits required `secret`.
-- **Impact:** Standard MCP clients constructing minimal valid requests fail schema validation with `IsError: true`.
-- **Fix:** Add `omitempty` to optional struct fields, split `mailConnectionCreateArgs`/`UpdateArgs`, and remove `omitempty` from `end_time`/`secret` (or handle defaults).
-
-#### `M-03` — `LoginPage.tsx` drops `?next=` from `/oauth/authorize`
-- **Severity:** MEDIUM | **Confidence:** CONFIRMED | **Category:** Frontend / OAuth 2.1
-- **Affected:** `web/src/LoginPage.tsx:17-21`, `internal/httpserver/oauth_handlers.go:170`
-- **Evidence:** Backend redirects to `/login?next=<encoded>`; `LoginPage` reads only `location.state?.from`.
-- **Impact:** Logged-out users initiating OAuth 2.1 land on `/dashboard` instead of returning to `/oauth/authorize`.
-- **Fix:** Fall back to `new URLSearchParams(location.search).get('next')` passed through `safeInternalPath`.
-
-#### `M-04` — `deals.Update` never sets `won_at`/`lost_at` (`MoveStage` unused)
-- **Severity:** MEDIUM | **Confidence:** CONFIRMED | **Category:** CRM Business Logic / Dashboard
-- **Affected:** `internal/service/deals/service.go:159`, `internal/repository/deals.go:126,169`, `internal/repository/dashboard.go:24`, `internal/repository/dashboard_insights.go:96,143`
-- **Evidence:** Updating `stage_id` via `PATCH /api/v1/deals/{id}` leaves `won_at` and `lost_at` untouched (`nil`). `MoveStage` has zero callers.
-- **Impact:** Deals moved to Won/Lost stages vanish from `WonThisMonth`, `WonLastMonth`, `SalesCycleDays`, and `Revenue`.
-- **Fix:** Look up target stage `category` on `Update` and atomically set/clear `won_at`/`lost_at` (and default probability if unset).
-
-#### `M-05` — Dashboard & admin metric inaccuracies (`DashboardTotals`, `DashboardInsights`, `GetAgentStats`)
-- **Severity:** MEDIUM | **Confidence:** CONFIRMED | **Category:** Reporting / Data Integrity
-- **Affected:** `internal/repository/dashboard.go:19-40`, `internal/repository/dashboard_insights.go:122-125`, `internal/repository/admin.go` (`GetWorkflowStats`, `GetIntegrationStats`, `GetAgentStats`)
-- **Evidence:** `DashboardTotals` sums `d.amount` across mixed currencies, integer-truncates `amount*probability/100`, casts `SalesCycleDays` to `INTEGER`, and mixes local/UTC dates. `DashboardInsights` `GROUP BY s.id, currency` emits duplicate stage rows across currencies. `GetWorkflowStats`/`GetIntegrationStats` include archived rows. `GetAgentStats` compares RFC3339 (`'T'`) against `datetime('now')` (`' '`) as TEXT (same-day expired keys appear active).
-- **Impact:** Misleading revenue, forecast, stage, and active-key counts.
-- **Fix:** Group by currency, use float division and `julianday()`, filter `archived_at IS NULL`, and use UTC consistently.
-
-#### `M-06` — Missing `workspace_id` guards in single-record repos, `UpdateInboundFlags` leak, and `EmailRepository.Delete` deletes non-drafts
-- **Severity:** MEDIUM | **Confidence:** CONFIRMED | **Category:** Database / Defense-in-Depth
-- **Affected:** `internal/repository/{companies,contacts,leads,deals,projects,tasks,pipelines,calendar,emails,integrations,webhooks,workflows,agents,mail}.go`
-- **Evidence:** Single-record `Get`/`Update`/`Archive`/`Delete` SQL omits `AND workspace_id = ?`; list filters omit `workspace_id` when empty string; `Update`/`Archive` ignore `RowsAffected() == 0`; `mail.go:400` `UpdateInboundFlags` calls `GetInbound(ctx, id)` unscoped after ignoring `RowsAffected()`; `emails.go` `Delete` runs `DELETE FROM emails WHERE id = ?` with no `AND status = 'draft'`.
-- **Impact:** Weak defense-in-depth if any future caller skips service pre-checks; `EmailRepository.Delete` can delete sent emails and cascade-wipe tracking events if called directly.
-- **Fix:** Require non-empty `workspaceID` in repository methods, add `AND workspace_id = ?` and `AND status = 'draft'`/`AND archived_at IS NULL`, and check `RowsAffected()`.
-
-#### `M-07` — Global FTS5 search broken cross-entity ranking, truncated `Total`, `NULL` subtitles, silent errors & dead fuzz test
-- **Severity:** MEDIUM | **Confidence:** CONFIRMED | **Category:** Search / FTS5
-- **Affected:** `internal/service/search/search.go:69-175`, `internal/service/search/fuzz_test.go`, `internal/db/migrate.go` (`createFTS5Triggers`)
-- **Evidence:** Hardcoded literal `1.0` score across all 6 queries; `Total` computed post-slice; `domain || ' ' || industry` collapses on SQL `NULL`; `if err != nil { continue }` swallows errors/unauth; `FuzzSearchQuery` leaves `Actor` empty (0 queries executed); `emails_fts`/`workflows_fts` unused; `createFTS5Triggers` omits `rowid` (dead fallback today).
-- **Impact:** Poor/biased search results, dropped matches for non-company entities, inaccurate totals, and zero fuzz coverage.
-- **Fix:** Rank using FTS5 `bm25()`, compute true `Total`, use `CONCAT_WS`/separate `COALESCE`, surface non-auth errors, fix `FuzzSearchQuery` actor, and delete or fix `createFTS5Triggers`.
-
-#### `M-08` — Archived pipelines remain visible, default, and accepted for new deals
-- **Severity:** MEDIUM | **Confidence:** CONFIRMED | **Category:** Database / Soft Archive
-- **Affected:** `internal/repository/{references,pipelines,deals,dashboard_insights,lead_conversion}.go`, `db/migrations/00010_soft_archive.sql`
-- **Evidence:** Queries omit `AND archived_at IS NULL`; `references.go` skips the filter for `"pipelines"` with a stale comment claiming it lacks the column.
-- **Impact:** Archived pipelines continue appearing in API/MCP lists and can receive converted leads or new deals.
-- **Fix:** Add `AND archived_at IS NULL` to pipeline queries and remove the `"pipelines"` exception in `references.go`.
-
-#### `M-09` — MCP `pipelines.create` hardcodes `Category: "open"` for all stages including Won/Lost
-- **Severity:** MEDIUM | **Confidence:** CONFIRMED | **Category:** MCP / Business Logic
-- **Affected:** `internal/mcp/tools.go:1367-1375,1405-1413`
-- **Evidence:** Default `Won` (100%) and `Lost` (0%) stages are inserted with `Category: "open"` instead of `"won"`/`"lost"`.
-- **Impact:** Corrupts open-pipeline value, win-rate, and won/lost reporting for MCP-created pipelines.
-- **Fix:** Accept optional `category` (`open|won|lost`) in `pipelineStageArg` and set `"won"`/`"lost"` on defaults.
-
-#### `M-10` — Non-atomic OAuth 2.1 refresh token rotation race & `DeleteClient` cleanup gap
-- **Severity:** MEDIUM | **Confidence:** CONFIRMED | **Category:** OAuth 2.1 / Security
-- **Affected:** `internal/service/oauth/service.go:296-313`, `internal/repository/oauth.go:150-169`
-- **Evidence:** `refresh` reads then revokes without a transaction or `RowsAffected()` check (ignoring revoke error). `DeleteClient` skips tx, ignores delete error, and leaves `oauth_authorization_codes`.
-- **Impact:** Concurrent refresh requests mint two valid token pairs from one single-use refresh token.
-- **Fix:** Atomically consume refresh tokens (`UPDATE ... WHERE revoked_at IS NULL AND julianday(expires_at) > julianday('now')`) and verify `RowsAffected() == 1`; wrap `DeleteClient` in a tx deleting codes too.
-
-#### `M-11` — `UpdateApiKey` lost-update race & `RotateApiKey` missing revoked check
-- **Severity:** MEDIUM | **Confidence:** CONFIRMED | **Category:** Security / Concurrency
-- **Affected:** `internal/service/agents/service.go:431,479`, `internal/repository/agents.go:272-295`
-- **Evidence:** `ApiKeyRepository.Update` writes stale `revoked_at` and `key_sealed` unconditionally; `UpdateKeySealed` omits `AND revoked_at IS NULL`.
-- **Impact:** Concurrent `UpdateApiKey` + `RevokeApiKey` can resurrect a revoked key; concurrent `UpdateApiKey` + `RotateApiKey` reverts `key_sealed` while leaving new `hash`/`prefix`.
-- **Fix:** Exclude `revoked_at`/`key_sealed` from `Update` and add `AND workspace_id = ? AND revoked_at IS NULL` to both statements.
-
-#### `M-12` — Unbounded `credentialThrottle`, global-first lockout, and non-cancellable `passwordSlots`
-- **Severity:** MEDIUM | **Confidence:** CONFIRMED | **Category:** Availability / DoS
-- **Affected:** `internal/httpserver/auth_handlers.go:49-83`, `internal/auth/password.go:27`
-- **Evidence:** `byKey` has no max entry cap (15-min idle sweep only); `t.global.Allow()` runs before per-email/per-IP limits; `passwordSlots` channel send has no `ctx.Done()` select.
-- **Impact:** Unauthenticated attacker can bloat throttle memory with random emails, exhaust the global bucket to block all logins, or park HTTP goroutines on `passwordSlots` past `RequestTimeout`.
-- **Fix:** Check per-identity/per-IP limits first, cap `byKey` with eviction, and select on `ctx.Done()` in `passwordSlots`.
-
-#### `M-13` — MCP mutations omitted from `audit_logs`, and public auth routes unaudited
-- **Severity:** MEDIUM | **Confidence:** CONFIRMED | **Category:** Audit / Compliance
-- **Affected:** `internal/httpserver/audit_middleware.go:79,95-111`, `internal/mcp/server.go:191-215`, `internal/app/app.go:390-392`
-- **Evidence:** `AuditMiddleware` skips `/api/v1/mcp` and `/mcp`, and auth routes (`/login`, `/register`, `/logout`) sit on `publicMux`. `mcp_tool_calls` logs tool/status/duration/IP only (no args or resource IDs).
-- **Impact:** No unified audit record of CRM mutations performed by AI agents or authentication events (brute force, signup, logout).
-- **Fix:** Emit `audit_logs` entries for mutating MCP tools (redacting secrets) and auth events (login success/failure, register, logout).
-
-#### `M-14` — Mail OAuth lacks PKCE/`CRM_PUBLIC_URL` validation, reflects raw error, and poller races `SyncNow`
-- **Severity:** MEDIUM | **Confidence:** CONFIRMED | **Category:** Mail / OAuth / Concurrency
-- **Affected:** `internal/service/mail/oauth.go:83-120,279`, `internal/httpserver/mail_handlers.go:363`, `internal/service/mail/service.go:95-120,455-510`
-- **Evidence:** No PKCE on Google OAuth; unset `CRM_PUBLIC_URL` yields relative redirect URI; `OAuthCallback` reflects raw `error_description`/`error` query params; `PollAll` and `PollWorkspace` can refresh/poll the same connection concurrently; `UpdateConnection` uses `bool` (not `*bool`) so `UseTLS` cannot be turned off.
-- **Impact:** OAuth flow fragility, possible rotated refresh-token clobbering, and duplicate IMAP fetches (up to 200 MiB/poll/conn).
-- **Fix:** Add PKCE, validate `CRM_PUBLIC_URL`, map callback errors through `safeMailOAuthError`, and serialize polls/refreshes per connection ID.
-
-#### `M-15` — Email engagement tracking defects (`parseNullTime`, non-atomic `RecordEvent`, `EnsureTracking` race, `RewriteLinks`)
-- **Severity:** MEDIUM | **Confidence:** CONFIRMED | **Category:** Mail Tracking / Data Integrity
-- **Affected:** `internal/repository/mail.go:408-411,510-546`, `internal/service/mail/service.go:893,990`, `internal/security/security.go:570`
-- **Evidence:** `RecordEvent` writes raw `time.Time` while `parseNullTime` parses only `RFC3339Nano` (timestamps likely decode as `nil` — exact driver format `NEEDS VERIFICATION`); no tx around event insert + counter update; no dedup or row cap (unauthenticated storage flood per valid token); `EnsureTracking` ignores `created` bool on `INSERT OR IGNORE`; `RewriteLinks` drops `href="` on unclosed quote and skips single-quoted/uppercase/`&amp;` links.
-- **Impact:** Lost open/click timestamps, divergent counters, broken rewritten links, and unbounded event-table growth.
-- **Fix:** Store `RFC3339Nano` strings, wrap `RecordEvent` in a tx with event cap/dedup, re-read token when `created == false`, and parse HTML links with `golang.org/x/net/html`.
-
-#### `M-16` — Webhook event dispatch unimplemented, secret fallback bug, plaintext without key, ignores allowed CIDRs
-- **Severity:** MEDIUM | **Confidence:** CONFIRMED | **Category:** Webhooks / Security
-- **Affected:** `internal/service/webhooks/service.go:48-74,109,254,309-368`
-- **Evidence:** Zero `Dispatch`/`Emit` method exists and no domain service imports `webhooks`; `Test` never calls `RecordTrigger`; `sealSecret` stores plaintext when `encryptionKey == ""`; `unsealSecret` silently returns ciphertext on decrypt error (signing `X-Webhook-Signature` with ciphertext); allows `http://`; hardcodes `SSRFAllowedCIDRs: []string{}`.
-- **Impact:** Webhooks never fire on CRM events, and key rotation silently corrupts HMAC signatures.
-- **Fix:** Return error on missing key/decrypt failure, honor `CRM_SECURITY_SSRF_ALLOWED_CIDRS`, and either implement domain-event dispatch or clearly mark webhooks as test-only.
-
-#### `M-17` — Integration `Sync`/`Test` are stubs and SSRF validation only inspects `config["urls"]`
-- **Severity:** MEDIUM | **Confidence:** CONFIRMED | **Category:** Integrations / Security
-- **Affected:** `internal/service/integrations/service.go:219-307`
-- **Evidence:** `Sync` and `Test` always return `ErrNotConfigured` (501); `validateSyncURLs` checks only `config["urls"]` (`[]any`), ignoring `url`/`endpoint`/`base_url`/`webhook_url` and JSON errors.
-- **Impact:** Integration sync/test cannot succeed; future adapters risk SSRF on non-`urls` config keys.
-- **Fix:** Validate URLs recursively across config fields and document/hide non-functional sync actions until implemented.
-
-#### `M-18` — CSV export/import silently drops `deals.amount` & `leads.lead_score`, corrupts lists, buffers 100k rows, returns `500` on `ErrScopeDenied`
-- **Severity:** MEDIUM | **Confidence:** CONFIRMED | **Category:** Data Integrity / Import-Export
-- **Affected:** `internal/httpserver/export_handlers.go:50-249,347-379`
-- **Evidence:** `NewDealsExportHandler` omits `amount`; `NewLeadsExportHandler` omits `lead_score`; all 7 omit `id`/`custom_fields`; `tags`/`attendee_ids` export via `%v` (`[a b]`) then split on `,`; `ExportCSV` returns `500` instead of `403` on `ErrScopeDenied` and writes JSON errors into CSV stream after 200 OK headers; `ImportCSV` has no row cap, commits partial rows before returning `422` with only `lastErr`, and performs no duplicate checks.
-- **Impact:** Silent data loss on deal/lead CSV round-trips and partial inconsistent imports.
-- **Fix:** Add missing fields, serialize lists with `,`/JSON, stream export rows, map `ErrScopeDenied` to `403`, and return structured per-row import errors.
-
-#### `M-19` — Email `parseAddresses` breaks quoted commas, stuck `queued` rows on enqueue failure, unlocked `SetJobPool`
-- **Severity:** MEDIUM | **Confidence:** CONFIRMED | **Category:** Email / Reliability
-- **Affected:** `internal/service/email/service.go:306-346,545-579,754,769,807`
-- **Evidence:** `parseAddresses` splits on `,` (breaking `"Doe, Jane" <j@x>`); `Send`/`RetryFailed` persist `"queued"` before `enqueueEmail` with no rollback on error; `buildMessage` omits Content-Transfer-Encoding; `SetJobPool` lacks `s.mu` lock.
-- **Impact:** Delivery failures for quoted display names and permanently stuck `queued` emails when the pool is full or nil.
-- **Fix:** Use `mail.ParseAddressList` in `parseAddresses`, revert `"queued"` (or enqueue before commit/reconcile on boot), add quoted-printable/base64 encoding, and lock `SetJobPool`.
-
-#### `M-20` — `CRM_MAIL_INSECURE_SKIP_VERIFY=1` bypasses config TLS check; `CrossOriginMiddleware` gated on `CSRFEnabled`; overbroad `Bearer ` CSRF skip
-- **Severity:** MEDIUM | **Confidence:** CONFIRMED | **Category:** Security Middleware
-- **Affected:** `internal/service/mail/service.go:89-90,675`, `internal/app/app.go:337-348`, `internal/security/security.go:516,526-528`
-- **Evidence:** `CRM_MAIL_INSECURE_SKIP_VERIFY=1` bypasses `config.Config.Validate()`'s unconditional refusal of disabled TLS verification (`gosec` `G402`). `CrossOriginMiddleware` is registered inside `if cfg.Security.CSRFEnabled` (contradicting comments). `CSRFMiddleware` skips validation on *every* route with case-sensitive prefix `"Bearer "` (REST routes ignore Bearer auth, while lowercase `"bearer "` fails MCP POST with cookies).
-- **Impact:** Weakened TLS/origin guarantees under non-default env flags and brittle mixed-auth CSRF handling.
-- **Fix:** Move `CrossOriginMiddleware` outside `if cfg.Security.CSRFEnabled`, restrict the Bearer CSRF skip strictly to `/mcp` and `/api/v1/mcp` (case-insensitive), and validate mail TLS flag in `config.Validate()`.
-
-#### `M-21` — Production config validation gaps & 7 unused security config fields
-- **Severity:** MEDIUM | **Confidence:** CONFIRMED | **Category:** Configuration / Security
-- **Affected:** `internal/config/{config.go,environment.go,runtime_environment.go,security_config.go}`, `cmd/crm/main.go:132`
-- **Evidence:** `os.LookupEnv` treats `""` as invalid instead of default; prod CORS blocks only `http://localhost` and `http://127.0.0.1` (allows `https://localhost`, `[::1]`, `0.0.0.0`); `OAuthSecret` allows 1-char strings; `CRM_ENCRYPTION_KEY` hex length unchecked at boot; `OAuthIssuer` unvalidated; `HTTPClientTimeout`, `HTTPClientMaxResponseSize`, `HTTPClientAllowedCIDRs`, `IdempotencyKeyHeader`, `IdempotencyTTL`, `AuditLogMaxSize`, and `AuditLogMaxEntries` are parsed/validated/documented but never wired.
-- **Impact:** Operators believe documented limits/settings apply when they are ignored; weak secrets/localhost origins slip past prod validation.
-- **Fix:** Enforce 32-byte minimum `OAuthSecret`, 64-char hex `CRM_ENCRYPTION_KEY`, proper URL host check for localhost CORS, skip empty env strings, and wire or remove dead config fields.
-
-#### `M-22` — `memtrack` reports `HeapSys` as `RSSBytes` instead of OS RSS
-- **Severity:** MEDIUM | **Confidence:** CONFIRMED | **Category:** Observability / Memory
-- **Affected:** `internal/memtrack/memtrack.go:50-54,74-77,176-201`, `internal/httpserver/admin_handlers.go:366-385`
-- **Evidence:** `getRSS()` returns `m.HeapSys`, ignoring stacks, runtime overhead, SQLite, and mmap — even though `internal/processmetrics` already reads OS `VmRSS`/`WorkingSetSize`. `Start` panics on `interval <= 0`, `Stop` panics on double-close, and `CheckMemoryBudget` treats `0` samples as healthy.
-- **Impact:** Admin memory view and budget comparisons under-report actual process memory footprint.
-- **Fix:** Reuse `internal/processmetrics.Read()` inside `memtrack`, guard `interval <= 0`, wrap `Stop()` in `sync.Once`.
-
-#### `M-23` — `jobs.Pool` counts only panics as `failed`, drops queued jobs on cancel, and `Submit` is a no-op
-- **Severity:** MEDIUM | **Confidence:** CONFIRMED | **Category:** Background Workers
-- **Affected:** `internal/jobs/jobs.go:52-74,95-97`
-- **Evidence:** `task.run(p.ctx)` returns nothing so errors increment `completed`; `p.ctx.Err() != nil` silently skips queued items (leaving workflow executions `"running"` in DB); `Submit()` enqueues an empty closure and discards error; panic log omits value/stack.
-- **Impact:** Operators see zero `crm_jobs_failed_total` during mass email/workflow failures, and cancelled jobs strand DB rows.
-- **Fix:** Return `error` from job funcs to increment `failed`, mark skipped queued jobs failed/cancelled, remove dead `Submit()`, and log panic value/stack.
-
-#### `M-24` — `MailInboxPage` shows archived messages in Inbox/Unread and filters "Video & media" per page
-- **Severity:** MEDIUM | **Confidence:** CONFIRMED | **Category:** Frontend / Mail
-- **Affected:** `web/src/MailInboxPage.tsx:593-604`, `internal/httpserver/mail_handlers.go:204`, `internal/repository/mail.go:353`
-- **Evidence:** `const isArchived = folder === 'archived' ? true : undefined;` omits `is_archived: false` for Inbox/Unread, and backend filters only when non-nil. `"video"` filters only the current 25-row page client-side against unfiltered totals.
-- **Impact:** Archived mail clutters Inbox/Unread and `"Video & media"` shows misleading empty/total counts.
-- **Fix:** Pass `is_archived: false` for Inbox/Unread and move media filtering server-side.
-
-#### `M-25` — Frontend pagination, state, safety, and LAN-HTTP defects
-- **Severity:** MEDIUM | **Confidence:** CONFIRMED | **Category:** Frontend / UX Reliability
-- **Affected:** `web/src/ContactsPage.tsx:119`, `web/src/DealsPage.tsx:84-89,185,194,214`, `web/src/McpConnectionsPage.tsx:105`, `web/src/EmailsPage.tsx:119`, `web/src/MailInboxPage.tsx:217,318`, `web/src/SettingsPage.tsx:76-100,355`, `web/src/WorkflowsPage.tsx:139,204,451`, `web/src/{AgentsPage,WebhooksPage}.tsx`
-- **Evidence:** Dropdowns request `limit: 1000` (clamped to 200) or omit limit (clamped to 25 agents); multi-step `create → approve → send` doesn't persist draft ID (retry duplicates drafts); `SettingsPage` Restore executes immediately with no confirmation dialog; `DealsPage` resets filters when `useRecordRoute` cleans URL; `WorkflowsPage` calls `crypto.randomUUID()` (unavailable on plain HTTP LAN) and maps execution workflow names from current page of 12; table sorting operates only on current 25-row page; `AgentsPage`/`WebhooksPage` mask fetch errors as empty states.
-- **Impact:** Silent record truncation, duplicate email drafts, accidental workspace wipe on single click, broken workflow step creation over LAN HTTP, and misleading UI state.
-- **Fix:** Add search-backed selectors, persist draft ID across send retries, add `ConfirmDialog` before Restore, separate route filter init from `useRecordRoute`, add fallback UUID helper, pass `sort`/`order` to API, and render error states explicitly.
-
-#### `M-26` — `BackupDownload` torn-snapshot risk, `PasswordChange` leaves OAuth/API keys active, and MCP transport/filter/logging/doc-parity gaps
-- **Severity:** MEDIUM | **Confidence:** CONFIRMED | **Category:** Backup / Auth / MCP / Security Hygiene
-- **Affected:** `internal/httpserver/admin_handlers.go:630-671`, `internal/auth/change_password.go:17`, `internal/httpserver/auth_handlers.go:150,160,231,241`, `internal/config/security_config.go:20,57`, `internal/app/app.go:779-802`, `internal/mcp/tools.go:841-947`, `internal/logging/logging.go:22-35`, `internal/db/migrate.go` & `db/migrations/00016_security_hardening.sql`
-- **Evidence (grouped distinct operational issues — see notes in Sections 5, 8, 9, 10):**
-  - *(Backup)* `BackupDownload` discards `wal_checkpoint(FULL)` `busy`/`logFrames` values and streams raw DB file with no `Cache-Control: no-store`.
-  - *(Account recovery)* `ChangePassword` revokes other browser sessions but leaves `oauth_access_tokens` (30d refresh) and `api_keys` active; `Login`/`Register` return raw session token in JSON alongside `HttpOnly` cookie.
-  - *(MCP edge cases)* CORS `AllowHeaders` omits `MCP-Protocol-Version`, `Mcp-Session-Id`, `Last-Event-ID`; stale cookie on `/mcp` blocks OAuth discovery (401 without `WWW-Authenticate`); relative `resource_metadata`; `err.Error()` echoed in `WWW-Authenticate`; no per-OAuth-token rate limit; `workflows.executions.list` drops `status` and `integrations.list`/`webhooks.list` drop `query`.
-  - *(Logging)* `internal/logging` redaction helpers (`Redact`, `RedactAttr`, `SafeError`) are dead code (never wired into `slog.New`).
-  - *(Migrations & schema)* `00016` runs `CREATE UNIQUE INDEX idx_users_email_lower` with no pre-check for duplicate case-colliding emails; `00009`/`00014` Down gaps; mixed timestamp formats (`time.Time`, `RFC3339`, `RFC3339Nano`, `datetime('now')`); ignored `db.Config` fields (`CacheSizeKiB`, `MmapSizeBytes`, `PRAGMAForeignKeys`); missing FKs (`workspace_id` on `00001`/`00002`/`00011`, `sessions.user_id`, `tasks.project_id`, `deals.lead_id`, `email_events.*`, `oauth_*`), zero `CHECK` constraints, `inbound_messages` `UNIQUE(connection_id, uid)` omitting `mailbox`, unused `audit_events` table, missing indexes.
-- **Impact:** Torn backups, incomplete credential revocation on password change, broken cross-origin MCP clients, upgrade failures on duplicate-email DBs, and inconsistent timestamp filtering.
-- **Fix:** Use `VACUUM INTO` + `no-store` for backups; revoke OAuth tokens on password change & omit JSON `token`; add MCP CORS headers/full `resource_metadata`/dropped filters; wire `RedactAttr` into `slog`; add preflight dedup & standardize on `RFC3339Nano` UTC.
+- **`INFO-01`:** `activities`, `notes`, and `Customer 360` are unimplemented above the DB schema/model.
+- **`INFO-02`:** `emails_fts`/`workflows_fts` maintained but unused; `00004` standalone FTS5 comment mismatch; `leads.qualification` unindexed; archived rows retained in FTS5; `total` capped at 300; unnormalized cross-entity BM25; `fuzz_test.go` discards errors.
+- **`INFO-03`:** 20/40 Go packages (including 12 core CRM service packages) have no test files; `web/` has no test runner.
+- **`INFO-04`:** Triple `ServeMux` pattern lookup per protected request, duplicate `remotePeerIP`/shutdown helpers, and dead helper code (`ServeStatic` prefix, empty `Server.Shutdown`, unused `SecurityHeadersMiddleware`, `SSRFProtectionMiddleware`, `SafeError`, `Log.LevelVar`, `var _ = time.Now`).
+- **`INFO-05`:** `AuditMiddleware` writes synchronously post-response (2s SQLite write lock window), `auditResponse` lacks `Flusher`/`Hijacker`, generic `"post"` audit action names.
+- **`INFO-06`:** `MemoryTracker` slice churn (2× backing growth), `goose` package-global state, OAuth discovery advertised in `WWW-Authenticate` when disabled, `OwnerBootstrap` continues on error, unthrottled `ForceGC`, dev-only `cmd/imapstub`.
+- **`INFO-07`:** `sqlc` documented in guides/plans but absent from repo (hand-written SQL used).
 
 ---
 
-### LOW (14)
+## 20. Recommended Remediation Priorities
 
-- **`L-01`** — `metrics.statusWriter` lacks `Unwrap()`, `Flush()`, `Hijack()`, double-`WriteHeader` guard; `metrics.Handler` uses Go `%q` instead of Prometheus label escaping (`internal/metrics/metrics.go:71-86,160-191`). **CONFIRMED.**
-- **`L-02`** — OAuth 2.1 hardening deviations: non-loopback `http://` redirect URIs allowed, plaintext `oauth_authorization_codes.code`, no `/oauth/token` throttle, `client_secret_post` accepted despite metadata, non-constant-time PKCE compare, no JWT header `alg`/`typ` check, `oauth_consent` missing `|| r.TLS != nil`, `/oauth/revoke` unauthenticated (`internal/service/oauth/service.go`, `internal/httpserver/oauth_handlers.go`). **CONFIRMED.**
-- **`L-03`** — Query-param parsing ignores errors in list handlers (`?is_client=invalid` → `false`, invalid `limit`/`offset` → `0`); `email-templates/{id}` routes unknown HTTP methods to `GetTemplate`; `LeadHandler.Convert` returns `400` instead of `409` (`internal/httpserver/handlers.go:71-80`, `internal/app/app.go:446`, `internal/httpserver/lead_handlers.go:135-145`). **CONFIRMED.**
-- **`L-04`** — `agents.keyLimits` caps at 10k without eviction and mutates shared `"overflow"` limiter rate; `RevealApiKey`/`RotateApiKey`/key-write methods omit service-layer `ActorType == "user"` check (`internal/service/agents/service.go:404,431,628-645`). **CONFIRMED.**
-- **`L-05`** — Unescaped SQL `LIKE` wildcards (`%`, `_`) in list filters across 13 repos; no SQLi (bound params) (`internal/repository/*`). **CONFIRMED.**
-- **`L-06`** — Minor Go/repo hygiene: `App.New` partial-init cleanup & no JSON panic recovery; `json.Marshal(nil)` writes `"null"` (`calendar.go`, `oauth.go`); bare slices vs `Page[T]` (`integrations`, `webhooks`, `workflow-executions`); `jsonutil.Decode` lacks `r.Body == nil` guard; `MaxRequestBodySize` (10 MiB) > `jsonutil.MaxBodyBytes` (8 MiB); double `"incoming request"` log & raw tracking tokens/hashes logged in `r.URL.Path`; `CORSMiddleware` skips security headers/rate limit on `OPTIONS`; `AuditMiddleware` stores `ip:port`, misses `{hash}` param, slices UA by bytes, logs generic `"post"` (`internal/httpserver/*`, `internal/repository/*`). **CONFIRMED.**
-- **`L-07`** — Duplicate detection bugs (`contacts.go` ignores `firstName`/`lastName`; `leads.go` skips phone when email set; `lead_conversion` skips dup checks and omits `lead.OwnerID`); `PipelineRepository.Default` TOCTOU (`internal/repository/{contacts,leads,lead_conversion,pipelines}.go`). **CONFIRMED.**
-- **`L-08`** — Missing validation & security header gaps: `CalendarEvent.MeetingURL` lacks scheme check; `Company`/`Contact`/`Lead` email formats & status enums unvalidated (`leads.Update` can set/revert `"converted"`); CSP uses `'unsafe-inline'` + broad `connect-src 'self' https:` + no HSTS in Go (`internal/security/security.go:199-215`); static AES-256-GCM AAD `"crm-integration-v1"` without key rotation/ID (`internal/security/credentials.go:33,63`); `auth.Register` ignores `h.options.MaxAge` and logs user workspace name (`internal/auth/auth.go:299`); `VerifyArgon2` ignores trailing `fmt.Sscanf` chars; `isPrivateIP` omits 6to4/Teredo/RFC 8215; `OwnerBootstrap` omits `TrimSpace`/4096-byte cap. **CONFIRMED.**
-- **`L-09`** — Frontend accessibility & minor defects: nested `<button>` inside `<div role="button">` (`EmailsPage:717`, `MailInboxPage:913`), incomplete ARIA tablist (`McpConnectionsPage:379`), mouse-only clickable `<tr>`, non-form drawers, un-reset file inputs on cancel/error, `IntegrationsPage`/`WebhooksPage` hide failure details, `AdministrationPage` labels `system` as `User`, `AgentsPage` claims key `"shown once"` despite reveal button, `DashboardPage` hardcodes `'USD'` fallback & duplicate Share button handlers, `InboundReader` keeps forwarded body on Reply, `TasksPage` shows raw IDs, `dashboard-data.ts` `recordUrl` drops IDs on 6 types, `CrmUI:466` uses `<a href>` instead of `<Link>`, `HomePage:1442` falsely claims `CalDAV`, `useAdminData` unwired `AbortController.signal`, 3 duplicate raw `fetch` CSRF helpers (`web/src/*`). **CONFIRMED.**
-- **`L-10`** — Frontend performance & hygiene: un-debounced searches on 6 pages, N+1 calls in `useWorkNames`, 5,000-row sequential loads, 2–3x redundant `/auth/me` calls per mount, unchecked `items` nullability, unused deps (`@astryxdesign/*`, `@stylexjs/stylex`, `framer-motion`), 20/30 dead `components.tsx` exports, unused `web/src/assets/*`, diverged root `base.css`/`tokens.css`, `tsconfig.app.json` loose flags, circular type import `api.ts:3`. **CONFIRMED.**
-- **`L-11`** — Weak/misleading tests: `audit_ip_test.go` tests local helper instead of middleware; `backup_import_isolation_test.go` + parts of `backup_import_validation_test.go`/`credential_throttle_test.go` grep source text; `memtrack_test.go` logs instead of failing; `config_test.go` omits error text check; `server_test.go` skips status check on `/%2e%2e/secret.txt`. **CONFIRMED.**
-- **`L-12`** — `internal/security/httpclient.go:20,34` `InsecureSkipVerify` field is silently ignored (fail-closed/safe, misleading API); `internal/app/app.go:534` stale `(public for monitoring)` comment; `internal/mcp/tools.go:97,105,134,143,155,165` inconsistent `*.delete` naming (hard-delete vs soft-archive) & empty `{}` `StructuredContent` (`internal/mcp/tools.go:532`). **CONFIRMED.**
-- **`L-13`** — Container & Nginx hardening gaps: `CGO_ENABLED=1` + `gcc/sqlite-dev/sqlite-libs` bloat, redundant `COPY web/dist` (`go-builder`) & `COPY db/migrations` (`runtime`), unused `ARG COMMIT`, `chown -R crm:crm /app` lets app overwrite its binary, `HEALTHCHECK` hits `/health` instead of `/ready`, Compose deprecated `version: '3.8'` / floating tags / missing `read_only` + `cap_drop` + `no-new-privileges` + `service_healthy`, Nginx `client_max_body_size 10m` vs 50 MiB backend + `Host` redirect reflection + missing `includeSubDomains`/`server_tokens off`, K8s `storageClassName: fast-ssd`, no automated backups (`Dockerfile`, `docker-compose.yml`, `nginx/conf.d/crm.conf`, `k8s/deployment.yaml`). **CONFIRMED.**
-- **`L-14`** — `Makefile` & `scripts`: `make api` references nonexistent `web` script `api:generate`; `.github/workflows/ci.yml` missing & gitignored (`.gitignore:45`); `make migrate` is POSIX-only, hardcodes port 8080, can orphan child server, leaves `data/credentials.key`; `make frontend` uses `npm install` instead of `npm ci`; `cmd/imapstub` unsynchronized `mm.Messages` (`Makefile`, `.gitignore`, `cmd/imapstub/main.go`). **CONFIRMED.**
-
-### INFORMATIONAL (6)
-
-- **`I-01`** — `response.json` at repo root is a stray committed JSON-RPC `tools/list` dump (exact 92-tool match, zero secrets).
-- **`I-02`** — `DESIGN.md` at repo root is a verbatim auto-extracted Zapier home scrape (`2026-11-08`).
-- **`I-03`** — `web/AGENTS.md` / `web/GEMINI.md` mandate Astryx/StyleX rules contradicted by the actual codebase (0 Astryx imports).
-- **`I-04`** — `web/dist` is disk-served (`os.OpenRoot("web/dist")`), contradicting embedded-SPA claims in `README.md`, `main.go`, `server.go`, `Makefile`, `PRD.md`, and `Implementaion_Plan.md`.
-- **`I-05`** — Widespread docs drift across `README.md`, `.env.example`, `PRD.md`, `Implementaion_Plan.md`, `CHANGELOG.md`, and `docs/*.md` (summarized in Section 16; `web/README.md` is Vite starter boilerplate).
-- **`I-06`** — `gosec` reports 2 `G101` false positives (`mail/oauth.go:38`, `repository/agents.go:21`), 1 mitigated `G710` (`mail_handlers.go:293`), and 1 dev-stub `G706` (`cmd/imapstub/main.go:140`).
+1. **Immediate (data safety / security / live UX):** `DB-01` (BackupImport pre-check), `FE-01` (`useToastActions` memoization), `SEC-01` (Gmail OAuth browser cookie binding), `API-01` (`MailHandler.handleError`), `MCP-01` (calendar API-key `OrganizerID`), `OPS-01` (rollback `git reset --keep` order).
+2. **Pre-release / production hardening:** `OPS-03` (K8s secrets & startup hex validation), `OPS-04` (`nginx` Compose profile), `OPS-05`–`OPS-08` (updater log churn, race, `.env` redaction, Caddy status), `BE-01`–`BE-03` (metrics route label, error redaction, panic handler), `SEC-02` (`requireOperator`), `DB-02` (`BEGIN IMMEDIATE` / writer pool), `DB-04` (`00016` collision check).
+3. **Functional accuracy & API/MCP parity:** `API-03`–`API-11` (OpenAPI sync, lead convert/PATCH, deal `StageMeta`/currency, CSV dedupe/errors, multi-currency dashboard `DB-07`+`API-08`, SSRF allowlist `API-09`, admin stubs `API-10`), `MCP-02`, `FE-02`–`FE-08`.
+4. **Cleanup & documentation:** Implement or explicitly disable `API-02` (workflows/integrations), decide on `activities`/`Customer 360`, fix/retire `scripts/release.sh` (`OPS-02`), align `LICENSE:148` (`DOC-01`), update `docs/*.md` (`DOC-02`/`DOC-03`), add unit tests for the 12 untested CRM services and fix `fuzz_test.go`.
 
 ---
 
-## 20. Recommended Improvements (Non-Defect / Architecture)
+## 21. Unverified Areas (`NOT VERIFIED — REASON`)
 
-1. **Per-user RBAC & workspace scoping:** Replace universal `OwnerScopes()` with persisted user roles (`owner`, `admin`, `member`, `viewer`) so multi-user self-hosted teams don't rely solely on `CRM_SECURITY_ADMIN_EMAILS`.
-2. **True single-binary embedding (optional):** Either add `//go:embed all:web/dist` to match the single-binary promise, or update docs/Makefile/Dockerfile to state `web/dist` ships beside the binary.
-3. **Structured audit & observability:** Route logs strictly to stdout, emit Prometheus histograms for HTTP/MCP latency, expose `/metrics` on an internal-only port, and add a correlation/request ID across REST, MCP, jobs, and `audit_logs`.
-4. **Durable job queue & domain event bus:** Back jobs, delayed workflow steps, and webhook deliveries with a SQLite table (`status`, `run_at`, `attempts`, `max_attempts`, `last_error`) so restarts don't drop work and webhooks/workflows gain real event triggers.
-5. **Frontend test suite & shared data layer:** Add Vitest + React Testing Library for auth/OAuth redirects, CRM forms, CSV export, and Inbox filtering; consolidate `/auth/me` into an AuthContext; remove unused deps and dead `components.tsx` exports.
-6. **CI workflow:** Commit an un-ignored CI pipeline running `go vet`, `go test -race`, `staticcheck`, `govulncheck`, `web` `typecheck`/`lint`/`build`, and `openapi.yaml` route parity verification.
-7. **Core CRM roadmap gaps:** Build `activities`/`notes` repositories + timeline API and a unified Customer 360 endpoint/view if part of product scope.
-
-### Recommended Remediation Priority
-
-1. **Immediate (before any production or shared exposure):** `C-01`, `C-02`, `C-03`, `H-01`, `H-02`, `H-03`, `H-10`, `H-13`, `H-14` (Dockerfile Go `1.27.5`).
-2. **Next (stability, correctness, and hardening):** `H-04`, `H-05`, `H-06`, `H-07`, `H-08`, `H-09`, `H-11`, `H-12`, `H-15`, `H-16`.
-3. **Then (API, MCP, data, and UI fidelity):** `M-01`–`M-26`, prioritizing `M-02`, `M-03`, `M-04`, `M-06`, `M-07`, `M-08`, `M-09`, `M-10`, `M-11`, `M-18`, `M-24`, `M-25`.
-4. **Cleanup & hygiene:** `L-01`–`L-14`, `I-01`–`I-05`.
-
----
-
-## 21. Unverified Areas
-
-| Area | Status | Reason |
-|---|---|---|
-| `go test -race ./...` | `NOT VERIFIED` | `gcc` unavailable on PATH (Windows host) |
-| Frontend `typecheck`, `oxlint`, `vite build`, bundle size | `NOT VERIFIED` | `web/node_modules` not installed; read-only audit prohibited `npm install` |
-| Runtime memory targets (<250 / <400 / <500 MiB) & latency | `NOT VERIFIED` | No live server/load benchmark run during audit-only session |
-| Docker build / Compose / K8s runtime deployment | `NOT VERIFIED` | No container runtime / cluster verification performed |
-| Live interactive browser QA & visual CSS contrast/layout | `NOT VERIFIED` | Browser not launched; no UI/screenshot QA run |
-| Live SMTP/IMAP/Google OAuth external delivery | `NOT VERIFIED` | No external provider credentials or test mailboxes |
-| Exact `modernc.org/sqlite v1.60.1` `time.Time` bind format in `EmailTracking` (`M-15`) | `NEEDS VERIFICATION` | Static analysis strongly indicates `+0000 UTC` mismatch vs `RFC3339Nano`, not executed directly |
-| Go 1.27 `ServeMux` `404` vs `405` on method-constrained routes in `server.go:191-200` | `NEEDS VERIFICATION` | Not executed against live HTTP requests |
-| FTS5 tokenizer behavior on pure punctuation / embedded NUL queries | `NEEDS VERIFICATION` | `FuzzSearchQuery` executes 0 queries (`M-07`) |
-| `scripts/release.sh` & `monitoring/loki-config.yml` compactor execution | `NOT VERIFIED` | Static inspection only |
-| Remaining `gosec` findings (7 `G115`, 6 `G124`, 3 `G304`, 2 `G117`, 2 `G120`, 1 `G103`) | `NOT VERIFIED` | Counted from JSON output; not individually triaged line-by-line |
-| `docs/images/*.png` contents | `NOT VERIFIED` | Confirmed files exist; images not visually inspected |
+- **Local `-race` execution:** `NOT VERIFIED — gcc not installed locally (CGO_ENABLED=0); Linux CI run 52779792639 passed with -race.`
+- **Go dependency CVEs:** `NOT VERIFIED — govulncheck not installed locally.`
+- **Runtime performance / memory targets (<250 / <400 / <500 MiB):** `NOT VERIFIED — no live load/benchmark execution performed in this read-only audit.`
+- **Live browser visual/a11y/responsive QA:** `NOT VERIFIED — no browser runtime session run in this audit pass.`
+- **Live VPS, Docker Compose, Caddy, systemd, Kubernetes, and Gmail OAuth consent round-trip:** `NOT VERIFIED — external infrastructure and Google OAuth credentials not accessed.`
+- **External URLs / GitHub repo settings (branch protection, Private Vulnerability Reporting):** `NOT VERIFIED — out of local read-only scope.`
+- **FTS5 edge cases (`""""""*`, NUL bytes):** `NOT VERIFIED — runtime execution avoided to stay strictly read-only.`
+- **Full line-by-line review of `HomePage.tsx` (lines 301–1699), individual `docs/*-ui.md` files, and non-core repo test files:** `NOT VERIFIED — sampled/scanned via search and outline only.`
 
 ---
 
 ## 22. Overall Technical Assessment
 
-TORQ CRM is **not yet production-ready as shipped**, primarily due to three critical blockers (`C-01` lead-conversion NULL scan crash, `C-02` non-production open-signup full-DB exfiltration, and `C-03` broken Compose/K8s boot configs) alongside serious OAuth/MCP authorization gaps (`H-01`–`H-03`), six reachable Go `1.27.4` stdlib vulnerabilities (`H-13`), and broken monitoring/K8s manifests (`H-15`, `H-16`).
+TORQ CRM has a **solid, well-hardened core**: clean Go package boundaries, genuine REST/MCP service sharing across 89/92 tools, thoughtful security controls (Argon2id, sealed secrets, SSRF/DNS-rebinding guards, `os.OpenRoot`, sandboxed email previews, CSRF, operator fail-closed gates, zero SQL injection), and green CI.
 
-At the same time, **the underlying architecture and security primitives are genuinely strong** for a modular-monolith self-hosted CRM: clean Go layering, shared REST/MCP services, parameterized SQL with zero SQLi, solid Argon2id/session/AES-GCM/SSRF/iframe-sandbox foundations, stateless MCP transport, 186 passing Go tests, clean `go vet`, and clean `staticcheck`. Fixing the Critical and High findings is targeted and well-scoped — once addressed (and `web/` tests, OpenAPI parity, and monitoring are brought into sync with actual code), TORQ CRM has a sound foundation for production self-hosting.
-
----
-
-## 23. Remediation Status (Phase 2 — Verified 2026-12-27)
-
-All actionable Critical, High, Medium, Low, and Informational findings were fixed across 130 modified/deleted tracked files (`+3350 / -4292` lines) plus `internal/mcp/tools_test.go`, without committing or pushing changes.
-
-### Key Fixes Applied
-- **Go toolchain & dependency security (`H-13`, web CVEs):** Upgraded `go.mod`, `Dockerfile`, and `scripts/release.sh` to Go `1.27.5` (`govulncheck`: `0` vulnerabilities). Removed 5 unused frontend dependencies (`@astryxdesign/*`, `@stylexjs/stylex`, `framer-motion`; 142 packages removed) and ran `npm audit fix` (`npm audit`: `0` vulnerabilities, fixing `vite` `GHSA-p4f5-76q4-ffq7` critical + `postcss-selector-parser` moderate + 4 high transitive vulns).
-- **Database, conversion & search (`C-01`, `H-04`, `M-04`, `M-07`, `M-08`, `L-01`):** Fixed lead-conversion `NULL` text inserts and `sql.NullString` scans, workspace-scoped updates, `Task.ProjectID` ref overwrite (`references.go` slice), archived-pipeline exclusion, deal stage transition metadata/`WonAt`/`LostAt`, `LIKE` escaping, FTS5 `bm25()` ranking + true `Total` + error propagation + active `FuzzSearchQuery`.
-- **Auth, OAuth, MCP & security (`C-02`, `H-01`, `H-02`, `H-03`, `H-05`, `H-06`, `H-07`, `H-08`, `H-09`, `M-02`, `M-09`, `M-10`, `M-13`, `M-14`, `M-20`, `M-21`, `M-26`, `L-02`, `L-11`, `L-12`):**
-  - Strict non-local config gates (`OAuthSecret >= 32`, `AdminEmails`, non-loopback HTTPS CORS, forbid `CRM_MAIL_INSECURE_SKIP_VERIFY`, default `AllowRegistration=false` & `SessionCookieSecure=true`).
-  - OAuth JWT `ActorType: "agent"`, `alg`/`typ` checks, SHA-256 auth-code hashing, atomic refresh rotation, loopback-only `http://` redirect URIs, `DeleteClient` transactional cleanup, per-token rate limiting on `/mcp`, `RevokeWithClientAuth`.
-  - MCP `mail.oauth.connect` `integrations:write` authz, `admin.*` `requireOperator` allowlist + multi-user fail-closed check, `bgCtx`/`pollWG` graceful shutdown for `mail.sync`, redacted `audit_logs` on mutating tools, socket-peer-only audit IP (no `X-Forwarded-For` fallback), registered tool-name bucketing in Prometheus metrics, `pipelines.create` `won`/`lost` categories, optional `omitempty` tool schemas, fixed `isAuthError` false positives, webhook fail-closed secret sealing/unsealing, recursive integration SSRF URL check, atomic `VACUUM INTO` backups + `trusted_schema(OFF)` + cross-workspace FK validation on restore.
-  - Wired all new setters, `SecurityHeadersMiddlewareWithOptions`, `CrossOriginMiddleware` outside `CSRFEnabled`, `CSRFConfig` `CookieSameSite`/`SessionCookieName`, `AuditMiddlewareWithOptions`, `/api/v1/status` `RequireAdminRead`, and clean shutdown order (`mailSvc`, `mcpServer`, `memTracker`, `jobs`, `srv`, `db`) in `internal/app/app.go`.
-  - Added regression tests covering `C-01`, `C-02`, `H-01`, `H-02`, `H-03`, `H-08`, `H-09`, `M-09`, `M-16`, `M-20`, `M-21`, `L-02`, and `L-11`.
-- **Frontend (`M-03`, `M-24`, `M-25`, `L-09`, `L-10`):** Fixed `LoginPage` `?next=` fallback, `MailInboxPage` `is_archived: false` + Reply clear + nested button semantics, draft-ID persistence across retries in `EmailsPage`/`MailInboxPage`, `SettingsPage` restore `ConfirmDialog` + file-input reset, `DealsPage` filter preservation on `useRecordRoute`, `AgentsPage`/`WebhooksPage` error states + debounced search + failure reasons, `IntegrationsPage` `last_error`, `McpConnectionsPage` ARIA tablist + `limit: 200` agents, `WorkflowsPage` HTTP-safe UUID fallback + full lookup map, `AdministrationPage` `system`/null actor label, `DashboardPage` default currency, `TasksPage` `recordUrl` links, `CrmUI` `<Link>`, `HomePage` removed `CalDAV`, `api.ts` removed circular type import & bodyless `Content-Type`, `admin-data.ts` `AbortSignal`, `work-data.ts` null-safe items.
-- **DevOps, monitoring, OpenAPI & docs (`C-03`, `H-10`–`H-12`, `H-14`–`H-16`, `L-13`, `L-14`, `M-01`, `I-01`–`I-05`):** Updated `Dockerfile` (`golang:1.27.5-alpine`, `CGO_ENABLED=0`, `/ready` healthcheck), `docker-compose.yml` (hardened container, `env_file`, required secrets, `alerts.yml` mount, `service_healthy`), `nginx/nginx.conf` & `nginx/conf.d/crm.conf` (deny `/metrics`, `50m`, `server_tokens off`, HSTS `includeSubDomains`, `limit_req_zone`, fixed Host redirect), `k8s/deployment.yaml` & `k8s/kustomization.yaml` (secrets, Ingress `/metrics` block, `images:` transform, PDB `maxUnavailable: 1`, NetworkPolicy monitoring/outbound ports, `securityContext`), `monitoring/prometheus.yml`/`alerts.yml`/`promtail-config.yml`/`README.md` (real exported metrics only, Compose scrape target), `.env.example`, `Makefile`, `scripts/release.sh`, `api/openapi/openapi.yaml` (all 108 live routes + `securitySchemes` + `/create` POST paths), `README.md`, `cmd/crm/main.go`, `CHANGELOG.md`, `docs/*`. Removed stray `response.json`, `DESIGN.md`, root `base.css`/`tokens.css`, and unused `web/src/assets/{hero.png,react.svg,vite.svg}`.
-
-### Final Verification Results (2026-12-27)
-| Check | Result |
-|---|---|
-| `go vet ./...` (`go1.27.5`) | PASS (`exit 0`) |
-| `go test -count=1 ./...` (`go1.27.5`) | PASS (`194` passed across `39` packages, `exit 0`) |
-| `staticcheck ./...` (`go1.27.5`) | PASS (`exit 0`) |
-| `govulncheck ./...` (`go1.27.5`) | PASS (`No vulnerabilities found`, `exit 0`) |
-| `CGO_ENABLED=0 go build ./cmd/crm` | PASS (`exit 0`) |
-| `gosec -include=G402,G118,G101,G710,G706,G103,G104,G124,G120,G117,G304 ./...` | `G104`: `8 → 0`, `G118`: `1 → 0`; `20` remaining findings are config-gated/mitigated/FP (`45` total incl. allowlisted SQL concat) |
-| `npm ci` (`web/`) | PASS (`exit 0`) |
-| `npm audit` (`web/`) | PASS (`found 0 vulnerabilities`) |
-| `npm run typecheck` (`tsc -b`) | PASS (`exit 0`) |
-| `npm run lint` (`oxlint`) | PASS (`0 errors`, `76 warnings`, `exit 0`) |
-| `npm run build` (`vite build`) | PASS (`5.27s`, `exit 0`) |
-
-### Not Verified / Residual Risk
-- `go test -race ./...`: NOT RUN (`gcc`/CGO toolchain unavailable in this Windows environment).
-- Runtime Docker build, `docker compose up`, Kubernetes apply/NetworkPolicy enforcement, Nginx proxy behavior, and live external SMTP/IMAP/OAuth providers: NOT RUN (static manifest/code fixes verified only).
-- Frontend interactive E2E/browser visual tests: NOT RUN (no browser test runner configured in `web/package.json`).
-- Remaining `gosec` notices (`G402` gated to local env, `G202`/`G201` allowlisted SQL builders, `G101`/`G117`/`G103`/`G124`/`G120`/`G304`/`G710`/`G706`) and `76` pre-existing `oxlint` warnings were intentionally not silenced with blanket ignores.
+It is **close to production-ready for single-owner self-hosting** once the top 6 defects (`DB-01`, `FE-01`, `SEC-01`, `API-01`, `MCP-01`, `OPS-01`) and deployment/updater polish items (`OPS-03`–`OPS-08`, `BE-01`–`BE-03`, `DB-02`, `DB-07`) are resolved. However, **workflows execution, integration sync/testing, `activities`/`notes`, and `Customer 360` are incomplete/stubbed**, and **written guides (`docs/*.md`), Kubernetes manifests, and `scripts/release.sh` lag significantly behind the actual code**. Fixing the High items and syncing documentation/OpenAPI will bring the implementation, UX, and operational story cleanly into alignment.

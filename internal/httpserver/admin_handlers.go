@@ -4,11 +4,11 @@ package httpserver
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -435,8 +435,8 @@ func (h *AdminHandler) Agents(w http.ResponseWriter, r *http.Request) {
 	args := []any{workspaceID}
 
 	if query != "" {
-		sqlQuery += ` AND (name LIKE ? OR description LIKE ?)`
-		term := "%" + query + "%"
+		sqlQuery += ` AND (name LIKE ? ESCAPE '\' OR description LIKE ? ESCAPE '\')`
+		term := "%" + escapeLikeLiteral(query) + "%"
 		args = append(args, term, term)
 	}
 	if enabledFilter != "" {
@@ -452,8 +452,8 @@ func (h *AdminHandler) Agents(w http.ResponseWriter, r *http.Request) {
 	countQuery := `SELECT COUNT(*) FROM agents WHERE workspace_id = ?`
 	countArgs := []any{workspaceID}
 	if query != "" {
-		countQuery += ` AND (name LIKE ? OR description LIKE ?)`
-		term := "%" + query + "%"
+		countQuery += ` AND (name LIKE ? ESCAPE '\' OR description LIKE ? ESCAPE '\')`
+		term := "%" + escapeLikeLiteral(query) + "%"
 		countArgs = append(countArgs, term, term)
 	}
 	if enabledFilter != "" {
@@ -483,11 +483,19 @@ func (h *AdminHandler) Agents(w http.ResponseWriter, r *http.Request) {
 
 	items := []map[string]any{}
 	for rows.Next() {
-		var id, workspaceIDResult, name, description, provider, scopes string
+		var id, workspaceIDResult, name, description, provider, scopesRaw string
 		var enabled int
-		var rateLimit, lastUsedAt, createdAt, updatedAt sql.NullString
-		if err := rows.Scan(&id, &workspaceIDResult, &name, &description, &provider, &enabled, &scopes, &rateLimit, &lastUsedAt, &createdAt, &updatedAt); err != nil {
+		var rateLimit sql.NullInt64
+		var lastUsedAt, createdAt, updatedAt sql.NullString
+		if err := rows.Scan(&id, &workspaceIDResult, &name, &description, &provider, &enabled, &scopesRaw, &rateLimit, &lastUsedAt, &createdAt, &updatedAt); err != nil {
 			continue
+		}
+		scopes := []string{}
+		_ = json.Unmarshal([]byte(scopesRaw), &scopes)
+		var rateLimitPtr *int64
+		if rateLimit.Valid {
+			v := rateLimit.Int64
+			rateLimitPtr = &v
 		}
 		items = append(items, map[string]any{
 			"id":           id,
@@ -497,7 +505,7 @@ func (h *AdminHandler) Agents(w http.ResponseWriter, r *http.Request) {
 			"provider":     provider,
 			"enabled":      enabled == 1,
 			"scopes":       scopes,
-			"rate_limit":   nullStringToPtr(rateLimit),
+			"rate_limit":   rateLimitPtr,
 			"last_used_at": nullStringToPtr(lastUsedAt),
 			"created_at":   createdAt.String,
 			"updated_at":   updatedAt.String,
@@ -512,6 +520,12 @@ func (h *AdminHandler) Agents(w http.ResponseWriter, r *http.Request) {
 		"items": items,
 		"total": total,
 	})
+}
+
+func escapeLikeLiteral(s string) string {
+	s = strings.ReplaceAll(s, `\`, `\\`)
+	s = strings.ReplaceAll(s, `%`, `\%`)
+	return strings.ReplaceAll(s, `_`, `\_`)
 }
 
 func nullStringToPtr(ns sql.NullString) *string {
@@ -756,14 +770,18 @@ func (h *AdminHandler) BackupImport(w http.ResponseWriter, r *http.Request) {
 	}
 	// Validate: open read-only with trusted_schema disabled and verify integrity.
 	// Close before ATTACH so Windows releases the file lock.
-	validateURL := url.URL{Scheme: "file", Path: filepath.ToSlash(tmpPath), RawQuery: "mode=ro&_pragma=trusted_schema(OFF)"}
-	validateDB, err := sql.Open("sqlite", validateURL.String())
+	validateURI, err := db.FileURI(tmpPath, "mode=ro&_pragma=trusted_schema(OFF)")
+	if err != nil {
+		jsonutil.Error(w, http.StatusInternalServerError, "internal_error", "cannot build validation URI")
+		return
+	}
+	validateDB, err := sql.Open("sqlite", validateURI)
 	if err != nil {
 		jsonutil.Error(w, http.StatusBadRequest, "invalid_file", "not a valid SQLite database")
 		return
 	}
 	var checkResult string
-	if err := validateDB.QueryRowContext(r.Context(), "PRAGMA quick_check").Scan(&checkResult); err != nil || checkResult != "ok" {
+	if err := validateDB.QueryRowContext(r.Context(), "PRAGMA integrity_check").Scan(&checkResult); err != nil || checkResult != "ok" {
 		_ = validateDB.Close()
 		jsonutil.Error(w, http.StatusBadRequest, "invalid_file", "uploaded database failed integrity check")
 		return
@@ -797,8 +815,12 @@ func (h *AdminHandler) BackupImport(w http.ResponseWriter, r *http.Request) {
 	// be served by that same connection while the import was running. A handle
 	// pinned to MaxOpenConns(1)/MaxIdleConns(1) keeps the uploaded schema
 	// reachable only from this request, and closing it detaches implicitly.
-	importURL := url.URL{Scheme: "file", Path: filepath.ToSlash(h.dbPath), RawQuery: "_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_pragma=trusted_schema(OFF)"}
-	importHandle, err := sql.Open("sqlite", importURL.String())
+	importURI, err := db.FileURI(h.dbPath, "_txlock=immediate&_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_pragma=trusted_schema(OFF)")
+	if err != nil {
+		jsonutil.Error(w, http.StatusInternalServerError, "internal_error", "cannot build import URI")
+		return
+	}
+	importHandle, err := sql.Open("sqlite", importURI)
 	if err != nil {
 		jsonutil.Error(w, http.StatusInternalServerError, "internal_error", "cannot open import connection")
 		return
@@ -830,6 +852,14 @@ func (h *AdminHandler) BackupImport(w http.ResponseWriter, r *http.Request) {
 	if _, err := tx.Exec("PRAGMA defer_foreign_keys = ON"); err != nil {
 		_ = tx.Rollback()
 		jsonutil.Error(w, http.StatusInternalServerError, "internal_error", "cannot defer foreign-key checks")
+		return
+	}
+	// Fail before deleting any destination workspace data if the uploaded backup
+	// does not contain this workspace.
+	var wsExists int
+	if err := tx.QueryRow(`SELECT 1 FROM import_db.workspaces WHERE id = ?`, actor.WorkspaceID).Scan(&wsExists); err != nil || wsExists != 1 {
+		_ = tx.Rollback()
+		jsonutil.Error(w, http.StatusBadRequest, "invalid_file", "backup does not contain records for this workspace")
 		return
 	}
 	// Restore only CRM entities into the signed-in user's workspace. The uploaded

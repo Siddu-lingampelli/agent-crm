@@ -3,6 +3,7 @@ package httpserver
 
 import (
 	"context"
+	"crypto/subtle"
 	"net"
 	"net/http"
 	"net/url"
@@ -21,14 +22,21 @@ type MailHandler struct {
 	svc *mail.Service
 	// syncMu/syncing keep at most one manual poll per workspace in flight, so a
 	// client cannot spawn unbounded polling goroutines without blocking other tenants.
-	syncMu  sync.Mutex
-	syncing map[string]bool
+	syncMu       sync.Mutex
+	syncing      map[string]bool
+	cookieSecure bool
 }
+
+// SetCookieSecure marks the mail OAuth binding cookie Secure on HTTPS/non-local deployments.
+func (h *MailHandler) SetCookieSecure(secure bool) { h.cookieSecure = secure }
 
 // NewMailHandler returns a handler for mail endpoints.
 func NewMailHandler(svc *mail.Service) *MailHandler { return &MailHandler{svc: svc} }
 
 func (h *MailHandler) handleError(w http.ResponseWriter, err error) {
+	if writeKnownServiceError(w, err) {
+		return
+	}
 	msg := err.Error()
 	switch {
 	case msg == "not found":
@@ -133,16 +141,13 @@ func (h *MailHandler) TestConnection(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// SyncNow triggers an immediate poll of all enabled connections.
+// SyncNow triggers an immediate poll of enabled connections in the caller's workspace.
 func (h *MailHandler) SyncNow(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		jsonutil.Error(w, http.StatusMethodNotAllowed, "method_not_allowed", "method not allowed")
 		return
 	}
 	actor := getAuth(r)
-	// A sync consumes outbound IMAP quota across every enabled connection in the
-	// deployment, not just the caller's, so it must be authorized rather than
-	// merely authenticated.
 	if err := permissions.Authorize(actor, "emails:send"); err != nil {
 		h.handleError(w, err)
 		return
@@ -280,7 +285,8 @@ func (h *MailHandler) TrackOpen(w http.ResponseWriter, r *http.Request) {
 func (h *MailHandler) TrackClick(w http.ResponseWriter, r *http.Request) {
 	token := r.PathValue("token")
 	target := r.URL.Query().Get("u")
-	if target == "" || !(strings.HasPrefix(target, "http://") || strings.HasPrefix(target, "https://")) {
+	lowerTarget := strings.ToLower(target)
+	if target == "" || !(strings.HasPrefix(lowerTarget, "http://") || strings.HasPrefix(lowerTarget, "https://")) {
 		http.Error(w, "bad target", http.StatusBadRequest)
 		return
 	}
@@ -399,16 +405,39 @@ func (h *MailHandler) BeginOAuthConnect(w http.ResponseWriter, r *http.Request) 
 		h.handleError(w, err)
 		return
 	}
+	if parsed, perr := url.Parse(authURL); perr == nil {
+		if st := parsed.Query().Get("state"); st != "" {
+			http.SetCookie(w, &http.Cookie{
+				Name:     "mail_oauth_state",
+				Value:    st,
+				Path:     "/api/v1/mail/oauth/callback",
+				MaxAge:   600,
+				HttpOnly: true,
+				Secure:   h.cookieSecure || r.TLS != nil,
+				SameSite: http.SameSiteLaxMode,
+			})
+		}
+	}
 	jsonutil.Write(w, http.StatusOK, map[string]any{"authorization_url": authURL, "provider": in.Provider})
 }
 
-// OAuthCallback handles the provider redirect (NoAuth route; state row is the CSRF guard).
+// OAuthCallback handles the provider redirect (NoAuth route; state row + browser cookie guard CSRF).
 // On success it creates the connection and redirects back to the SPA inbox with a flag.
 func (h *MailHandler) OAuthCallback(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		jsonutil.Error(w, http.StatusMethodNotAllowed, "method_not_allowed", "method not allowed")
 		return
 	}
+	bindCookie, bindErr := r.Cookie("mail_oauth_state")
+	http.SetCookie(w, &http.Cookie{
+		Name:     "mail_oauth_state",
+		Value:    "",
+		Path:     "/api/v1/mail/oauth/callback",
+		MaxAge:   -1,
+		HttpOnly: true,
+		Secure:   h.cookieSecure || r.TLS != nil,
+		SameSite: http.SameSiteLaxMode,
+	})
 	q := r.URL.Query()
 	if e := q.Get("error"); e != "" {
 		http.Redirect(w, r, "/inbox?mail_error="+url.QueryEscape(safeProviderOAuthError(e)), http.StatusFound)
@@ -417,6 +446,11 @@ func (h *MailHandler) OAuthCallback(w http.ResponseWriter, r *http.Request) {
 	code, state := q.Get("code"), q.Get("state")
 	if code == "" || state == "" {
 		http.Redirect(w, r, "/inbox?mail_error="+url.QueryEscape("missing code/state"), http.StatusFound)
+		return
+	}
+	if bindErr != nil || bindCookie.Value == "" || len(bindCookie.Value) != len(state) ||
+		subtle.ConstantTimeCompare([]byte(bindCookie.Value), []byte(state)) != 1 {
+		http.Redirect(w, r, "/inbox?mail_error="+url.QueryEscape("Invalid or expired OAuth state"), http.StatusFound)
 		return
 	}
 	// The state row is bound to the workspace and provider that started the flow.

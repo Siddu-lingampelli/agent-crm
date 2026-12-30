@@ -190,8 +190,10 @@ func (s *Service) UpdateAgent(ctx context.Context, actor permissions.AuthContext
 	if in.Scopes != nil {
 		a.Scopes = in.Scopes
 	}
-	if in.RateLimit != nil {
+	if in.RateLimit != nil && actor.ActorType == "user" {
 		a.RateLimit = in.RateLimit
+	} else if in.RateLimit != nil {
+		return nil, fmt.Errorf("forbidden: only owners can change agent rate_limit")
 	}
 	a.UpdatedAt = time.Now().UTC()
 	if err := s.agentRepo.Update(ctx, a); err != nil {
