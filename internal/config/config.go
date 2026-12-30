@@ -16,12 +16,19 @@ import (
 
 // Config is the validated runtime configuration.
 type Config struct {
-	HTTP     HTTP           `json:"http"`
-	Database Database       `json:"database"`
-	Log      Log            `json:"log"`
-	Server   Server         `json:"server"`
-	Jobs     Jobs           `json:"jobs"`
-	Security SecurityConfig `json:"security"`
+	HTTP       HTTP           `json:"http"`
+	Database   Database       `json:"database"`
+	Log        Log            `json:"log"`
+	Server     Server         `json:"server"`
+	Jobs       Jobs           `json:"jobs"`
+	Security   SecurityConfig `json:"security"`
+	Deployment Deployment     `json:"deployment"`
+}
+
+// Deployment configures the optional host-side torq-updater service.
+type Deployment struct {
+	UpdaterURL   string `json:"updater_url"`
+	UpdaterToken string `json:"-"`
 }
 
 type HTTP struct {
@@ -161,6 +168,12 @@ func Load() (Config, error) {
 	}
 	if v := os.Getenv("CRM_ENV"); v != "" {
 		cfg.Server.Env = strings.TrimSpace(v)
+	}
+	if v := os.Getenv("CRM_UPDATER_URL"); v != "" {
+		cfg.Deployment.UpdaterURL = strings.TrimRight(strings.TrimSpace(v), "/")
+	}
+	if v := os.Getenv("CRM_UPDATER_TOKEN"); v != "" {
+		cfg.Deployment.UpdaterToken = strings.TrimSpace(v)
 	}
 
 	if err := loadRuntimeEnvironment(&cfg); err != nil {
@@ -363,6 +376,15 @@ func (c Config) Validate() error {
 	}
 	if c.HTTP.ReadTimeout <= 0 || c.HTTP.WriteTimeout <= 0 || c.HTTP.IdleTimeout <= 0 || c.HTTP.ShutdownTimeout <= 0 {
 		return fmt.Errorf("HTTP timeouts must be positive")
+	}
+	if c.Deployment.UpdaterURL != "" {
+		u, err := url.Parse(c.Deployment.UpdaterURL)
+		if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+			return fmt.Errorf("invalid CRM_UPDATER_URL %q", c.Deployment.UpdaterURL)
+		}
+		if len(c.Deployment.UpdaterToken) < 32 {
+			return fmt.Errorf("CRM_UPDATER_TOKEN must be at least 32 characters when CRM_UPDATER_URL is set")
+		}
 	}
 	return nil
 }

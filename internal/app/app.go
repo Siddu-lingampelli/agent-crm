@@ -70,6 +70,7 @@ type App struct {
 	searchHandler      *httpserver.SearchHandler
 	authHandler        *httpserver.AuthHandler
 	adminHandler       *httpserver.AdminHandler
+	deploymentHandler  *httpserver.DeploymentHandler
 	agentHandler       *httpserver.AgentHandler
 	emailHandler       *httpserver.EmailHandler
 	calendarHandler    *httpserver.CalendarHandler
@@ -285,6 +286,13 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	app.authHandler.SetTrustedProxies(cfg.Security.TrustedProxies)
 	app.authHandler.SetAuditLogger(adminRepo, log)
 	app.adminHandler = httpserver.NewAdminHandler(database, jp, memTracker)
+	app.deploymentHandler = httpserver.NewDeploymentHandler(
+		cfg.Deployment.UpdaterURL,
+		cfg.Deployment.UpdaterToken,
+		cfg.Server.Version,
+		cfg.Server.GitSHA,
+		cfg.Server.BuildID,
+	)
 	app.agentHandler = httpserver.NewAgentHandler(agentSvc)
 	app.emailHandler = httpserver.NewEmailHandler(emailSvc)
 	app.calendarHandler = httpserver.NewCalendarHandler(calendarSvc)
@@ -608,6 +616,11 @@ func (a *App) registerRoutes(srv *httpserver.Server) {
 	// Backup / Restore (requires human user session, CSRF-protected via session auth)
 	srv.HandleFunc("/api/v1/admin/backup/download", a.adminHandler.BackupDownload)
 	srv.HandleFunc("/api/v1/admin/backup/import", a.adminHandler.BackupImport)
+
+	// One-click deployment updater proxy (strictly gated to operator allowlist)
+	srv.HandleFunc("/api/v1/admin/deployment/status", a.adminHandler.RequireAdminRead(a.deploymentHandler.Status))
+	srv.HandleFunc("/api/v1/admin/deployment/check", a.adminHandler.RequireAdminWrite(a.deploymentHandler.Check))
+	srv.HandleFunc("/api/v1/admin/deployment/update", a.adminHandler.RequireAdminWrite(a.deploymentHandler.Update))
 
 	// MCP connections: OAuth clients, issued access tokens, and per-tool activity.
 	srv.HandleFunc("/api/v1/mcp/clients", a.adminHandler.RequireAdminRead(a.oauthHandler.ListClients))

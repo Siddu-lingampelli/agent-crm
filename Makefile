@@ -1,4 +1,4 @@
-.PHONY: all build test lint typecheck frontend migrate clean run fmt vet
+.PHONY: all build build-updater test lint typecheck frontend migrate clean run fmt vet
 
 GO ?= go
 NPM ?= npm
@@ -10,6 +10,11 @@ all: build
 build: frontend
 	mkdir -p bin
 	$(GO) build -o $(BIN) ./cmd/crm
+
+## Build the optional host-side one-click updater daemon.
+build-updater:
+	mkdir -p bin
+	$(GO) build -o bin/torq-updater ./cmd/updater
 
 ## Frontend production build.
 frontend:

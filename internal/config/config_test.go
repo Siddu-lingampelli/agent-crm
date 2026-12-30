@@ -133,3 +133,26 @@ func TestNonLocalStagingEnforcesStrictSecurityGates(t *testing.T) {
 		t.Fatal("non-local staging should default SessionCookieSecure to true")
 	}
 }
+
+func TestUpdaterConfigValidation(t *testing.T) {
+	t.Setenv("CRM_UPDATER_URL", "http://127.0.0.1:9099")
+	t.Setenv("CRM_UPDATER_TOKEN", "too-short")
+	if _, err := Load(); err == nil {
+		t.Fatal("expected short CRM_UPDATER_TOKEN to fail")
+	}
+
+	t.Setenv("CRM_UPDATER_URL", "http://user:pass@127.0.0.1:9099")
+	t.Setenv("CRM_UPDATER_TOKEN", "0123456789abcdef0123456789abcdef")
+	if _, err := Load(); err == nil {
+		t.Fatal("expected updater URL with credentials to fail")
+	}
+
+	t.Setenv("CRM_UPDATER_URL", "http://host.docker.internal:9099/")
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("expected valid updater config, got %v", err)
+	}
+	if cfg.Deployment.UpdaterURL != "http://host.docker.internal:9099" {
+		t.Fatalf("expected trailing slash trimmed, got %q", cfg.Deployment.UpdaterURL)
+	}
+}

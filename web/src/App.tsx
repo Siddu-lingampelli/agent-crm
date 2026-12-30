@@ -1,7 +1,7 @@
 import { createBrowserRouter, RouterProvider, Navigate, Outlet, useRouteError, useLocation } from 'react-router-dom'
 import { lazy, Suspense, useState, useEffect } from 'react'
 import { api } from './api'
-import { LayoutDashboard, Users, DollarSign, Contact, Building2, CheckSquare, FolderKanban, Mail, Send, Calendar as CalendarIcon, Bot, GitBranch, Plug, Key, ClipboardList, Monitor, Settings, Zap, Loader2 } from 'lucide-react'
+import { LayoutDashboard, Users, DollarSign, Contact, Building2, CheckSquare, FolderKanban, Mail, Send, Calendar as CalendarIcon, Bot, GitBranch, Plug, Key, ClipboardList, Monitor, Rocket, Settings, Zap, Loader2 } from 'lucide-react'
 import { WorkspaceShell } from './WorkspaceShell'
 import { AdminArea } from './AdminArea'
 import { isAdminPath } from './admin-navigation'
@@ -20,6 +20,7 @@ const AgentsPage = lazy(() => import('./AgentsPage').then(module => ({ default: 
 const McpConnectionsPage = lazy(() => import('./McpConnectionsPage').then(module => ({ default: module.McpConnectionsPage })))
 const AuditPage = lazy(() => import('./AuditPage').then(module => ({ default: module.AuditPage })))
 const SystemPage = lazy(() => import('./SystemPage').then(module => ({ default: module.SystemPage })))
+const DeploymentPage = lazy(() => import('./DeploymentPage').then(module => ({ default: module.DeploymentPage })))
 const SettingsPage = lazy(() => import('./SettingsPage').then(module => ({ default: module.SettingsPage })))
 const CalendarPage = lazy(() => import('./CalendarPage').then(module => ({ default: module.CalendarPage })))
 const EmailsPage = lazy(() => import('./EmailsPage').then(module => ({ default: module.EmailsPage })))
@@ -55,6 +56,7 @@ const adminNavigation: Array<{ name: string; href: string; icon: React.ReactNode
   { name: 'MCP connections', href: '/mcp-connections', icon: <Plug className="w-5 h-5" /> },
   { name: 'Audit Log', href: '/audit', icon: <ClipboardList className="w-5 h-5" /> },
   { name: 'System & Health', href: '/system', icon: <Monitor className="w-5 h-5" /> },
+  { name: 'Deployment', href: '/deployment', icon: <Rocket className="w-5 h-5" /> },
   { name: 'Settings', href: '/settings', icon: <Settings className="w-5 h-5" /> },
 ]
 
@@ -137,6 +139,7 @@ const routes = [
       { path: '/mcp-connections', element: <McpConnectionsPage /> },
       { path: '/audit', element: <AuditPage /> },
       { path: '/system', element: <SystemPage /> },
+      { path: '/deployment', element: <DeploymentPage /> },
       { path: '/settings', element: <SettingsPage /> },
     ],
   },

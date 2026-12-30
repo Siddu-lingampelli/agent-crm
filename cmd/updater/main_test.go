@@ -1,0 +1,355 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+const testToken = "0123456789abcdef0123456789abcdef"
+
+type fakeCall struct {
+	Name string
+	Args []string
+	Env  []string
+}
+
+type fakeRunner struct {
+	mu          sync.Mutex
+	calls       []fakeCall
+	dirty       string
+	prevSHA     string
+	remoteSHA   string
+	prevVer     string
+	remoteVer   string
+	containerID string
+	imageID     string
+	imageRef    string
+	mounts      string
+	afterMounts string
+	buildErr    error
+	upErr       error
+	healthCodes []int
+	healthIdx   int
+	caddyActive string
+}
+
+func (f *fakeRunner) record(name string, args, env []string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls = append(f.calls, fakeCall{Name: name, Args: append([]string{}, args...), Env: append([]string{}, env...)})
+}
+
+func (f *fakeRunner) hasCmd(prefix string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, c := range f.calls {
+		full := strings.TrimSpace(c.Name + " " + strings.Join(c.Args, " "))
+		if strings.HasPrefix(full, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+func (f *fakeRunner) Output(_ context.Context, _ string, env []string, name string, args ...string) (string, error) {
+	f.record(name, args, env)
+	joined := name + " " + strings.Join(args, " ")
+	switch {
+	case joined == "docker compose version":
+		return "Docker Compose version v2.29.0", nil
+	case strings.Contains(joined, "config --quiet"):
+		return "", nil
+	case strings.Contains(joined, "git status --porcelain"):
+		return f.dirty, nil
+	case joined == "git rev-parse HEAD":
+		return f.prevSHA, nil
+	case strings.HasPrefix(joined, "git rev-parse "):
+		return f.remoteSHA, nil
+	case strings.HasPrefix(joined, "git describe --tags --always "+f.prevSHA):
+		return f.prevVer, nil
+	case strings.HasPrefix(joined, "git describe --tags --always "+f.remoteSHA):
+		return f.remoteVer, nil
+	case strings.Contains(joined, "ps -q crm"):
+		return f.containerID, nil
+	case strings.Contains(joined, "inspect --format {{.Image}}"):
+		return f.imageID, nil
+	case strings.Contains(joined, "inspect --format {{.Config.Image}}"):
+		return f.imageRef, nil
+	case strings.Contains(joined, "inspect --format {{range .Mounts}}"):
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		if f.afterMounts != "" && f.healthIdx > 0 {
+			return f.afterMounts, nil
+		}
+		return f.mounts, nil
+	case strings.HasPrefix(joined, "docker tag "):
+		return "", nil
+	case strings.HasPrefix(joined, "git reset --keep "):
+		return "", nil
+	case strings.HasPrefix(joined, "systemctl is-active "):
+		return f.caddyActive, nil
+	default:
+		return "", nil
+	}
+}
+
+func (f *fakeRunner) Stream(_ context.Context, _ string, env []string, name string, args []string, onLine func(string, string)) error {
+	f.record(name, args, env)
+	joined := name + " " + strings.Join(args, " ")
+	switch {
+	case strings.HasPrefix(joined, "git fetch "):
+		onLine("stdout", "fetching origin/master token="+testToken)
+		return nil
+	case strings.HasPrefix(joined, "git merge --ff-only "):
+		onLine("stdout", "Fast-forward")
+		return nil
+	case strings.Contains(joined, " build crm"):
+		onLine("stdout", "Step 1/8 building")
+		return f.buildErr
+	case strings.Contains(joined, " up -d --no-deps crm"):
+		onLine("stdout", "Container crm-app Recreated")
+		return f.upErr
+	default:
+		return nil
+	}
+}
+
+func (f *fakeRunner) HTTPStatus(_ context.Context, _ string) (int, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.healthCodes) == 0 {
+		return 200, nil
+	}
+	idx := f.healthIdx
+	if idx >= len(f.healthCodes) {
+		idx = len(f.healthCodes) - 1
+	}
+	f.healthIdx++
+	return f.healthCodes[idx], nil
+}
+
+func testConfig(t *testing.T) Config {
+	t.Helper()
+	return Config{
+		ListenAddr:     "127.0.0.1:0",
+		Token:          testToken,
+		RepoDir:        t.TempDir(),
+		GitRemote:      "origin",
+		GitBranch:      "master",
+		ComposeFiles:   []string{"docker-compose.yml"},
+		ComposeService: "crm",
+		ImageName:      "crm",
+		HealthURL:      "http://127.0.0.1:8080/ready",
+		HealthTimeout:  3 * time.Second,
+		StateDir:       filepath.Join(t.TempDir(), "state"),
+		CaddyService:   "caddy",
+	}
+}
+
+func newDefaultRunner() *fakeRunner {
+	return &fakeRunner{
+		prevSHA:     "1111111111111111111111111111111111111111",
+		remoteSHA:   "2222222222222222222222222222222222222222",
+		prevVer:     "v0.1.0",
+		remoteVer:   "v0.2.0",
+		containerID: "abc123",
+		imageID:     "sha256:old",
+		imageRef:    "crm:v0.1.0",
+		mounts:      "volume:crm-data:/app/data\n",
+		caddyActive: "active",
+	}
+}
+
+func TestConfigValidation(t *testing.T) {
+	base := testConfig(t)
+	if err := base.Validate(); err != nil {
+		t.Fatalf("expected valid config, got %v", err)
+	}
+	cases := []func(*Config){
+		func(c *Config) { c.Token = "short" },
+		func(c *Config) { c.GitRemote = "-bad" },
+		func(c *Config) { c.GitBranch = "main..evil" },
+		func(c *Config) { c.ComposeFiles = []string{"../docker-compose.yml"} },
+		func(c *Config) { c.ComposeService = "crm;rm" },
+		func(c *Config) { c.HealthURL = "file:///etc/passwd" },
+	}
+	for i, mutate := range cases {
+		cfg := base
+		mutate(&cfg)
+		if err := cfg.Validate(); err == nil {
+			t.Fatalf("case %d: expected validation error", i)
+		}
+	}
+}
+
+func TestAuthAndHappyPathUpdate(t *testing.T) {
+	cfg := testConfig(t)
+	fr := newDefaultRunner()
+	u, err := NewUpdater(cfg, fr, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := u.Handler()
+
+	// Health is open.
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/health", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("health status = %d", rec.Code)
+	}
+	// Status requires bearer token.
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/v1/status", nil))
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated status = %d, want 401", rec.Code)
+	}
+
+	req := httptest.NewRequest(http.MethodPost, "/v1/update", bytes.NewBufferString(`{"force":false}`))
+	req.Header.Set("Authorization", "Bearer "+testToken)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("update status = %d, want 202 (%s)", rec.Code, rec.Body.String())
+	}
+	u.Wait()
+
+	st := u.Status(0)
+	if st.ActiveDeployment == nil || st.ActiveDeployment.Status != "succeeded" {
+		t.Fatalf("unexpected deployment state: %+v", st.ActiveDeployment)
+	}
+	if st.CurrentSHA != fr.remoteSHA || st.CurrentVersion != "v0.2.0" {
+		t.Fatalf("version not updated: %+v", st)
+	}
+	if st.ActiveDeployment.CaddyStatus != "active" {
+		t.Fatalf("expected caddy active, got %q", st.ActiveDeployment.CaddyStatus)
+	}
+	for _, line := range st.Logs {
+		if strings.Contains(line.Text, testToken) {
+			t.Fatalf("token leaked into log line: %+v", line)
+		}
+	}
+	if fr.hasCmd("docker compose down") || fr.hasCmd("git reset --hard") {
+		t.Fatalf("destructive command executed")
+	}
+	// Incremental log cursor returns only new lines.
+	tail := u.Status(st.NextSince)
+	if len(tail.Logs) != 0 {
+		t.Fatalf("expected 0 tail logs, got %d", len(tail.Logs))
+	}
+}
+
+func TestAlreadyUpToDateIsIdempotent(t *testing.T) {
+	fr := newDefaultRunner()
+	fr.remoteSHA = fr.prevSHA
+	fr.remoteVer = fr.prevVer
+	u, err := NewUpdater(testConfig(t), fr, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := u.StartUpdate(false); err != nil {
+		t.Fatal(err)
+	}
+	u.Wait()
+	st := u.Status(0)
+	if st.ActiveDeployment.Status != "up_to_date" {
+		t.Fatalf("got %q, want up_to_date", st.ActiveDeployment.Status)
+	}
+	if fr.hasCmd("docker compose -f docker-compose.yml build") || fr.hasCmd("docker compose -f docker-compose.yml up") {
+		t.Fatalf("should skip build and restart when already up to date")
+	}
+}
+
+func TestDirtyWorkingTreeAbortsBeforePull(t *testing.T) {
+	fr := newDefaultRunner()
+	fr.dirty = " M docker-compose.yml"
+	u, err := NewUpdater(testConfig(t), fr, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = u.StartUpdate(false)
+	u.Wait()
+	st := u.Status(0)
+	if st.ActiveDeployment.Status != "failed" || st.ActiveDeployment.FailedStep != "preflight" {
+		t.Fatalf("unexpected state: %+v", st.ActiveDeployment)
+	}
+	if fr.hasCmd("git merge") || fr.hasCmd("docker compose -f docker-compose.yml build") {
+		t.Fatalf("should not pull or build on dirty working tree")
+	}
+}
+
+func TestBuildFailureLeavesContainerUntouchedAndRestoresGit(t *testing.T) {
+	fr := newDefaultRunner()
+	fr.buildErr = errors.New("compile error")
+	u, err := NewUpdater(testConfig(t), fr, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = u.StartUpdate(false)
+	u.Wait()
+	st := u.Status(0)
+	if st.ActiveDeployment.Status != "failed" || st.ActiveDeployment.FailedStep != "build" || !st.ActiveDeployment.RolledBack {
+		t.Fatalf("unexpected state: %+v", st.ActiveDeployment)
+	}
+	if fr.hasCmd("docker compose -f docker-compose.yml up") {
+		t.Fatalf("must not restart container when build fails")
+	}
+	if !fr.hasCmd("git reset --keep " + fr.prevSHA) {
+		t.Fatalf("expected git reset --keep rollback")
+	}
+}
+
+func TestHealthFailureTriggersAutomaticRollback(t *testing.T) {
+	fr := newDefaultRunner()
+	fr.healthCodes = []int{503, 503, 200}
+	cfg := testConfig(t)
+	cfg.HealthTimeout = 1500 * time.Millisecond
+	u, err := NewUpdater(cfg, fr, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = u.StartUpdate(false)
+	u.Wait()
+	st := u.Status(0)
+	if st.ActiveDeployment.Status != "failed" || st.ActiveDeployment.FailedStep != "verify" || !st.ActiveDeployment.RolledBack {
+		t.Fatalf("unexpected rollback state: %+v", st.ActiveDeployment)
+	}
+	if !fr.hasCmd("docker tag crm:rollback crm:v0.1.0") {
+		t.Fatalf("expected rollback image re-tag")
+	}
+	if !fr.hasCmd("git reset --keep " + fr.prevSHA) {
+		t.Fatalf("expected git checkout rollback")
+	}
+}
+
+func TestPersistenceReloadsInterruptedState(t *testing.T) {
+	cfg := testConfig(t)
+	fr := newDefaultRunner()
+	u1, err := NewUpdater(cfg, fr, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = u1.StartUpdate(false)
+	u1.Wait()
+	// Check JSON round-trip with a fresh Updater instance reading the same state dir.
+	u2, err := NewUpdater(cfg, fr, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st := u2.Status(0)
+	if len(st.History) != 1 || st.History[0].Status != "succeeded" {
+		b, _ := json.Marshal(st)
+		t.Fatalf("history did not persist: %s", b)
+	}
+	if len(st.Logs) == 0 {
+		t.Fatalf("logs did not persist")
+	}
+}

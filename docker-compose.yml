@@ -23,6 +23,8 @@ services:
       - .env
     ports:
       - "127.0.0.1:8080:8080"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     environment:
       # Database
       - CRM_DATABASE_PATH=/app/data/crm.db
@@ -88,6 +90,10 @@ services:
 
       # Encryption key for integration credentials (generate with: openssl rand -hex 32)
       - CRM_ENCRYPTION_KEY=${CRM_ENCRYPTION_KEY:?Generate with openssl rand -hex 32}
+
+      # Optional host-side one-click updater (see docs/one-click-update.md)
+      - CRM_UPDATER_URL=${CRM_UPDATER_URL:-}
+      - CRM_UPDATER_TOKEN=${CRM_UPDATER_TOKEN:-}
 
       # Memory
       - GOMEMLIMIT=400MiB

@@ -1,0 +1,25 @@
+[Unit]
+Description=TORQ CRM Host-Side One-Click Updater
+After=network-online.target docker.service
+Wants=network-online.target
+Requires=docker.service
+
+[Service]
+Type=simple
+EnvironmentFile=/etc/torq-updater/updater.env
+ExecStart=/usr/local/bin/torq-updater
+Restart=on-failure
+RestartSec=5s
+
+# Security hardening (adjust ReadWritePaths to match UPDATER_REPO_DIR & UPDATER_STATE_DIR)
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/opt/torq-crm /var/lib/torq-updater
+ReadOnlyPaths=/etc/torq-updater
+
+# Ensure git safe.directory / compose config lookup works cleanly
+Environment=HOME=/var/lib/torq-updater
+
+[Install]
+WantedBy=multi-user.target
