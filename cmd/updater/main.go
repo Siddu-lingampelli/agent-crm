@@ -39,9 +39,11 @@ const (
 	defaultImageName     = "crm"
 	defaultHealthURL     = "http://127.0.0.1:8080/ready"
 	defaultHealthTimeout = 90 * time.Second
+	defaultCheckInterval = 30 * time.Minute
 	maxLogLines          = 1000
 	maxHistory           = 20
 	maxLineBytes         = 4096
+	maxReleaseNoteBytes  = 16 * 1024
 )
 
 var (
@@ -61,6 +63,7 @@ type Config struct {
 	ImageName      string
 	HealthURL      string
 	HealthTimeout  time.Duration
+	CheckInterval  time.Duration
 	StateDir       string
 	CaddyService   string
 	CaddyHealthURL string
@@ -77,6 +80,7 @@ func loadConfig() (Config, error) {
 		ImageName:      envOr("UPDATER_IMAGE_NAME", defaultImageName),
 		HealthURL:      envOr("UPDATER_HEALTH_URL", defaultHealthURL),
 		HealthTimeout:  defaultHealthTimeout,
+		CheckInterval:  defaultCheckInterval,
 		StateDir:       envOr("UPDATER_STATE_DIR", "/var/lib/torq-updater"),
 		CaddyService:   strings.TrimSpace(os.Getenv("UPDATER_CADDY_SERVICE")),
 		CaddyHealthURL: strings.TrimSpace(os.Getenv("UPDATER_CADDY_HEALTH_URL")),
@@ -93,6 +97,13 @@ func loadConfig() (Config, error) {
 			return cfg, fmt.Errorf("invalid UPDATER_HEALTH_TIMEOUT %q (expected 1s..10m)", rawTimeout)
 		}
 		cfg.HealthTimeout = d
+	}
+	if rawInterval := strings.TrimSpace(os.Getenv("UPDATER_CHECK_INTERVAL")); rawInterval != "" {
+		d, err := time.ParseDuration(rawInterval)
+		if err != nil || (d != 0 && (d < time.Minute || d > 24*time.Hour)) {
+			return cfg, fmt.Errorf("invalid UPDATER_CHECK_INTERVAL %q (expected 0 or 1m..24h)", rawInterval)
+		}
+		cfg.CheckInterval = d
 	}
 	if err := cfg.Validate(); err != nil {
 		return cfg, err
@@ -222,6 +233,9 @@ type PersistedState struct {
 	CurrentVersion   string             `json:"current_version,omitempty"`
 	LatestSHA        string             `json:"latest_sha,omitempty"`
 	LatestVersion    string             `json:"latest_version,omitempty"`
+	CommitsBehind    int                `json:"commits_behind,omitempty"`
+	PendingCommits   []string           `json:"pending_commits,omitempty"`
+	ReleaseNotes     string             `json:"release_notes,omitempty"`
 	LastCheckedAt    string             `json:"last_checked_at,omitempty"`
 	ActiveDeployment *DeploymentRecord  `json:"active_deployment,omitempty"`
 	History          []DeploymentRecord `json:"history"`
@@ -240,6 +254,10 @@ type StatusResponse struct {
 	LatestSHA        string             `json:"latest_sha,omitempty"`
 	LatestVersion    string             `json:"latest_version,omitempty"`
 	UpdateAvailable  bool               `json:"update_available"`
+	CommitsBehind    int                `json:"commits_behind,omitempty"`
+	PendingCommits   []string           `json:"pending_commits,omitempty"`
+	ReleaseNotes     string             `json:"release_notes,omitempty"`
+	CheckIntervalSec int                `json:"check_interval_seconds,omitempty"`
 	LastCheckedAt    string             `json:"last_checked_at,omitempty"`
 	Running          bool               `json:"running"`
 	ActiveDeployment *DeploymentRecord  `json:"active_deployment,omitempty"`
@@ -584,6 +602,10 @@ func (u *Updater) Status(since int) StatusResponse {
 		LatestSHA:        u.state.LatestSHA,
 		LatestVersion:    u.state.LatestVersion,
 		UpdateAvailable:  updateAvailable,
+		CommitsBehind:    u.state.CommitsBehind,
+		PendingCommits:   append([]string(nil), u.state.PendingCommits...),
+		ReleaseNotes:     u.state.ReleaseNotes,
+		CheckIntervalSec: int(u.cfg.CheckInterval.Seconds()),
 		LastCheckedAt:    u.state.LastCheckedAt,
 		Running:          u.running,
 		ActiveDeployment: activeCopy,
@@ -642,15 +664,94 @@ func (u *Updater) Check(ctx context.Context) (StatusResponse, error) {
 	if latestVer == "" {
 		latestVer = shortSHA(latestSHA)
 	}
+	var commitsBehind int
+	var pendingCommits []string
+	var releaseNotes string
+	if latestSHA != curSHA {
+		if countStr, err := u.runner.Output(ctx, u.cfg.RepoDir, nil, "git", "rev-list", "--count", curSHA+".."+latestSHA); err == nil {
+			commitsBehind, _ = strconv.Atoi(strings.TrimSpace(countStr))
+		}
+		if logOut, err := u.runner.Output(ctx, u.cfg.RepoDir, nil, "git", "log", "--oneline", "-n", "30", curSHA+".."+latestSHA); err == nil && logOut != "" {
+			for _, line := range strings.Split(logOut, "\n") {
+				if t := strings.TrimSpace(line); t != "" {
+					pendingCommits = append(pendingCommits, u.redact(t))
+				}
+			}
+		}
+		if cl, err := u.runner.Output(ctx, u.cfg.RepoDir, nil, "git", "show", latestSHA+":CHANGELOG.md"); err == nil && cl != "" {
+			releaseNotes = u.redact(extractChangelogSection(cl, latestVer))
+		}
+	}
 	u.mu.Lock()
 	u.state.CurrentSHA = curSHA
 	u.state.CurrentVersion = curVer
 	u.state.LatestSHA = latestSHA
 	u.state.LatestVersion = latestVer
+	u.state.CommitsBehind = commitsBehind
+	u.state.PendingCommits = pendingCommits
+	u.state.ReleaseNotes = releaseNotes
 	u.state.LastCheckedAt = time.Now().UTC().Format(time.RFC3339)
 	u.saveLocked()
 	u.mu.Unlock()
 	return u.Status(0), nil
+}
+
+// StartAutoCheck polls Git periodically until ctx is cancelled.
+func (u *Updater) StartAutoCheck(ctx context.Context) {
+	if u.cfg.CheckInterval <= 0 {
+		return
+	}
+	u.bgWG.Add(1)
+	go func() {
+		defer u.bgWG.Done()
+		runCheck := func() {
+			checkCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
+			defer cancel()
+			if _, err := u.Check(checkCtx); err != nil && !errors.Is(err, errUpdateInProgress) && ctx.Err() == nil {
+				u.log.Warn("scheduled update check failed", "error", err)
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(10 * time.Second):
+			runCheck()
+		}
+		ticker := time.NewTicker(u.cfg.CheckInterval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				runCheck()
+			}
+		}
+	}()
+}
+
+// extractChangelogSection returns the CHANGELOG.md section matching version (without leading "v"),
+// falling back to [Unreleased] when no exact version heading exists.
+func extractChangelogSection(changelog, version string) string {
+	cleanVer := strings.TrimPrefix(strings.TrimSpace(version), "v")
+	candidates := []string{cleanVer, "Unreleased"}
+	for _, heading := range candidates {
+		if heading == "" {
+			continue
+		}
+		pattern := regexp.MustCompile(`(?ms)^## \[` + regexp.QuoteMeta(heading) + `\][^\n]*\n(.*?)(?:^## |^\[[^\]]+\]:\s|\z)`)
+		if match := pattern.FindStringSubmatch(changelog); len(match) > 1 {
+			section := strings.TrimSpace(match[1])
+			if section == "" {
+				continue
+			}
+			if len(section) > maxReleaseNoteBytes {
+				return section[:maxReleaseNoteBytes] + "\n...[truncated]"
+			}
+			return section
+		}
+	}
+	return ""
 }
 
 var errUpdateInProgress = errors.New("an update is already in progress")
@@ -950,6 +1051,9 @@ func (u *Updater) runUpdate(id string, force bool) {
 	u.mu.Lock()
 	u.state.CurrentSHA = targetSHA
 	u.state.CurrentVersion = targetVersion
+	u.state.CommitsBehind = 0
+	u.state.PendingCommits = nil
+	u.state.ReleaseNotes = ""
 	u.saveLocked()
 	u.mu.Unlock()
 	verifyMsg := "Application is healthy and serving traffic."
@@ -1159,6 +1263,8 @@ func main() {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+
+	u.StartAutoCheck(ctx)
 
 	go func() {
 		logger.Info("torq-updater started", "addr", cfg.ListenAddr, "service", cfg.ComposeService, "branch", cfg.GitBranch)

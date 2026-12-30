@@ -25,10 +25,12 @@ type Config struct {
 	Deployment Deployment     `json:"deployment"`
 }
 
-// Deployment configures the optional host-side torq-updater service.
+// Deployment configures the optional host-side torq-updater service and GitHub Releases feed.
 type Deployment struct {
 	UpdaterURL   string `json:"updater_url"`
 	UpdaterToken string `json:"-"`
+	GitHubRepo   string `json:"github_repo"`
+	GitHubToken  string `json:"-"`
 }
 
 type HTTP struct {
@@ -129,6 +131,9 @@ func Defaults() Config {
 			QueueSize: 256,
 		},
 		Security: DefaultSecurityConfig(),
+		Deployment: Deployment{
+			GitHubRepo: "Siddu-lingampelli/agent-crm",
+		},
 	}
 }
 
@@ -174,6 +179,12 @@ func Load() (Config, error) {
 	}
 	if v := os.Getenv("CRM_UPDATER_TOKEN"); v != "" {
 		cfg.Deployment.UpdaterToken = strings.TrimSpace(v)
+	}
+	if v := os.Getenv("CRM_GITHUB_REPO"); v != "" {
+		cfg.Deployment.GitHubRepo = strings.TrimSpace(v)
+	}
+	if v := os.Getenv("CRM_GITHUB_TOKEN"); v != "" {
+		cfg.Deployment.GitHubToken = strings.TrimSpace(v)
 	}
 
 	if err := loadRuntimeEnvironment(&cfg); err != nil {
@@ -384,6 +395,12 @@ func (c Config) Validate() error {
 		}
 		if len(c.Deployment.UpdaterToken) < 32 {
 			return fmt.Errorf("CRM_UPDATER_TOKEN must be at least 32 characters when CRM_UPDATER_URL is set")
+		}
+	}
+	if repo := strings.TrimSpace(c.Deployment.GitHubRepo); repo != "" {
+		parts := strings.Split(repo, "/")
+		if len(parts) != 2 || parts[0] == "" || parts[1] == "" || strings.ContainsAny(repo, " \t\r\n?#") {
+			return fmt.Errorf("invalid CRM_GITHUB_REPO %q (expected owner/repo)", repo)
 		}
 	}
 	return nil

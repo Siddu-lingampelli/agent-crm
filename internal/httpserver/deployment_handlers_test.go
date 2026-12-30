@@ -69,3 +69,32 @@ func TestDeploymentHandlerProxiesWithBearerAndForwardsConflict(t *testing.T) {
 		t.Fatalf("expected 409 forwarded error, got %d (%s)", rec.Code, rec.Body.String())
 	}
 }
+
+func TestDeploymentHandlerSummaryOmitsLogsAndHistory(t *testing.T) {
+	const token = "0123456789abcdef0123456789abcdef"
+	updater := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"running":false,"update_available":true,"current_version":"v0.1.0","logs":[{"index":0,"text":"x"}],"history":[{"id":"h1"}],"next_since":1}`))
+	}))
+	defer updater.Close()
+
+	h := NewDeploymentHandler(updater.URL, token, "0.1.0", "1111111", "build-1")
+	rec := httptest.NewRecorder()
+	h.Status(rec, httptest.NewRequest(http.MethodGet, "/api/v1/admin/deployment/status?summary=1", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("summary status = %d", rec.Code)
+	}
+	var body map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if _, hasLogs := body["logs"]; hasLogs {
+		t.Fatalf("summary should omit logs")
+	}
+	if _, hasHistory := body["history"]; hasHistory {
+		t.Fatalf("summary should omit history")
+	}
+	if body["update_available"] != true {
+		t.Fatalf("expected update_available=true, got %+v", body)
+	}
+}

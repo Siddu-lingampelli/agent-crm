@@ -15,10 +15,12 @@ import {
   Search,
   Settings,
   ShieldCheck,
+  Sparkles,
   X,
 } from 'lucide-react';
 import { api, type SearchResult } from './api';
 import { recordUrl } from './dashboard-data';
+import { ReleasesDialog, type ReleaseSnapshot } from './ReleasesDialog';
 import './Workspace.css';
 
 type NavigationItem = { name: string; href: string; icon: ReactNode };
@@ -44,6 +46,13 @@ export function WorkspaceShell({ children, navigation, adminNavigation }: { chil
   const [user, setUser] = useState<{ name?: string; email?: string } | null>(null);
   const [signingOut, setSigningOut] = useState(false);
   const [error, setError] = useState('');
+  const [releaseSnapshot, setReleaseSnapshot] = useState<ReleaseSnapshot | null>(null);
+  const [releasesOpen, setReleasesOpen] = useState(false);
+  const [adminUpdateAvailable, setAdminUpdateAvailable] = useState(false);
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [dismissedRelease, setDismissedRelease] = useState<string>(() => {
+    try { return window.localStorage.getItem('torq-dismissed-release') ?? ''; } catch { return ''; }
+  });
   const dialog = useRef<HTMLDialogElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
   const menuButton = useRef<HTMLButtonElement>(null);
@@ -73,6 +82,30 @@ export function WorkspaceShell({ children, navigation, adminNavigation }: { chil
     let active = true;
     api.get<{ name?: string; email?: string }>('/auth/me').then(data => { if (active) setUser(data); }).catch(() => { });
     return () => { active = false; };
+  }, []);
+  useEffect(() => {
+    let active = true;
+    const loadReleases = () => {
+      api.get<ReleaseSnapshot>('/releases').then(data => { if (active) setReleaseSnapshot(data); }).catch(() => { });
+    };
+    const loadSummary = () => {
+      api.get<{ update_available?: boolean }>('/admin/deployment/status', { params: { summary: 1 } })
+        .then(data => {
+          if (!active) return;
+          setIsAdmin(true);
+          setAdminUpdateAvailable(Boolean(data.update_available));
+        })
+        .catch(() => { if (active) setAdminUpdateAvailable(false); });
+    };
+    loadReleases();
+    loadSummary();
+    const releaseTimer = window.setInterval(loadReleases, 30 * 60 * 1000);
+    const summaryTimer = window.setInterval(loadSummary, 5 * 60 * 1000);
+    return () => {
+      active = false;
+      window.clearInterval(releaseTimer);
+      window.clearInterval(summaryTimer);
+    };
   }, []);
   useEffect(() => {
     const title = document.title; document.title = `${current} — TORQ`;
@@ -185,7 +218,21 @@ export function WorkspaceShell({ children, navigation, adminNavigation }: { chil
     try { await api.post('/auth/logout', {}); window.location.assign('/login'); }
     catch { setError('Could not sign out. Please try again.'); setSigningOut(false); }
   };
-  const navLink = (item: NavigationItem) => <NavLink key={item.href} to={item.href} title={item.name} onClick={navigateAway} className={({ isActive }) => `ws-nav-link${isActive ? ' is-active' : ''}`}>{item.icon}<span>{item.name}</span></NavLink>;
+  const hasUpdateBadge = adminUpdateAvailable || Boolean(releaseSnapshot?.update_available && isAdmin);
+  const announcementRelease = releaseSnapshot?.latest_release ?? null;
+  const showAnnouncement = Boolean(announcementRelease && announcementRelease.tag_name !== dismissedRelease);
+  const dismissAnnouncement = () => {
+    if (!announcementRelease) return;
+    setDismissedRelease(announcementRelease.tag_name);
+    try { window.localStorage.setItem('torq-dismissed-release', announcementRelease.tag_name); } catch { /* Storage may be unavailable. */ }
+  };
+  const navLink = (item: NavigationItem) => (
+    <NavLink key={item.href} to={item.href} title={item.name} onClick={navigateAway} className={({ isActive }) => `ws-nav-link${isActive ? ' is-active' : ''}`}>
+      {item.icon}
+      <span>{item.name}</span>
+      {item.href === '/deployment' && hasUpdateBadge && <span className="ws-nav-badge" aria-label="Update available">New</span>}
+    </NavLink>
+  );
 
   return <div className={`workspace${sidebarCollapsed ? ' is-collapsed' : ''}${eyeProtection ? ' is-eye-protection' : ''}`}>
     {eyeProtection && <div className="ws-eye-overlay" style={{ opacity: eyeIntensity / 100 }} aria-hidden="true" />}
@@ -228,6 +275,7 @@ export function WorkspaceShell({ children, navigation, adminNavigation }: { chil
           <summary title="Administration">
             <ShieldCheck size={15} />
             <span>Administration</span>
+            {hasUpdateBadge && <span className="ws-nav-dot" aria-label="Update available" />}
             <ChevronDown size={13} />
           </summary>
           <div>{tools.map(item => navLink(item.href === '/admin' ? { ...item, name: 'Overview' } : item))}</div>
@@ -332,6 +380,10 @@ export function WorkspaceShell({ children, navigation, adminNavigation }: { chil
                   <ScrollText size={14} />
                   <span>Audit log</span>
                 </Link>
+                <button type="button" role="menuitem" className="ws-profile-menu-item" onClick={() => { setProfileMenuOpen(false); setReleasesOpen(true); }}>
+                  <Sparkles size={14} />
+                  <span>What&apos;s new</span>
+                </button>
                 <div className="ws-profile-menu-sep" />
                 <button type="button" role="menuitem" className="ws-profile-menu-item ws-profile-menu-danger" disabled={signingOut} onClick={signOut}>
                   <LogOut size={14} />
@@ -342,8 +394,33 @@ export function WorkspaceShell({ children, navigation, adminNavigation }: { chil
           </div>
         </div>
       </header>
-      <main id="workspace-content" tabIndex={-1} className="ws-content">{children}</main>
+      <main id="workspace-content" tabIndex={-1} className="ws-content">
+        {showAnnouncement && announcementRelease && (
+          <div className="ws-release-banner" role="region" aria-label="Release announcement">
+            <Sparkles size={15} style={{ color: 'var(--color-orange)', flexShrink: 0 }} aria-hidden="true" />
+            <span className="ws-release-banner-text">
+              <strong>{releaseSnapshot?.update_available ? 'Update available:' : 'New release:'}</strong>{' '}
+              {announcementRelease.name || announcementRelease.tag_name}
+            </span>
+            <div className="ws-release-banner-actions">
+              <button type="button" className="ws-release-banner-btn" onClick={() => setReleasesOpen(true)}>
+                What&apos;s new
+              </button>
+              {isAdmin && releaseSnapshot?.update_available && (
+                <Link to="/deployment" className="ws-release-banner-link">
+                  View update
+                </Link>
+              )}
+              <button type="button" className="ws-icon-button" aria-label="Dismiss announcement" onClick={dismissAnnouncement}>
+                <X size={14} aria-hidden="true" />
+              </button>
+            </div>
+          </div>
+        )}
+        {children}
+      </main>
     </div>
+    <ReleasesDialog open={releasesOpen} onClose={() => setReleasesOpen(false)} snapshot={releaseSnapshot} />
     <dialog ref={dialog} className="ws-command" aria-labelledby="ws-command-title" onClick={event => { if (event.target === event.currentTarget) dialog.current?.close(); }}>
       <div className="ws-command-heading"><Search size={18} /><h2 id="ws-command-title">Search your CRM</h2><button type="button" className="ws-icon-button" aria-label="Close search" onClick={() => dialog.current?.close()}><X size={18} /></button></div>
       <input ref={searchInput} value={query} onChange={event => { const value = event.target.value; setQuery(value); setResults([]); setSearchError(''); setSearching(value.trim().length >= 2); }} placeholder="Search contacts, companies, deals, and pages..." aria-label="Search CRM" />

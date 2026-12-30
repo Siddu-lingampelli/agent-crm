@@ -329,6 +329,77 @@ body:has(.workspace) {
   padding-top: 4px;
 }
 
+.ws-nav-badge {
+  flex: 0 0 auto !important;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--color-orange);
+  color: #000000;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.4;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.ws-nav-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--color-orange);
+  flex-shrink: 0;
+}
+
+.ws-release-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 14px;
+  padding: 10px 14px;
+  border: 1px solid var(--color-orange-border);
+  border-radius: 10px;
+  background: var(--color-orange-light);
+  color: var(--text-primary);
+  font-size: 13px;
+  flex-wrap: wrap;
+}
+
+.ws-release-banner-text {
+  flex: 1;
+  min-width: 180px;
+}
+
+.ws-release-banner-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ws-release-banner-btn,
+.ws-release-banner-link {
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.ws-release-banner-btn {
+  border: 1px solid var(--surface-border-strong);
+  background: #ffffff;
+  color: var(--color-black);
+}
+
+.ws-release-banner-link {
+  border: 1px solid var(--color-orange);
+  background: var(--color-orange);
+  color: #000000;
+}
+
 .ws-sidebar-bottom {
   padding: 10px 12px 12px;
   border-top: 1px solid #3a3d44;
@@ -1087,6 +1158,8 @@ body:has(.workspace) {
   .workspace.is-collapsed .ws-nav-link > span,
   .workspace.is-collapsed .ws-tools > summary > span,
   .workspace.is-collapsed .ws-tools > summary > svg:last-child { display: none; }
+  .workspace.is-collapsed .ws-nav-link > .ws-nav-badge { display: block; position: absolute; top: 5px; right: 6px; width: 7px; height: 7px; padding: 0; font-size: 0; }
+  .workspace.is-collapsed .ws-tools > summary > .ws-nav-dot { display: block; position: absolute; top: 6px; right: 8px; }
   .workspace.is-collapsed .ws-tools > summary { justify-content: center; padding-inline: 0; font-size: 0; }
   .workspace.is-collapsed .ws-tools > div { padding-inline: 2px; }
   .workspace.is-collapsed .ws-sidebar-bottom { align-items: center; padding: 10px 8px; }

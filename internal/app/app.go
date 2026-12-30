@@ -71,6 +71,7 @@ type App struct {
 	authHandler        *httpserver.AuthHandler
 	adminHandler       *httpserver.AdminHandler
 	deploymentHandler  *httpserver.DeploymentHandler
+	releaseFeed        *httpserver.ReleaseFeed
 	agentHandler       *httpserver.AgentHandler
 	emailHandler       *httpserver.EmailHandler
 	calendarHandler    *httpserver.CalendarHandler
@@ -293,6 +294,15 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		cfg.Server.GitSHA,
 		cfg.Server.BuildID,
 	)
+	app.releaseFeed = httpserver.NewReleaseFeed(
+		cfg.Deployment.GitHubRepo,
+		cfg.Deployment.GitHubToken,
+		cfg.Server.Version,
+		"CHANGELOG.md",
+		log,
+	)
+	app.deploymentHandler.SetReleaseFeed(app.releaseFeed)
+	app.releaseFeed.StartAutoCheck(ctx)
 	app.agentHandler = httpserver.NewAgentHandler(agentSvc)
 	app.emailHandler = httpserver.NewEmailHandler(emailSvc)
 	app.calendarHandler = httpserver.NewCalendarHandler(calendarSvc)
@@ -621,6 +631,9 @@ func (a *App) registerRoutes(srv *httpserver.Server) {
 	srv.HandleFunc("/api/v1/admin/deployment/status", a.adminHandler.RequireAdminRead(a.deploymentHandler.Status))
 	srv.HandleFunc("/api/v1/admin/deployment/check", a.adminHandler.RequireAdminWrite(a.deploymentHandler.Check))
 	srv.HandleFunc("/api/v1/admin/deployment/update", a.adminHandler.RequireAdminWrite(a.deploymentHandler.Update))
+
+	// Cached GitHub Releases & CHANGELOG.md feed for What's New / announcements
+	srv.HandleFunc("/api/v1/releases", a.releaseFeed.ServeHTTP)
 
 	// MCP connections: OAuth clients, issued access tokens, and per-tool activity.
 	srv.HandleFunc("/api/v1/mcp/clients", a.adminHandler.RequireAdminRead(a.oauthHandler.ListClients))

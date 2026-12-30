@@ -757,6 +757,222 @@
   color: var(--ap-ink-2);
 }
 
+/* ---------- Release Notes & What's New Dialog ---------- */
+.ap-notes-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ap-notes-group h4 {
+  margin: 0 0 6px;
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--ap-black);
+}
+
+.ap-notes-group.is-added h4 { color: var(--color-success); }
+.ap-notes-group.is-changed h4 { color: var(--ap-purple-ink); }
+.ap-notes-group.is-fixed h4 { color: var(--color-orange-ink); }
+.ap-notes-group.is-security h4,
+.ap-notes-group.is-breaking h4 { color: var(--color-error); }
+
+.ap-notes-group ul {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--ap-ink-2);
+}
+
+.ap-notes-group code {
+  font-size: 12px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--ap-beige-2);
+}
+
+.ap-commit-list {
+  margin: 12px 0 0;
+  padding: 10px 12px;
+  list-style: none;
+  border-radius: 8px;
+  border: 1px solid var(--ap-line);
+  background: var(--ap-beige);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12px;
+  color: var(--ap-ink);
+}
+
+.ap-releases-dialog {
+  width: min(680px, calc(100vw - 24px));
+  max-height: min(82vh, 760px);
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--ap-line);
+  border-radius: 14px;
+  background: var(--ap-white);
+  color: var(--ap-ink);
+  box-shadow: 0 24px 60px rgb(28 28 28 / 0.22);
+  overflow: hidden;
+}
+
+.ap-releases-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.ap-releases-dialog::backdrop {
+  background: rgb(28 28 28 / 0.45);
+  backdrop-filter: blur(2px);
+}
+
+.ap-releases-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 18px 20px;
+  border-bottom: 1px solid var(--ap-line);
+}
+
+.ap-releases-head h2 {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--ap-black);
+}
+
+.ap-releases-head p {
+  margin: 4px 0 0;
+  font-size: 12.5px;
+  color: var(--ap-muted);
+}
+
+.ap-releases-close {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ap-muted);
+  cursor: pointer;
+}
+
+.ap-releases-close:hover {
+  background: var(--ap-beige);
+  color: var(--ap-black);
+}
+
+.ap-releases-body {
+  padding: 18px 20px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.ap-releases-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ap-releases-section > h3 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ap-black);
+}
+
+.ap-release-card {
+  padding: 14px 16px;
+  border: 1px solid var(--ap-line);
+  border-radius: 10px;
+  background: var(--ap-white);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ap-release-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.ap-release-card-head > div:first-child {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ap-release-tag {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--ap-orange-soft);
+  border: 1px solid var(--color-orange-border);
+  color: var(--color-orange-ink);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.ap-release-pre {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--ap-purple-soft);
+  border: 1px solid var(--ap-purple-line);
+  color: var(--ap-purple-ink);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.ap-release-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+  color: var(--ap-muted);
+}
+
+.ap-releases-note,
+.ap-releases-empty {
+  margin: 0;
+  font-size: 13px;
+  color: var(--ap-muted);
+}
+
+.ap-release-plain {
+  margin: 0;
+  font-size: 13px;
+  white-space: pre-wrap;
+  color: var(--ap-ink-2);
+}
+
+.ap-releases-foot {
+  display: flex;
+  justify-content: flex-end;
+  padding: 12px 20px;
+  border-top: 1px solid var(--ap-line);
+  background: var(--ap-beige);
+}
+
 @media (max-width: 960px) {
   .ap-kpi-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));

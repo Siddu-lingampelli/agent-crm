@@ -78,6 +78,12 @@ func (f *fakeRunner) Output(_ context.Context, _ string, env []string, name stri
 		return f.prevVer, nil
 	case strings.HasPrefix(joined, "git describe --tags --always "+f.remoteSHA):
 		return f.remoteVer, nil
+	case strings.HasPrefix(joined, "git rev-list --count "):
+		return "2", nil
+	case strings.HasPrefix(joined, "git log --oneline"):
+		return "2222222 feat: add release notes\n1234567 fix: tighten check", nil
+	case strings.HasPrefix(joined, "git show ") && strings.HasSuffix(joined, ":CHANGELOG.md"):
+		return "## [0.2.0] - 2026-12-30\n### Added\n- Release notes preview\n\n## [0.1.0]\n- Old", nil
 	case strings.Contains(joined, "ps -q crm"):
 		return f.containerID, nil
 	case strings.Contains(joined, "inspect --format {{.Image}}"):
@@ -351,5 +357,31 @@ func TestPersistenceReloadsInterruptedState(t *testing.T) {
 	}
 	if len(st.Logs) == 0 {
 		t.Fatalf("logs did not persist")
+	}
+}
+
+func TestCheckPopulatesPendingCommitsAndReleaseNotes(t *testing.T) {
+	fr := newDefaultRunner()
+	u, err := NewUpdater(testConfig(t), fr, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, err := u.Check(context.Background())
+	if err != nil {
+		t.Fatalf("check failed: %v", err)
+	}
+	if !st.UpdateAvailable || st.CommitsBehind != 2 || len(st.PendingCommits) != 2 {
+		t.Fatalf("unexpected pending update info: %+v", st)
+	}
+	if !strings.Contains(st.ReleaseNotes, "Release notes preview") || strings.Contains(st.ReleaseNotes, "Old") {
+		t.Fatalf("unexpected extracted release notes: %q", st.ReleaseNotes)
+	}
+}
+
+func TestExtractChangelogSectionFallbackToUnreleased(t *testing.T) {
+	md := "# Changelog\n## [Unreleased]\n### Added\n- Unreleased feature\n\n[Unreleased]: https://example.com"
+	got := extractChangelogSection(md, "v0.1.0-3-gabcdef1")
+	if !strings.Contains(got, "Unreleased feature") || strings.Contains(got, "example.com") {
+		t.Fatalf("unexpected fallback extract: %q", got)
 	}
 }

@@ -2,10 +2,12 @@ import './AdminPro.css';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
+  ArrowUpRight,
   CheckCircle2,
   Circle,
   Copy,
   Download,
+  FileText,
   GitBranch,
   History,
   Loader2,
@@ -15,13 +17,15 @@ import {
   Server,
   ShieldCheck,
   SkipForward,
+  Sparkles,
   Terminal,
   XCircle,
 } from 'lucide-react';
-import { api, ApiError } from './api';
+import { api, ApiError, safeHttpUrl } from './api';
 import { AdminEmpty, AdminError, AdminLoading, AdminStatus } from './AdminArea';
 import { adminDate, downloadText } from './admin-data';
 import { ConfirmDialog } from './components';
+import { ReleasesDialog, ReleaseNotesSections, type ChangelogEntry, type GitHubRelease, type ReleaseSnapshot } from './ReleasesDialog';
 import { useToastActions } from './ToastContext';
 
 interface StepState {
@@ -78,7 +82,16 @@ interface DeploymentStatus {
   latest_sha?: string;
   latest_version?: string;
   update_available?: boolean;
+  commits_behind?: number;
+  pending_commits?: string[];
+  release_notes?: string;
+  check_interval_seconds?: number;
   last_checked_at?: string;
+  github_repo?: string;
+  latest_release?: GitHubRelease | null;
+  releases_last_checked_at?: string;
+  releases_error?: string;
+  changelog?: ChangelogEntry[];
   running?: boolean;
   active_deployment?: DeploymentRecord | null;
   history?: DeploymentRecord[];
@@ -160,6 +173,8 @@ export function DeploymentPage() {
   const [starting, setStarting] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [autoScroll, setAutoScroll] = useState(true);
+  const [releasesOpen, setReleasesOpen] = useState(false);
+  const [releaseSnapshot, setReleaseSnapshot] = useState<ReleaseSnapshot | null>(null);
 
   const nextSinceRef = useRef(0);
   const logBoxRef = useRef<HTMLDivElement>(null);
@@ -215,6 +230,7 @@ export function DeploymentPage() {
 
   useEffect(() => {
     void loadStatus(false);
+    api.get<ReleaseSnapshot>('/releases').then(setReleaseSnapshot).catch(() => { });
   }, [loadStatus]);
 
   useEffect(() => {
@@ -244,10 +260,11 @@ export function DeploymentPage() {
         nextSinceRef.current = data.next_since;
       }
       if (data.update_available) {
-        toast.info(`Update available: ${data.latest_version || shortSha(data.latest_sha)}`);
+        toast.info(`Update available: ${data.latest_version || data.latest_release?.tag_name || shortSha(data.latest_sha)}`);
       } else {
-        toast.success('Repository checked. No newer commits found.');
+        toast.success('Checked Git and GitHub Releases. No newer updates found.');
       }
+      api.get<ReleaseSnapshot>('/releases').then(setReleaseSnapshot).catch(() => { });
     } catch (err) {
       const msg = err instanceof ApiError || err instanceof Error ? err.message : 'Failed to check for updates.';
       setError(msg);
@@ -303,10 +320,20 @@ export function DeploymentPage() {
   const runningSha = status?.current_sha || status?.running_server_git_sha || '';
   const alreadyLatest = Boolean(status?.current_sha && status?.latest_sha && status.current_sha === status.latest_sha);
   const history = status?.history ?? [];
+  const latestRelease = status?.latest_release ?? releaseSnapshot?.latest_release ?? null;
+  const latestLabel = status?.latest_version || latestRelease?.tag_name || (status?.configured ? 'Not checked' : 'No release yet');
+  const latestFootnote = status?.latest_sha
+    ? `${status.commits_behind ? `${status.commits_behind} commit${status.commits_behind === 1 ? '' : 's'} behind · ` : ''}Commit ${shortSha(status.latest_sha)}`
+    : latestRelease?.published_at
+      ? `Published ${adminDate(latestRelease.published_at)}`
+      : 'Auto-checks every 30 min';
+  const changelogPreview = status?.changelog?.[0] ?? releaseSnapshot?.changelog?.[0] ?? null;
+  const pendingCommits = status?.pending_commits ?? [];
+  const latestReleaseUrl = latestRelease ? safeHttpUrl(latestRelease.url) : null;
 
   const confirmMessage = alreadyLatest
     ? `This server is already running ${status?.current_version || shortSha(runningSha)}. Rebuild and restart only the ${status?.compose_service || 'crm'} container? Existing database volumes, .env settings, networking, and Caddy stay untouched.`
-    : `Pull the latest changes from ${status?.git_remote || 'origin'}/${status?.git_branch || 'master'}${status?.latest_version ? ` (${status.latest_version})` : ''}, rebuild the ${status?.compose_service || 'crm'} container image, and restart it? Existing database volumes, .env settings, networking, and Caddy stay untouched. If a database migration is included, download a backup from Settings first.`;
+    : `Pull the latest changes from ${status?.git_remote || 'origin'}/${status?.git_branch || 'master'}${status?.latest_version ? ` (${status.latest_version})` : ''}${status?.commits_behind ? ` — ${status.commits_behind} commit${status.commits_behind === 1 ? '' : 's'} ahead` : ''}, rebuild the ${status?.compose_service || 'crm'} container image, and restart it? Existing database volumes, .env settings, networking, and Caddy stay untouched. If a database migration is included, download a backup from Settings first.`;
 
   return (
     <div className="ap-page">
@@ -328,8 +355,16 @@ export function DeploymentPage() {
           <button
             type="button"
             className="ap-btn"
+            onClick={() => setReleasesOpen(true)}
+          >
+            <Sparkles size={14} aria-hidden="true" />
+            What&apos;s New
+          </button>
+          <button
+            type="button"
+            className="ap-btn"
             onClick={() => void handleCheck()}
-            disabled={!status?.configured || checking || Boolean(status?.running) || starting}
+            disabled={checking || Boolean(status?.running) || starting}
           >
             <RefreshCw size={14} className={checking ? 'loading-spinner' : ''} aria-hidden="true" />
             {checking ? 'Checking...' : 'Check for updates'}
@@ -410,10 +445,10 @@ export function DeploymentPage() {
                 <GitBranch size={15} aria-hidden="true" />
               </div>
               <strong className="ap-kpi-value">
-                {status?.latest_version || (status?.configured ? 'Not checked' : '—')}
+                {latestLabel}
               </strong>
               <span className="ap-kpi-foot">
-                {status?.latest_sha ? `Commit ${shortSha(status.latest_sha)}` : 'Run Check for updates'}
+                {latestFootnote}
               </span>
             </div>
 
@@ -434,10 +469,14 @@ export function DeploymentPage() {
                 <History size={15} aria-hidden="true" />
               </div>
               <strong className="ap-kpi-value" style={{ fontSize: 18 }}>
-                {status?.last_checked_at ? adminDate(status.last_checked_at) : '—'}
+                {status?.last_checked_at || status?.releases_last_checked_at
+                  ? adminDate(status?.last_checked_at || status?.releases_last_checked_at)
+                  : '—'}
               </strong>
               <span className="ap-kpi-foot">
-                {active?.finished_at ? `Last deploy: ${adminDate(active.finished_at)}` : 'No completed deploys yet'}
+                {status?.check_interval_seconds
+                  ? `Auto-check every ${Math.max(1, Math.round(status.check_interval_seconds / 60))} min`
+                  : 'GitHub Releases auto-check: 30 min'}
               </span>
             </div>
           </div>
@@ -467,6 +506,57 @@ export function DeploymentPage() {
               </div>
             </section>
           )}
+
+          <section className="ap-panel">
+            <div className="ap-panel-head">
+              <div>
+                <h2>Release notes &amp; changelog</h2>
+                <p>
+                  {latestRelease
+                    ? `Latest GitHub Release: ${latestRelease.name || latestRelease.tag_name}`
+                    : pendingCommits.length > 0
+                      ? `${pendingCommits.length} pending commit${pendingCommits.length === 1 ? '' : 's'} ready to deploy`
+                      : changelogPreview
+                        ? `Current changelog entry: ${changelogPreview.version}`
+                        : 'Review changes before updating'}
+                </p>
+              </div>
+              <div className="flex items-center gap-3 flex-wrap">
+                {latestReleaseUrl && (
+                  <a href={latestReleaseUrl} target="_blank" rel="noreferrer noopener" className="ap-panel-link">
+                    View on GitHub <ArrowUpRight size={12} aria-hidden="true" />
+                  </a>
+                )}
+                <button type="button" className="ap-btn" onClick={() => setReleasesOpen(true)}>
+                  <FileText size={13} aria-hidden="true" />
+                  All notes
+                </button>
+              </div>
+            </div>
+            <div className="ap-panel-body">
+              {status?.releases_error && (
+                <div className="ap-alert-error mb-3" role="status">{status.releases_error}</div>
+              )}
+              {latestRelease?.sections?.length ? (
+                <ReleaseNotesSections sections={latestRelease.sections} />
+              ) : status?.release_notes ? (
+                <pre className="ap-release-plain" style={{ fontFamily: 'inherit' }}>{status.release_notes}</pre>
+              ) : changelogPreview?.sections?.length ? (
+                <ReleaseNotesSections sections={changelogPreview.sections} />
+              ) : (
+                <AdminEmpty icon={<FileText size={22} />} title="No release notes available yet.">
+                  Publish a GitHub Release tag or add entries under Unreleased in CHANGELOG.md.
+                </AdminEmpty>
+              )}
+              {pendingCommits.length > 0 && (
+                <ul className="ap-commit-list" aria-label="Pending commits">
+                  {pendingCommits.map((commit, idx) => (
+                    <li key={idx}>{commit}</li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </section>
 
           <div className="ap-grid">
             <div className="ap-col">
@@ -644,6 +734,12 @@ export function DeploymentPage() {
         variant="primary"
         destructive={false}
         loading={starting}
+      />
+
+      <ReleasesDialog
+        open={releasesOpen}
+        onClose={() => setReleasesOpen(false)}
+        snapshot={releaseSnapshot}
       />
     </div>
   );

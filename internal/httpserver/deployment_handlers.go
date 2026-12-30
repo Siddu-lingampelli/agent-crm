@@ -23,8 +23,12 @@ type DeploymentHandler struct {
 	currentVersion string
 	currentGitSHA  string
 	currentBuildID string
+	releaseFeed    *ReleaseFeed
 	client         *http.Client
 }
+
+// SetReleaseFeed attaches the cached GitHub Releases + CHANGELOG.md feed.
+func (h *DeploymentHandler) SetReleaseFeed(feed *ReleaseFeed) { h.releaseFeed = feed }
 
 // NewDeploymentHandler creates a handler bound to the configured updater URL and token.
 func NewDeploymentHandler(updaterURL, updaterToken, version, gitSHA, buildID string) *DeploymentHandler {
@@ -48,11 +52,36 @@ func (h *DeploymentHandler) configured() bool {
 }
 
 func (h *DeploymentHandler) baseFields() map[string]any {
-	return map[string]any{
+	fields := map[string]any{
 		"configured":       h.configured(),
 		"current_version":  h.currentVersion,
 		"current_git_sha":  h.currentGitSHA,
 		"current_build_id": h.currentBuildID,
+	}
+	h.mergeReleaseFields(fields, false)
+	return fields
+}
+
+func (h *DeploymentHandler) mergeReleaseFields(dst map[string]any, summary bool) {
+	if h.releaseFeed == nil {
+		return
+	}
+	snap := h.releaseFeed.Snapshot()
+	dst["github_repo"] = snap.GitHubRepo
+	dst["releases_last_checked_at"] = snap.LastCheckedAt
+	if snap.CheckError != "" {
+		dst["releases_error"] = snap.CheckError
+	}
+	if snap.LatestRelease != nil {
+		dst["latest_release"] = snap.LatestRelease
+	}
+	if existing, _ := dst["update_available"].(bool); existing || snap.UpdateAvailable {
+		dst["update_available"] = true
+	} else {
+		dst["update_available"] = false
+	}
+	if !summary {
+		dst["changelog"] = snap.Changelog
 	}
 }
 
@@ -72,9 +101,19 @@ func (h *DeploymentHandler) Status(w http.ResponseWriter, r *http.Request) {
 			since = n
 		}
 	}
+	summary := r.URL.Query().Get("summary") == "1"
+	if summary {
+		since = 0
+	}
 	target := h.updaterURL + "/v1/status?since=" + strconv.Itoa(since)
 	statusCode, payload, err := h.doJSON(r, http.MethodGet, target, nil)
 	if err != nil {
+		if summary {
+			fields := h.baseFields()
+			fields["updater_error"] = "Updater service is unreachable."
+			jsonutil.Write(w, http.StatusOK, fields)
+			return
+		}
 		jsonutil.Error(w, http.StatusBadGateway, "updater_unreachable", "Updater service is unreachable. Confirm torq-updater is running on the VPS.")
 		return
 	}
@@ -95,16 +134,28 @@ func (h *DeploymentHandler) Status(w http.ResponseWriter, r *http.Request) {
 	merged["running_server_version"] = h.currentVersion
 	merged["running_server_git_sha"] = h.currentGitSHA
 	merged["running_server_build_id"] = h.currentBuildID
+	if summary {
+		delete(merged, "logs")
+		delete(merged, "history")
+	}
+	h.mergeReleaseFields(merged, summary)
 	jsonutil.Write(w, http.StatusOK, merged)
 }
 
-// Check asks the updater daemon to fetch remote tags/commits without modifying the running app.
+// Check asks the updater daemon and GitHub Releases feed to refresh without modifying the running app.
 func (h *DeploymentHandler) Check(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		jsonutil.Error(w, http.StatusMethodNotAllowed, "method_not_allowed", "method not allowed")
 		return
 	}
+	if h.releaseFeed != nil {
+		_ = h.releaseFeed.Refresh(r.Context(), true)
+	}
 	if !h.configured() {
+		if h.releaseFeed != nil {
+			jsonutil.Write(w, http.StatusOK, h.baseFields())
+			return
+		}
 		jsonutil.Error(w, http.StatusConflict, "updater_not_configured", "One-click updates are not configured. Set CRM_UPDATER_URL and CRM_UPDATER_TOKEN.")
 		return
 	}
@@ -115,6 +166,16 @@ func (h *DeploymentHandler) Check(w http.ResponseWriter, r *http.Request) {
 	}
 	if statusCode == http.StatusUnauthorized || statusCode == http.StatusForbidden {
 		jsonutil.Error(w, http.StatusBadGateway, "updater_auth_failed", "Updater service rejected CRM_UPDATER_TOKEN.")
+		return
+	}
+	var decoded map[string]any
+	if statusCode >= 200 && statusCode < 300 && json.Unmarshal(payload, &decoded) == nil && decoded != nil {
+		decoded["configured"] = true
+		decoded["running_server_version"] = h.currentVersion
+		decoded["running_server_git_sha"] = h.currentGitSHA
+		decoded["running_server_build_id"] = h.currentBuildID
+		h.mergeReleaseFields(decoded, false)
+		jsonutil.Write(w, statusCode, decoded)
 		return
 	}
 	h.forwardJSON(w, statusCode, payload, "Failed to check for updates.")

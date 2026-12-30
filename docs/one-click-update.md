@@ -104,3 +104,10 @@ Caddy is **never** modified or restarted by `torq-updater`.
 - Allow inbound `80`/`443` only for Caddy.
 - Block port `9099` externally. When UFW is enabled, allow `9099/tcp` only from the `crm-network` bridge subnet (inspect with `docker network inspect <project>_crm-network --format '{{range .IPAM.Config}}{{.Subnet}}{{end}}'`, then `ufw allow from <subnet> to <UPDATER_LISTEN_IP> port 9099 proto tcp`). Do not rely only on `in on docker0`, because Compose attaches `crm` to its own `br-*` bridge interface.
 - Keep `CRM_SECURITY_ADMIN_EMAILS` restricted to trusted operator emails.
+
+## Automatic Checks, What's New & Release Announcements
+
+- **30-minute auto-check:** Both `torq-updater` (`UPDATER_CHECK_INTERVAL`, default `30m`, `0` disables) and the CRM server's GitHub Releases feed (`CRM_GITHUB_REPO`, default `Siddu-lingampelli/agent-crm`, optional `CRM_GITHUB_TOKEN`) poll every 30 minutes using ETag caching.
+- **Sidebar badge:** Admins see a `New` pill on **Deployment** and an orange dot on **Administration** whenever newer Git commits or a newer SemVer GitHub Release are available.
+- **What's New & announcements:** Logged-in users can open **What's New** from the account menu or `/deployment`. Published GitHub Releases trigger a dismissible announcement banner (per release tag in `localStorage`). When no GitHub Release exists yet, **What's New** displays bundled `CHANGELOG.md` entries honestly without inventing release tags.
+- **GitHub Releases integration:** Pushing a `v*` tag triggers `.github/workflows/release.yml`, which extracts the matching `CHANGELOG.md` section, appends auto-generated GitHub PR/commit notes from `.github/release.yml`, builds cross-platform archives + checksums, and publishes the release.

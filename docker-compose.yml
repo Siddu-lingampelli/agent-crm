@@ -94,6 +94,8 @@ services:
       # Optional host-side one-click updater (see docs/one-click-update.md)
       - CRM_UPDATER_URL=${CRM_UPDATER_URL:-}
       - CRM_UPDATER_TOKEN=${CRM_UPDATER_TOKEN:-}
+      - CRM_GITHUB_REPO=${CRM_GITHUB_REPO:-Siddu-lingampelli/agent-crm}
+      - CRM_GITHUB_TOKEN=${CRM_GITHUB_TOKEN:-}
 
       # Memory
       - GOMEMLIMIT=400MiB

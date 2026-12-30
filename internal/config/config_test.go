@@ -155,4 +155,7 @@ func TestUpdaterConfigValidation(t *testing.T) {
 	if cfg.Deployment.UpdaterURL != "http://host.docker.internal:9099" {
 		t.Fatalf("expected trailing slash trimmed, got %q", cfg.Deployment.UpdaterURL)
 	}
+	if cfg.Deployment.GitHubRepo != "Siddu-lingampelli/agent-crm" {
+		t.Fatalf("expected default github repo, got %q", cfg.Deployment.GitHubRepo)
+	}
 }

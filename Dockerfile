@@ -55,8 +55,9 @@ RUN apk add --no-cache \
 
 WORKDIR /app
 
-# Copy binary and frontend assets from builders (migrations are embedded in binary)
+# Copy binary, frontend assets, and changelog (migrations are embedded in binary)
 COPY --from=go-builder /app/crm /app/crm
+COPY --from=go-builder /app/CHANGELOG.md /app/CHANGELOG.md
 COPY --from=frontend-builder /app/web/dist /app/web/dist
 
 # Create writable data/log directories owned by crm; binary and assets stay read-only

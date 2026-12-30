@@ -150,6 +150,17 @@ jobs:
                   f.write("has_notes=false\n")
           PY
 
+      - name: Append generated GitHub release notes
+        if: steps.notes.outputs.has_notes == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          if generated="$(gh api -X POST "repos/${REPO}/releases/generate-notes" -f tag_name="${TAG}" --jq '.body' 2>/dev/null)" && [[ -n "${generated}" ]]; then
+            printf '\n---\n\n%s\n' "${generated}" >> dist/release-notes.md
+          fi
+
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
