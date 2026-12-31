@@ -555,7 +555,7 @@ func (s *Service) pollConnections(ctx context.Context, workspaceID *string) {
 			return
 		}
 		c := conns[i]
-		if !dueForPoll(&c) {
+		if workspaceID == nil && !dueForPoll(&c) {
 			continue
 		}
 		unlock := s.lockConnection(c.ID)
@@ -822,9 +822,18 @@ func (s *Service) withOAuthClient(ctx context.Context, c *model.MailConnection, 
 	if err != nil {
 		return err
 	}
+	username := strings.TrimSpace(c.Username)
+	if username == "" {
+		if p, _, ok := s.resolveProvider(ctx, c.WorkspaceID, c.OAuthProvider); ok {
+			username = strings.TrimSpace(s.fetchUserEmail(ctx, p, tok))
+		}
+		if username == "" {
+			return fmt.Errorf("oauth connection is missing account email; delete and reconnect this mailbox")
+		}
+	}
 	return s.withIMAPClient(ctx, c, func(cl *client.Client, mailbox string) error {
 		saslClient := sasl.NewOAuthBearerClient(&sasl.OAuthBearerOptions{
-			Username: c.Username,
+			Username: username,
 			Token:    tok,
 			Host:     c.IMAPHost,
 			Port:     c.IMAPPort,

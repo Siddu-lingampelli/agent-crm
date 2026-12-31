@@ -606,6 +606,22 @@ export function MailInboxPage() {
   const [notice, setNotice] = useState('');
   const [searchParams, setSearchParams] = useSearchParams();
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const syncTimersRef = useRef<number[]>([]);
+
+  useEffect(() => () => {
+    syncTimersRef.current.forEach((id) => window.clearTimeout(id));
+    syncTimersRef.current = [];
+  }, []);
+
+  function scheduleSyncRefresh() {
+    syncTimersRef.current.forEach((id) => window.clearTimeout(id));
+    syncTimersRef.current = [2500, 6000].map((delay) =>
+      window.setTimeout(() => {
+        messages.refresh();
+        connections.refresh();
+      }, delay),
+    );
+  }
 
   const connections = useAdminData(() => api.mail.listConnections(), 'mail-connections');
 
@@ -629,6 +645,8 @@ export function MailInboxPage() {
         setNotice(`Connected ${connected}. Syncing inbox…`);
         connections.refresh();
         messages.refresh();
+        api.mail.sync().catch(() => {});
+        scheduleSyncRefresh();
       }
       if (mailError) setError(`Mail connect failed: ${mailError}`);
       setSearchParams((prev) => {
@@ -669,9 +687,10 @@ export function MailInboxPage() {
     setError('');
     try {
       await api.mail.sync();
-      setNotice('Inbox sync started — new messages appear below.');
+      setNotice('Inbox sync started — checking for new messages…');
       messages.refresh();
       connections.refresh();
+      scheduleSyncRefresh();
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -799,6 +818,13 @@ export function MailInboxPage() {
       {notice && <Message message={notice} onClose={() => setNotice('')} />}
       {error && <Message message={error} error onClose={() => setError('')} />}
       {oauth.error && <Message message={oauth.error} error onRetry={oauth.retry} onClose={oauth.clearError} />}
+      {!showConnections && conns.some((c) => c.last_error) && (
+        <Message
+          message={`Mailbox sync error: ${conns.find((c) => c.last_error)?.last_error ?? ''}`}
+          error
+          onClose={() => setShowConnections(true)}
+        />
+      )}
 
       {conns.length > 0 && showConnections && (
         <section className="au-panel cm-connections-panel" aria-label="Connected inboxes">
@@ -863,9 +889,9 @@ export function MailInboxPage() {
             <span className="gm-rail-label">Mailboxes</span>
             {conns.length ? (
               conns.slice(0, 3).map((c) => (
-                <div key={c.id} className="gm-mailbox-chip" title={c.email_address}>
+                <div key={c.id} className="gm-mailbox-chip" title={c.email_address || c.name}>
                   <span className={`gm-mailbox-dot${c.enabled ? '' : ' is-off'}`} />
-                  <span className="truncate">{c.email_address}</span>
+                  <span className="truncate">{c.email_address || c.name || 'Connected mailbox'}</span>
                 </div>
               ))
             ) : (

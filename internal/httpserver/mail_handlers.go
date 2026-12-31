@@ -525,6 +525,8 @@ func safeMailOAuthError(err error) string {
 		return "Invalid or expired OAuth state"
 	case strings.Contains(msg, "not configured") || strings.Contains(msg, "unknown provider"):
 		return "Mail provider is not configured"
+	case strings.Contains(msg, "email address"):
+		return "Could not read your email address from the provider; ensure the Gmail API is enabled and reconnect"
 	default:
 		return "Mail authorization failed"
 	}

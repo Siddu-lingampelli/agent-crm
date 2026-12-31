@@ -70,7 +70,7 @@ var providerList = []Provider{
 		TokenEndpoint: "https://oauth2.googleapis.com/token",
 		IMAPHost:      "imap.gmail.com",
 		IMAPPort:      993,
-		Scopes:        []string{"https://mail.google.com/"},
+		Scopes:        []string{"https://mail.google.com/", "openid", "email"},
 	},
 }
 
@@ -538,7 +538,10 @@ func (s *Service) CompleteConnect(ctx context.Context, workspaceID, userID, prov
 	}
 
 	// Resolve the account email address from the provider userinfo endpoint.
-	email := s.fetchUserEmail(ctx, p, tok.AccessToken)
+	email := strings.TrimSpace(s.fetchUserEmail(ctx, p, tok.AccessToken))
+	if email == "" {
+		return nil, fmt.Errorf("could not determine mailbox email address from %s", p.ID)
+	}
 
 	// Seal tokens.
 	payload, _ := json.Marshal(model.OAuthTokens{
@@ -593,15 +596,26 @@ func mapProviderID(id string) string {
 	return id
 }
 
-// fetchUserEmail asks the provider who the token belongs to (best effort).
+// fetchUserEmail asks the provider who the token belongs to.
 func (s *Service) fetchUserEmail(ctx context.Context, p Provider, accessToken string) string {
 	endpoint := p.UserInfoEndpoint
-	if endpoint == "" && p.ID == "google" {
+	useGmailFallback := endpoint == "" && p.ID == "google"
+	if useGmailFallback {
 		endpoint = "https://www.googleapis.com/oauth2/v2/userinfo"
 	}
-	if endpoint == "" {
-		return ""
+	if endpoint != "" {
+		if email := s.fetchJSONEmail(ctx, endpoint, accessToken); email != "" {
+			return email
+		}
 	}
+	// Fallback works with https://mail.google.com/ even if the token predates the email scope.
+	if useGmailFallback {
+		return s.fetchJSONEmail(ctx, "https://gmail.googleapis.com/gmail/v1/users/me/profile", accessToken)
+	}
+	return ""
+}
+
+func (s *Service) fetchJSONEmail(ctx context.Context, endpoint, accessToken string) string {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
 		return ""
@@ -617,15 +631,19 @@ func (s *Service) fetchUserEmail(ctx context.Context, p Provider, accessToken st
 	}
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	var out struct {
-		Email string `json:"email"`
-		Mail  string `json:"mail"`
-		UPN   string `json:"userPrincipalName"`
+		Email        string `json:"email"`
+		EmailAddress string `json:"emailAddress"`
+		Mail         string `json:"mail"`
+		UPN          string `json:"userPrincipalName"`
 	}
 	if json.Unmarshal(body, &out) != nil {
 		return ""
 	}
 	if out.Email != "" {
 		return out.Email
+	}
+	if out.EmailAddress != "" {
+		return out.EmailAddress
 	}
 	if out.Mail != "" {
 		return out.Mail

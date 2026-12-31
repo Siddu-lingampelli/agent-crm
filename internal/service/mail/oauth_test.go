@@ -476,3 +476,59 @@ func TestOAuthConnectHandoffSingleUseAndWorkspaceScoped(t *testing.T) {
 		t.Fatal("expected handoff token to be single-use")
 	}
 }
+
+func TestGoogleProviderRequestsEmailScope(t *testing.T) {
+	p, ok := ProviderByID("google")
+	if !ok {
+		t.Fatal("google provider missing")
+	}
+	want := map[string]bool{"https://mail.google.com/": false, "openid": false, "email": false}
+	for _, s := range p.Scopes {
+		if _, exists := want[s]; exists {
+			want[s] = true
+		}
+	}
+	for scope, found := range want {
+		if !found {
+			t.Fatalf("google provider missing scope %q (got %v)", scope, p.Scopes)
+		}
+	}
+}
+
+func TestCompleteConnectRejectsEmptyEmail(t *testing.T) {
+	db := openTestDB(t)
+	mux := http.NewServeMux()
+	mux.HandleFunc("/token", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"access_token":"at-1","refresh_token":"rt-1","token_type":"Bearer","expires_in":3600,"scope":"mail"}`)
+	})
+	mux.HandleFunc("/userinfo", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+
+	restore := SetProvidersForTest([]Provider{{
+		ID:               "google",
+		Name:             "Google (Gmail)",
+		AuthEndpoint:     srv.URL + "/auth",
+		TokenEndpoint:    srv.URL + "/token",
+		UserInfoEndpoint: srv.URL + "/userinfo",
+		IMAPHost:         "imap.gmail.com",
+		IMAPPort:         993,
+		Scopes:           []string{"https://mail.google.com/", "openid", "email"},
+		ClientID:         "cid",
+		ClientSecret:     "csecret",
+	}})
+	defer restore()
+
+	svc := newOAuthTestService(t, db, "http://crm.test")
+	actor := permissions.AuthContext{ActorType: "user", ActorID: "u1", WorkspaceID: "ws1", Scopes: []string{"integrations:write"}}
+	authURL, err := svc.BeginConnect(context.Background(), actor, "google")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.CompleteConnect(context.Background(), "ws1", "u1", "google", mustState(t, authURL), "code"); err == nil {
+		t.Fatal("expected empty email from userinfo to fail instead of saving a blank mailbox")
+	}
+}
