@@ -161,12 +161,14 @@ func (s *Server) ServeStatic(prefix, fsPath string) {
 				http.NotFound(w, r)
 				return
 			}
-			w.Header().Set("Cache-Control", "no-cache")
+			w.Header().Set("Cache-Control", "no-cache, must-revalidate")
 			http.ServeFileFS(w, r, root.FS(), "index.html")
 			return
 		}
 		if name == "index.html" {
-			w.Header().Set("Cache-Control", "no-cache")
+			w.Header().Set("Cache-Control", "no-cache, must-revalidate")
+		} else if strings.HasPrefix(r.URL.Path, "/assets/") {
+			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 		}
 		http.FileServerFS(root.FS()).ServeHTTP(w, r)
 	})

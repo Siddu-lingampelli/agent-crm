@@ -6,31 +6,72 @@ import { WorkspaceShell } from './WorkspaceShell'
 import { AdminArea } from './AdminArea'
 import { isAdminPath } from './admin-navigation'
 import { ToastProvider, ToastContainer } from './ToastContext'
-const AdministrationPage = lazy(() => import('./AdministrationPage').then(module => ({ default: module.AdministrationPage })))
-const CompaniesPage = lazy(() => import('./CompaniesPage').then(module => ({ default: module.CompaniesPage })))
-const ContactsPage = lazy(() => import('./ContactsPage').then(module => ({ default: module.ContactsPage })))
-const LeadsPage = lazy(() => import('./LeadsPage').then(module => ({ default: module.LeadsPage })))
-const DealsPage = lazy(() => import('./DealsPage').then(module => ({ default: module.DealsPage })))
-const TasksPage = lazy(() => import('./TasksPage').then(module => ({ default: module.TasksPage })))
-const ProjectsPage = lazy(() => import('./ProjectsPage').then(module => ({ default: module.ProjectsPage })))
-const AgentConsolePage = lazy(() => import('./AgentConsolePage').then(module => ({ default: module.AgentConsolePage })))
-const WorkflowsPage = lazy(() => import('./WorkflowsPage').then(module => ({ default: module.WorkflowsPage })))
-const IntegrationsPage = lazy(() => import('./IntegrationsPage').then(module => ({ default: module.IntegrationsPage })))
-const AgentsPage = lazy(() => import('./AgentsPage').then(module => ({ default: module.AgentsPage })))
-const McpConnectionsPage = lazy(() => import('./McpConnectionsPage').then(module => ({ default: module.McpConnectionsPage })))
-const AuditPage = lazy(() => import('./AuditPage').then(module => ({ default: module.AuditPage })))
-const SystemPage = lazy(() => import('./SystemPage').then(module => ({ default: module.SystemPage })))
-const DeploymentPage = lazy(() => import('./DeploymentPage').then(module => ({ default: module.DeploymentPage })))
-const SettingsPage = lazy(() => import('./SettingsPage').then(module => ({ default: module.SettingsPage })))
-const CalendarPage = lazy(() => import('./CalendarPage').then(module => ({ default: module.CalendarPage })))
-const EmailsPage = lazy(() => import('./EmailsPage').then(module => ({ default: module.EmailsPage })))
-const MailInboxPage = lazy(() => import('./MailInboxPage').then(module => ({ default: module.MailInboxPage })))
-const WebhooksPage = lazy(() => import('./WebhooksPage').then(module => ({ default: module.WebhooksPage })))
-const LoginPage = lazy(() => import('./LoginPage').then(module => ({ default: module.LoginPage })))
-const SignupPage = lazy(() => import('./SignupPage').then(module => ({ default: module.SignupPage })))
-const HomePage = lazy(() => import('./HomePage').then(module => ({ default: module.HomePage })))
-const DashboardPage = lazy(() => import('./DashboardPage').then(module => ({ default: module.DashboardPage })))
-const NotFoundPage = lazy(() => import('./NotFoundPage').then(module => ({ default: module.NotFoundPage })))
+
+const CHUNK_RELOAD_KEY = 'torq:chunk-reload-at'
+const CHUNK_RELOAD_COOLDOWN_MS = 15_000
+const CHUNK_ERROR_RE = /fetch|import|chunk|network/i
+
+function tryReloadForStaleChunk(): boolean {
+  try {
+    const last = Number(window.sessionStorage.getItem(CHUNK_RELOAD_KEY) || '0')
+    const now = Date.now()
+    if (now - last < CHUNK_RELOAD_COOLDOWN_MS) return false
+    window.sessionStorage.setItem(CHUNK_RELOAD_KEY, String(now))
+  } catch {
+    return false
+  }
+  window.location.reload()
+  return true
+}
+
+function lazyWithRetry<T extends React.ComponentType<unknown>>(importer: () => Promise<{ default: T }>) {
+  return lazy(() =>
+    importer().catch(async (firstErr) => {
+      if (!(firstErr instanceof Error) || !CHUNK_ERROR_RE.test(firstErr.message)) throw firstErr
+      await new Promise((resolve) => window.setTimeout(resolve, 250))
+      try {
+        return await importer()
+      } catch (retryErr) {
+        if (retryErr instanceof Error && CHUNK_ERROR_RE.test(retryErr.message) && tryReloadForStaleChunk()) {
+          return new Promise<{ default: T }>(() => {})
+        }
+        throw retryErr
+      }
+    }),
+  )
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('vite:preloadError', (event) => {
+    if (tryReloadForStaleChunk()) event.preventDefault()
+  })
+}
+
+const AdministrationPage = lazyWithRetry(() => import('./AdministrationPage').then(module => ({ default: module.AdministrationPage })))
+const CompaniesPage = lazyWithRetry(() => import('./CompaniesPage').then(module => ({ default: module.CompaniesPage })))
+const ContactsPage = lazyWithRetry(() => import('./ContactsPage').then(module => ({ default: module.ContactsPage })))
+const LeadsPage = lazyWithRetry(() => import('./LeadsPage').then(module => ({ default: module.LeadsPage })))
+const DealsPage = lazyWithRetry(() => import('./DealsPage').then(module => ({ default: module.DealsPage })))
+const TasksPage = lazyWithRetry(() => import('./TasksPage').then(module => ({ default: module.TasksPage })))
+const ProjectsPage = lazyWithRetry(() => import('./ProjectsPage').then(module => ({ default: module.ProjectsPage })))
+const AgentConsolePage = lazyWithRetry(() => import('./AgentConsolePage').then(module => ({ default: module.AgentConsolePage })))
+const WorkflowsPage = lazyWithRetry(() => import('./WorkflowsPage').then(module => ({ default: module.WorkflowsPage })))
+const IntegrationsPage = lazyWithRetry(() => import('./IntegrationsPage').then(module => ({ default: module.IntegrationsPage })))
+const AgentsPage = lazyWithRetry(() => import('./AgentsPage').then(module => ({ default: module.AgentsPage })))
+const McpConnectionsPage = lazyWithRetry(() => import('./McpConnectionsPage').then(module => ({ default: module.McpConnectionsPage })))
+const AuditPage = lazyWithRetry(() => import('./AuditPage').then(module => ({ default: module.AuditPage })))
+const SystemPage = lazyWithRetry(() => import('./SystemPage').then(module => ({ default: module.SystemPage })))
+const DeploymentPage = lazyWithRetry(() => import('./DeploymentPage').then(module => ({ default: module.DeploymentPage })))
+const SettingsPage = lazyWithRetry(() => import('./SettingsPage').then(module => ({ default: module.SettingsPage })))
+const CalendarPage = lazyWithRetry(() => import('./CalendarPage').then(module => ({ default: module.CalendarPage })))
+const EmailsPage = lazyWithRetry(() => import('./EmailsPage').then(module => ({ default: module.EmailsPage })))
+const MailInboxPage = lazyWithRetry(() => import('./MailInboxPage').then(module => ({ default: module.MailInboxPage })))
+const WebhooksPage = lazyWithRetry(() => import('./WebhooksPage').then(module => ({ default: module.WebhooksPage })))
+const LoginPage = lazyWithRetry(() => import('./LoginPage').then(module => ({ default: module.LoginPage })))
+const SignupPage = lazyWithRetry(() => import('./SignupPage').then(module => ({ default: module.SignupPage })))
+const HomePage = lazyWithRetry(() => import('./HomePage').then(module => ({ default: module.HomePage })))
+const DashboardPage = lazyWithRetry(() => import('./DashboardPage').then(module => ({ default: module.DashboardPage })))
+const NotFoundPage = lazyWithRetry(() => import('./NotFoundPage').then(module => ({ default: module.NotFoundPage })))
 
 
 const navigation: Array<{ name: string; href: string; icon: React.ReactNode }> = [
@@ -148,8 +189,12 @@ const routes = [
 
 function RouteError() {
   const error = useRouteError()
-  const unavailable = error instanceof Error && /fetch|import|chunk|network/i.test(error.message)
-  return <div className="ws-route-error" role="alert"><img src="/torq-mark.svg" alt="" /><h1>{unavailable ? 'This page could not be loaded.' : 'Something interrupted this page.'}</h1><p>Refresh the page to reconnect to your workspace.</p><button onClick={() => window.location.reload()}>Refresh page</button><a href="/dashboard">Return to dashboard</a></div>
+  const message = error instanceof Error ? error.message : ''
+  const unavailable = CHUNK_ERROR_RE.test(message)
+  useEffect(() => {
+    console.error('[TORQ route error]', error)
+  }, [error])
+  return <div className="ws-route-error" role="alert"><img src="/torq-mark.svg" alt="" /><h1>{unavailable ? 'This page could not be loaded.' : 'Something interrupted this page.'}</h1><p>Refresh the page to reconnect to your workspace.</p>{message && <p className="text-xs text-muted">{message.slice(0, 180)}</p>}<button onClick={() => window.location.reload()}>Refresh page</button><a href="/dashboard">Return to dashboard</a></div>
 }
 
 const router = createBrowserRouter(routes.map(route => ({ ...route, errorElement: <RouteError /> })))
