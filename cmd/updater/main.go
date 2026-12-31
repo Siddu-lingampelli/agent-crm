@@ -333,7 +333,11 @@ func (r *osRunner) Stream(ctx context.Context, dir string, env []string, name st
 		sc := bufio.NewScanner(rc)
 		sc.Buffer(make([]byte, 0, 16*1024), 256*1024)
 		for sc.Scan() {
-			onLine(stream, sc.Text())
+			line := sc.Text()
+			if strings.TrimSpace(line) == "" {
+				continue
+			}
+			onLine(stream, line)
 		}
 	}
 	wg.Add(2)
@@ -1005,6 +1009,16 @@ func (u *Updater) runUpdate(id string, force bool) {
 		}
 	}
 
+	// Pin the rollback tag before pull/build so BuildKit/containerd cannot evict the running image.
+	if prevImageID != "" {
+		savedFrom, err := u.saveRollbackTag(ctx, prevImageID, prevImageRef, rollbackTag)
+		if err != nil {
+			failWithRollback("preflight", "Could not save rollback image tag before build: "+err.Error())
+			return
+		}
+		u.appendLog("preflight", "system", fmt.Sprintf("Saved rollback image tag %s from %s", rollbackTag, savedFrom))
+	}
+
 	// Step 3: Fast-forward pull
 	if targetSHA == prevSHA {
 		u.updateStep("pull", "skipped", "Commit unchanged; proceeding with forced rebuild.")
@@ -1036,14 +1050,10 @@ func (u *Updater) runUpdate(id string, force bool) {
 	}
 	u.updateStep("build", "succeeded", "Image built cleanly.")
 
-	// Step 5: Tag rollback image & restart only the target service
+	// Step 5: Restart only the target service (rollback image tag was already saved before build)
 	u.updateStep("restart", "running", fmt.Sprintf("Updating only the %s container (--no-deps)...", u.cfg.ComposeService))
 	if prevImageID != "" {
-		if _, err := u.runner.Output(ctx, u.cfg.RepoDir, nil, "docker", "tag", prevImageID, rollbackTag); err != nil {
-			failWithRollback("restart", "Could not save rollback image tag before restart: "+err.Error())
-			return
-		}
-		u.appendLog("restart", "system", "Saved rollback image tag "+rollbackTag)
+		u.appendLog("restart", "system", "Using rollback image tag "+rollbackTag)
 	}
 	restarted = true
 	if err := u.runner.Stream(ctx, u.cfg.RepoDir, buildEnv, "docker", u.composeArgs("up", "-d", "--no-deps", u.cfg.ComposeService), func(stream, line string) {
@@ -1095,6 +1105,21 @@ func (u *Updater) runUpdate(id string, force bool) {
 	u.updateStep("verify", "succeeded", verifyMsg)
 	u.appendLog("verify", "system", fmt.Sprintf("Deployment succeeded: %s (%s).", targetVersion, shortSHA(targetSHA)))
 	finish("succeeded", "", fmt.Sprintf("Updated to %s (%s) and verified healthy.", targetVersion, shortSHA(targetSHA)), false, "")
+}
+
+func (u *Updater) saveRollbackTag(ctx context.Context, prevImageID, prevImageRef, rollbackTag string) (string, error) {
+	_, err := u.runner.Output(ctx, u.cfg.RepoDir, nil, "docker", "tag", prevImageID, rollbackTag)
+	if err == nil {
+		return prevImageID, nil
+	}
+	if prevImageRef != "" {
+		if refID, inspErr := u.runner.Output(ctx, u.cfg.RepoDir, nil, "docker", "image", "inspect", "--format", "{{.Id}}", prevImageRef); inspErr == nil && strings.TrimSpace(refID) == strings.TrimSpace(prevImageID) {
+			if _, refErr := u.runner.Output(ctx, u.cfg.RepoDir, nil, "docker", "tag", prevImageRef, rollbackTag); refErr == nil {
+				return prevImageRef, nil
+			}
+		}
+	}
+	return "", err
 }
 
 func (u *Updater) waitHealthy(ctx context.Context, step string) error {

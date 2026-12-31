@@ -122,8 +122,8 @@ function formatDuration(ms?: number) {
   return `${minutes}m ${totalSeconds % 60}s`;
 }
 
-function statusPillValue(status?: DeploymentStatus | null): { status: string; label: string } {
-  if (!status) return { status: 'unknown', label: 'Loading' };
+function statusPillValue(status?: DeploymentStatus | null, error?: string | null): { status: string; label: string } {
+  if (!status) return error ? { status: 'down', label: 'Unreachable' } : { status: 'unknown', label: 'Loading' };
   if (!status.configured) return { status: 'degraded', label: 'Not configured' };
   if (status.running) return { status: 'degraded', label: 'Updating' };
   if (status.active_deployment?.status === 'failed') return { status: 'down', label: 'Last update failed' };
@@ -317,7 +317,7 @@ export function DeploymentPage() {
 
   const active = status?.active_deployment ?? null;
   const steps = active?.steps?.length ? active.steps : DEFAULT_STEPS;
-  const pill = statusPillValue(status);
+  const pill = statusPillValue(status, error);
   const runningVer = status?.current_version || status?.running_server_version || '—';
   const runningSha = status?.current_sha || status?.running_server_git_sha || '';
   const alreadyLatest = Boolean(status?.current_sha && status?.latest_sha && status.current_sha === status.latest_sha);

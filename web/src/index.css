@@ -1171,12 +1171,14 @@
     font-weight: var(--font-weight-semibold);
     color: var(--text-primary);
     font-size: var(--text-sm);
+    overflow-wrap: anywhere;
   }
 
   .toast-message {
     font-size: var(--text-sm);
     color: var(--text-secondary);
     margin-top: var(--space-1);
+    overflow-wrap: anywhere;
   }
 
   .toast-close {

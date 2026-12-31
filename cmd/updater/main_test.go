@@ -38,6 +38,8 @@ type fakeRunner struct {
 	afterMounts string
 	buildErr    error
 	upErr       error
+	tagErrBySrc map[string]error
+	imageRefID  string
 	healthCodes []int
 	healthIdx   int
 	caddyActive string
@@ -98,7 +100,17 @@ func (f *fakeRunner) Output(_ context.Context, _ string, env []string, name stri
 			return f.afterMounts, nil
 		}
 		return f.mounts, nil
+	case strings.HasPrefix(joined, "docker image inspect --format {{.Id}} "):
+		if f.imageRefID != "" {
+			return f.imageRefID, nil
+		}
+		return f.imageID, nil
 	case strings.HasPrefix(joined, "docker tag "):
+		if len(args) >= 2 && f.tagErrBySrc != nil {
+			if err, ok := f.tagErrBySrc[args[1]]; ok {
+				return "", err
+			}
+		}
 		return "", nil
 	case strings.HasPrefix(joined, "git reset --keep "):
 		return "", nil
@@ -434,5 +446,74 @@ func TestCollectSecretsReadsRepoDotEnv(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("expected .env secret to be included in redaction list, got %v", secrets)
+	}
+}
+
+func TestRollbackTagSavedBeforePullAndBuild(t *testing.T) {
+	fr := newDefaultRunner()
+	u, err := NewUpdater(testConfig(t), fr, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := u.StartUpdate(false); err != nil {
+		t.Fatal(err)
+	}
+	u.Wait()
+	fr.mu.Lock()
+	tagIdx, mergeIdx, buildIdx := -1, -1, -1
+	for i, c := range fr.calls {
+		cmd := c.Name + " " + strings.Join(c.Args, " ")
+		if cmd == "docker tag "+fr.imageID+" crm:rollback" && tagIdx == -1 {
+			tagIdx = i
+		}
+		if strings.HasPrefix(cmd, "git merge --ff-only ") && mergeIdx == -1 {
+			mergeIdx = i
+		}
+		if strings.Contains(cmd, " build crm") && buildIdx == -1 {
+			buildIdx = i
+		}
+	}
+	fr.mu.Unlock()
+	if tagIdx == -1 || mergeIdx == -1 || buildIdx == -1 || tagIdx >= mergeIdx || tagIdx >= buildIdx {
+		t.Fatalf("expected rollback tag before pull and build, got tagIdx=%d mergeIdx=%d buildIdx=%d", tagIdx, mergeIdx, buildIdx)
+	}
+}
+
+func TestRollbackTagRefFallbackAndFailFast(t *testing.T) {
+	// Matching imageRef fallback succeeds without failing.
+	fr := newDefaultRunner()
+	fr.tagErrBySrc = map[string]error{fr.imageID: errors.New("No such image: " + fr.imageID)}
+	fr.imageRefID = fr.imageID
+	u, err := NewUpdater(testConfig(t), fr, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := u.StartUpdate(false); err != nil {
+		t.Fatal(err)
+	}
+	u.Wait()
+	st := u.Status(0)
+	if st.ActiveDeployment.Status != "succeeded" || !fr.hasCmd("docker tag "+fr.imageRef+" crm:rollback") {
+		t.Fatalf("expected ref fallback to succeed, got %+v", st.ActiveDeployment)
+	}
+
+	// Mismatched imageRef fails fast before pull or build.
+	fr2 := newDefaultRunner()
+	fr2.tagErrBySrc = map[string]error{fr2.imageID: errors.New("No such image: " + fr2.imageID)}
+	fr2.imageRefID = "sha256:different"
+	u2, err := NewUpdater(testConfig(t), fr2, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := u2.StartUpdate(false); err != nil {
+		t.Fatal(err)
+	}
+	u2.Wait()
+	st2 := u2.Status(0)
+	if st2.ActiveDeployment.Status != "failed" || st2.ActiveDeployment.FailedStep != "preflight" || st2.ActiveDeployment.RolledBack {
+		t.Fatalf("expected preflight fail-fast without rollback flag, got %+v", st2.ActiveDeployment)
+	}
+	if fr2.hasCmd("git merge") || fr2.hasCmd("docker compose -f docker-compose.yml build") || fr2.hasCmd("docker tag "+fr2.imageRef+" crm:rollback") {
+		t.Fatalf("must not merge, build, or tag mismatched imageRef")
 	}
 }
