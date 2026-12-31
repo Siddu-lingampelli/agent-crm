@@ -304,6 +304,76 @@ func (s *Service) RedirectURI() string {
 	return base + "/api/v1/mail/oauth/callback"
 }
 
+// BeginConnectHandoff creates a short-lived single-use CRM handoff URL for MCP clients
+// so the browser visits /api/v1/mail/oauth/start to receive the mail_oauth_state cookie
+// before redirecting to the provider.
+func (s *Service) BeginConnectHandoff(ctx context.Context, actor permissions.AuthContext, providerID string) (string, error) {
+	if err := permissions.Authorize(actor, "integrations:write"); err != nil {
+		return "", err
+	}
+	base := strings.TrimRight(strings.TrimSpace(s.cfg.TrackingBaseURL), "/")
+	if base == "" {
+		return "", fmt.Errorf("CRM_PUBLIC_URL must be configured before connecting OAuth mail")
+	}
+	providerID = strings.ToLower(strings.TrimSpace(providerID))
+	if providerID == "" {
+		providerID = "google"
+	}
+	p, _, ok := s.resolveProvider(ctx, actor.WorkspaceID, providerID)
+	if !ok {
+		return "", fmt.Errorf("unknown provider %q", providerID)
+	}
+	if !p.Configured {
+		return "", fmt.Errorf("provider %q is not configured (add Client ID & Secret in Settings or set CRM_MAIL_OAUTH_%s_CLIENT_ID/SECRET)", providerID, strings.ToUpper(providerID))
+	}
+	raw := make([]byte, 24)
+	if _, err := rand.Read(raw); err != nil {
+		return "", err
+	}
+	token := base64.RawURLEncoding.EncodeToString(raw)
+	s.mu.Lock()
+	if s.handoffs == nil {
+		s.handoffs = map[string]oauthHandoff{}
+	}
+	now := time.Now()
+	for k, v := range s.handoffs {
+		if now.After(v.expiresAt) {
+			delete(s.handoffs, k)
+		}
+	}
+	if len(s.handoffs) >= 1000 {
+		s.mu.Unlock()
+		return "", fmt.Errorf("too many pending OAuth handoffs; try again shortly")
+	}
+	s.handoffs[token] = oauthHandoff{
+		workspaceID: actor.WorkspaceID,
+		userID:      actor.ActorID,
+		provider:    p.ID,
+		expiresAt:   now.Add(10 * time.Minute),
+	}
+	s.mu.Unlock()
+	return base + "/api/v1/mail/oauth/start?token=" + url.QueryEscape(token), nil
+}
+
+// ConsumeConnectHandoff validates and consumes a single-use MCP handoff token
+// belonging to the authenticated caller's workspace.
+func (s *Service) ConsumeConnectHandoff(workspaceID, token string) (string, error) {
+	token = strings.TrimSpace(token)
+	if token == "" {
+		return "", fmt.Errorf("invalid or expired handoff token")
+	}
+	now := time.Now()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	entry, ok := s.handoffs[token]
+	if !ok || now.After(entry.expiresAt) || entry.workspaceID != workspaceID {
+		delete(s.handoffs, token)
+		return "", fmt.Errorf("invalid or expired handoff token")
+	}
+	delete(s.handoffs, token)
+	return entry.provider, nil
+}
+
 // BeginConnect creates a single-use state row with PKCE S256 and returns the provider's authorization URL.
 func (s *Service) BeginConnect(ctx context.Context, actor permissions.AuthContext, providerID string) (string, error) {
 	if err := permissions.Authorize(actor, "integrations:write"); err != nil {
@@ -336,30 +406,43 @@ func (s *Service) beginConnectAuthorized(ctx context.Context, workspaceID, userI
 	sum := sha256.Sum256([]byte(verifier))
 	challenge := base64.RawURLEncoding.EncodeToString(sum[:])
 
+	verifierSealed := ""
+	if s.cfg.EncryptionKey != "" {
+		sealed, err := security.SealCredentials(verifier, s.cfg.EncryptionKey)
+		if err != nil {
+			return "", fmt.Errorf("seal oauth pkce verifier: %w", err)
+		}
+		verifierSealed = sealed
+	}
 	st := &model.MailOAuthState{
-		State:       state,
-		WorkspaceID: workspaceID,
-		Provider:    p.ID,
-		CreatedBy:   userID,
-		ExpiresAt:   time.Now().UTC().Add(10 * time.Minute),
+		State:              state,
+		WorkspaceID:        workspaceID,
+		Provider:           p.ID,
+		CreatedBy:          userID,
+		CodeVerifierSealed: verifierSealed,
+		ExpiresAt:          time.Now().UTC().Add(10 * time.Minute),
 	}
 	if err := s.repo.CreateOAuthState(ctx, st); err != nil {
 		return "", err
 	}
-	s.mu.Lock()
-	if s.verifiers == nil {
-		s.verifiers = map[string]pkceEntry{}
-	}
-	now := time.Now()
-	for k, v := range s.verifiers {
-		if now.After(v.expiresAt) {
-			delete(s.verifiers, k)
+	if verifierSealed == "" {
+		s.mu.Lock()
+		if s.verifiers == nil {
+			s.verifiers = map[string]pkceEntry{}
 		}
-	}
-	if len(s.verifiers) < 1000 {
+		now := time.Now()
+		for k, v := range s.verifiers {
+			if now.After(v.expiresAt) {
+				delete(s.verifiers, k)
+			}
+		}
+		if len(s.verifiers) >= 1000 {
+			s.mu.Unlock()
+			return "", fmt.Errorf("too many pending OAuth connections; try again shortly")
+		}
 		s.verifiers[state] = pkceEntry{verifier: verifier, expiresAt: now.Add(10 * time.Minute)}
+		s.mu.Unlock()
 	}
-	s.mu.Unlock()
 
 	q := url.Values{}
 	q.Set("client_id", p.ClientID)
@@ -414,13 +497,26 @@ func (s *Service) CompleteConnect(ctx context.Context, workspaceID, userID, prov
 	form.Set("code", code)
 	form.Set("redirect_uri", s.RedirectURI())
 	form.Set("grant_type", "authorization_code")
-	s.mu.Lock()
-	pkce, hasPKCE := s.verifiers[state]
-	delete(s.verifiers, state)
-	s.mu.Unlock()
-	if hasPKCE && pkce.verifier != "" {
-		form.Set("code_verifier", pkce.verifier)
+	codeVerifier := ""
+	if st.CodeVerifierSealed != "" {
+		plain, uerr := security.UnsealCredentials(st.CodeVerifierSealed, s.cfg.EncryptionKey)
+		if uerr != nil {
+			return nil, fmt.Errorf("unseal oauth pkce verifier: %w", uerr)
+		}
+		codeVerifier = plain
+	} else {
+		s.mu.Lock()
+		pkce, hasPKCE := s.verifiers[state]
+		delete(s.verifiers, state)
+		s.mu.Unlock()
+		if hasPKCE {
+			codeVerifier = pkce.verifier
+		}
 	}
+	if codeVerifier == "" {
+		return nil, fmt.Errorf("missing PKCE verifier for OAuth state")
+	}
+	form.Set("code_verifier", codeVerifier)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.TokenEndpoint, strings.NewReader(form.Encode()))
 	if err != nil {
 		return nil, err
@@ -581,7 +677,7 @@ func (s *Service) RefreshAccessToken(ctx context.Context, c *model.MailConnectio
 		return err
 	}
 	c.OAuthSealed = sealed
-	return s.repo.UpdateConnection(ctx, c)
+	return s.repo.UpdateConnectionOAuthTokens(ctx, c.WorkspaceID, c.ID, sealed)
 }
 
 // unsealOAuth decrypts the stored token bundle.

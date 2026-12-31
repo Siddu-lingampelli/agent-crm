@@ -906,9 +906,11 @@
 @media (max-width: 640px) {
   .gm-row {
     grid-template-columns: 24px minmax(0, 1fr) auto;
+    row-gap: 2px;
   }
 
   .gm-row-sender {
-    display: none;
+    grid-column: 2;
+    font-size: 12px;
   }
 }

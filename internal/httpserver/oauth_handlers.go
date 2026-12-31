@@ -382,6 +382,12 @@ func (h *OAuthHandler) Revoke(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = r.ParseForm()
+	ip := security.ClientIP(r, h.trustedProxies)
+	if !h.throttle.allow("revoke:"+r.PostForm.Get("client_id"), ip) {
+		w.Header().Set("Retry-After", "1")
+		oauthError(w, http.StatusTooManyRequests, "temporarily_unavailable", "too many revoke requests")
+		return
+	}
 	token := r.PostForm.Get("token")
 	if token != "" {
 		clientID, clientSecret := r.PostForm.Get("client_id"), r.PostForm.Get("client_secret")

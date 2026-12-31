@@ -207,9 +207,11 @@ func CORSMiddleware(config SecurityConfig, log *slog.Logger) func(http.Handler) 
 
 			// Handle preflight requests
 			if r.Method == http.MethodOptions {
-				w.Header().Set("Access-Control-Allow-Methods", strings.Join(config.CORSAllowedMethods, ", "))
-				w.Header().Set("Access-Control-Allow-Headers", strings.Join(config.CORSAllowedHeaders, ", "))
-				w.Header().Set("Access-Control-Max-Age", "86400")
+				if allowed {
+					w.Header().Set("Access-Control-Allow-Methods", strings.Join(config.CORSAllowedMethods, ", "))
+					w.Header().Set("Access-Control-Allow-Headers", strings.Join(config.CORSAllowedHeaders, ", "))
+					w.Header().Set("Access-Control-Max-Age", "86400")
+				}
 				w.WriteHeader(http.StatusNoContent)
 				return
 			}

@@ -26,16 +26,16 @@ let toastIdCounter = 0;
 
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
-  const timersRef = useRef<Map<number, { timerId: number; startedAt: number; remaining: number }>>(new Map());
+  const timersRef = useRef<Map<number, { timerId: number | null; startedAt: number; remaining: number }>>(new Map());
 
   useEffect(() => () => {
-    timersRef.current.forEach(({ timerId }) => window.clearTimeout(timerId));
+    timersRef.current.forEach(({ timerId }) => { if (timerId !== null) window.clearTimeout(timerId); });
     timersRef.current.clear();
   }, []);
 
   const scheduleRemoval = useCallback((id: number, delay: number) => {
     const existing = timersRef.current.get(id);
-    if (existing) window.clearTimeout(existing.timerId);
+    if (existing && existing.timerId !== null) window.clearTimeout(existing.timerId);
     const timerId = window.setTimeout(() => {
       timersRef.current.delete(id);
       setToasts((prev) => prev.filter((t) => t.id !== id));
@@ -55,7 +55,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const removeToast = useCallback((id: number) => {
     const entry = timersRef.current.get(id);
     if (entry) {
-      window.clearTimeout(entry.timerId);
+      if (entry.timerId !== null) window.clearTimeout(entry.timerId);
       timersRef.current.delete(id);
     }
     setToasts((prev) => prev.filter((t) => t.id !== id));
@@ -63,19 +63,20 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 
   const pauseToast = useCallback((id: number) => {
     const entry = timersRef.current.get(id);
-    if (!entry) return;
+    if (!entry || entry.timerId === null) return;
     window.clearTimeout(entry.timerId);
+    entry.timerId = null;
     entry.remaining = Math.max(0, entry.remaining - (Date.now() - entry.startedAt));
   }, []);
 
   const resumeToast = useCallback((id: number) => {
     const entry = timersRef.current.get(id);
-    if (!entry) return;
+    if (!entry || entry.timerId !== null) return;
     scheduleRemoval(id, Math.max(1000, entry.remaining));
   }, [scheduleRemoval]);
 
   const clearToasts = useCallback(() => {
-    timersRef.current.forEach(({ timerId }) => window.clearTimeout(timerId));
+    timersRef.current.forEach(({ timerId }) => { if (timerId !== null) window.clearTimeout(timerId); });
     timersRef.current.clear();
     setToasts([]);
   }, []);
@@ -125,13 +126,24 @@ export function useToastActions() {
 
 export function ToastContainer() {
   const { toasts, removeToast, pauseToast, resumeToast } = useToast();
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const el = containerRef.current as (HTMLDivElement & { showPopover?: () => void; hidePopover?: () => void }) | null;
+    if (!el || typeof el.showPopover !== 'function') return;
+    try {
+      if (toasts.length > 0 && !el.matches(':popover-open')) el.showPopover();
+      else if (toasts.length === 0 && el.matches(':popover-open')) el.hidePopover();
+    } catch { /* Fallback to fixed z-index positioning if popover unsupported. */ }
+  }, [toasts.length]);
 
   return createPortal(
-    <div className="toast-container" aria-live="polite" aria-label="Notifications">
+    <div ref={containerRef} popover="manual" className="toast-container" aria-label="Notifications">
       {toasts.map((toast) => (
         <div
           key={toast.id}
           role={toast.type === 'error' ? 'alert' : 'status'}
+          aria-live={toast.type === 'error' ? 'assertive' : 'polite'}
           onMouseEnter={() => pauseToast(toast.id)}
           onMouseLeave={() => resumeToast(toast.id)}
           onFocus={() => pauseToast(toast.id)}

@@ -63,7 +63,9 @@ func Redact(s string) string {
 	out = bearerRe.ReplaceAllString(out, "Bearer "+Redacted)
 	out = basicRe.ReplaceAllString(out, "Basic "+Redacted)
 	out = crmAPIKeyRe.ReplaceAllString(out, "crm_"+Redacted)
-	out = querySecretRe.ReplaceAllString(out, "${1}="+Redacted)
+	out = sealedRe.ReplaceAllString(out, "enc:v1:"+Redacted)
+	out = jwtRe.ReplaceAllString(out, Redacted)
+	out = querySecretRe.ReplaceAllString(out, "${1}${2}="+Redacted)
 	return out
 }
 
@@ -71,7 +73,9 @@ var (
 	bearerRe      = regexp.MustCompile(`(?i)bearer\s+[A-Za-z0-9\-._~+/]+=*`)
 	basicRe       = regexp.MustCompile(`(?i)basic\s+[A-Za-z0-9+/]+=*`)
 	crmAPIKeyRe   = regexp.MustCompile(`crm_[0-9a-fA-F]{32,}`)
-	querySecretRe = regexp.MustCompile(`(?i)\b(token|password|passwd|secret|code|api_key|apikey)=[^&\s]+`)
+	sealedRe      = regexp.MustCompile(`enc:v1:[A-Za-z0-9+/=]+`)
+	jwtRe         = regexp.MustCompile(`\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b`)
+	querySecretRe = regexp.MustCompile(`(?i)(^|[^A-Za-z0-9])((?:access_|refresh_|id_|csrf_)?token|client_secret|code_verifier|password|passwd|secret|code|api_?key)=[^&\s]+`)
 )
 
 // RedactAttr drops or masks attribute values whose key looks sensitive.

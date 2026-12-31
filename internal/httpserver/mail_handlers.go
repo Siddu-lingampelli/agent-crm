@@ -2,7 +2,6 @@
 package httpserver
 
 import (
-	"context"
 	"crypto/subtle"
 	"net"
 	"net/http"
@@ -158,14 +157,10 @@ func (h *MailHandler) SyncNow(w http.ResponseWriter, r *http.Request) {
 		jsonutil.Error(w, http.StatusConflict, "sync_in_progress", "a sync is already running")
 		return
 	}
-	// Run in background with a detached context: the request returns immediately
-	// and the poll is not cancelled if the client disconnects mid-request.
-	go func(wsID string) {
-		defer h.endSync(wsID)
-		// Poll only the caller's workspace: a manual sync is a user action, so it
-		// must not log in to another tenant's mailboxes or consume their quota.
-		h.svc.PollWorkspace(context.Background(), wsID)
-	}(actor.WorkspaceID)
+	// Run tracked by mail.Service so graceful shutdown cancels and waits before closing SQLite.
+	h.svc.TriggerWorkspaceSync(actor.WorkspaceID, func() {
+		h.endSync(actor.WorkspaceID)
+	})
 	jsonutil.Write(w, http.StatusOK, map[string]any{"ok": true, "actor": actor.ActorID})
 }
 
@@ -379,6 +374,44 @@ func (h *MailHandler) DeleteOAuthConfig(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// StartOAuthHandoff consumes a single-use MCP handoff token in an authenticated
+// browser session, binds the mail_oauth_state cookie, and redirects to the provider.
+func (h *MailHandler) StartOAuthHandoff(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		jsonutil.Error(w, http.StatusMethodNotAllowed, "method_not_allowed", "method not allowed")
+		return
+	}
+	actor := getAuth(r)
+	if err := permissions.Authorize(actor, "integrations:write"); err != nil {
+		h.handleError(w, err)
+		return
+	}
+	provider, err := h.svc.ConsumeConnectHandoff(actor.WorkspaceID, r.URL.Query().Get("token"))
+	if err != nil {
+		http.Redirect(w, r, "/inbox?mail_error="+url.QueryEscape("Invalid or expired OAuth handoff link"), http.StatusFound)
+		return
+	}
+	authURL, err := h.svc.BeginConnect(r.Context(), actor, provider)
+	if err != nil {
+		http.Redirect(w, r, "/inbox?mail_error="+url.QueryEscape(safeMailOAuthError(err)), http.StatusFound)
+		return
+	}
+	if parsed, perr := url.Parse(authURL); perr == nil {
+		if st := parsed.Query().Get("state"); st != "" {
+			http.SetCookie(w, &http.Cookie{
+				Name:     "mail_oauth_state",
+				Value:    st,
+				Path:     "/api/v1/mail/oauth/callback",
+				MaxAge:   600,
+				HttpOnly: true,
+				Secure:   h.cookieSecure || r.TLS != nil,
+				SameSite: http.SameSiteLaxMode,
+			})
+		}
+	}
+	http.Redirect(w, r, authURL, http.StatusFound)
 }
 
 // BeginOAuthConnect starts the connect flow: returns the provider's authorization URL.

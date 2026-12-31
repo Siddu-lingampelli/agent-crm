@@ -424,3 +424,55 @@ func TestWorkspaceOAuthConfigSaveResolveDelete(t *testing.T) {
 		t.Fatalf("expected unconfigured after delete: %+v", after)
 	}
 }
+
+func TestOAuthConnectHandoffSingleUseAndWorkspaceScoped(t *testing.T) {
+	db := openTestDB(t)
+	mock := mockProviderServer(t)
+	restore := SetProvidersForTest([]Provider{{
+		ID:               "google",
+		Name:             "Google (Gmail)",
+		AuthEndpoint:     mock.URL + "/auth",
+		TokenEndpoint:    mock.URL + "/token",
+		UserInfoEndpoint: mock.URL + "/userinfo",
+		IMAPHost:         "imap.gmail.com",
+		IMAPPort:         993,
+		Scopes:           []string{"https://mail.google.com/"},
+		ClientID:         "cid",
+		ClientSecret:     "csecret",
+	}})
+	defer restore()
+
+	svc := newOAuthTestService(t, db, "https://crm.example.com")
+	actor := permissions.AuthContext{ActorType: "user", ActorID: "u1", WorkspaceID: "ws1", Scopes: []string{"integrations:write"}}
+	handoffURL, err := svc.BeginConnectHandoff(context.Background(), actor, "google")
+	if err != nil {
+		t.Fatal(err)
+	}
+	u, err := url.Parse(handoffURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if u.Path != "/api/v1/mail/oauth/start" {
+		t.Fatalf("unexpected handoff path: %q", u.Path)
+	}
+	token := u.Query().Get("token")
+	if token == "" {
+		t.Fatalf("missing handoff token in %q", handoffURL)
+	}
+	if _, err := svc.ConsumeConnectHandoff("ws2", token); err == nil {
+		t.Fatal("expected cross-workspace handoff consumption to fail")
+	}
+	handoffURL2, err := svc.BeginConnectHandoff(context.Background(), actor, "google")
+	if err != nil {
+		t.Fatal(err)
+	}
+	u2, _ := url.Parse(handoffURL2)
+	token2 := u2.Query().Get("token")
+	provider, err := svc.ConsumeConnectHandoff("ws1", token2)
+	if err != nil || provider != "google" {
+		t.Fatalf("ConsumeConnectHandoff failed: provider=%q err=%v", provider, err)
+	}
+	if _, err := svc.ConsumeConnectHandoff("ws1", token2); err == nil {
+		t.Fatal("expected handoff token to be single-use")
+	}
+}

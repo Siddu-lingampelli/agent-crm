@@ -226,7 +226,7 @@ func (r *WorkflowRepository) ListExecutions(ctx context.Context, workspaceID, wo
 	}
 	defer rows.Close()
 
-	var executions []model.Execution
+	executions := []model.Execution{}
 	for rows.Next() {
 		e, err := scanExecutionRows(rows)
 		if err != nil {

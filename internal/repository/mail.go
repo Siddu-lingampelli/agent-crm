@@ -219,12 +219,26 @@ func (r *MailRepository) UpdateConnectionOAuth(ctx context.Context, id, oauthSea
 	return err
 }
 
+// UpdateConnectionOAuthTokens updates only the sealed OAuth token payload without overwriting unrelated fields.
+func (r *MailRepository) UpdateConnectionOAuthTokens(ctx context.Context, workspaceID, id, oauthSealed string) error {
+	res, err := r.db.ExecContext(ctx, `
+		UPDATE mail_connections SET oauth_sealed = ?, updated_at = ? WHERE id = ? AND workspace_id = ?`,
+		oauthSealed, time.Now().UTC().Format(time.RFC3339Nano), id, workspaceID)
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err == nil && n == 0 {
+		return fmt.Errorf("not found")
+	}
+	return nil
+}
+
 // CreateOAuthState stores a pending connect flow.
 func (r *MailRepository) CreateOAuthState(ctx context.Context, s *model.MailOAuthState) error {
 	_, err := r.db.ExecContext(ctx, `
-        INSERT INTO mail_oauth_states (state, workspace_id, provider, created_by, expires_at, used)
-        VALUES (?, ?, ?, ?, ?, ?)`,
-		s.State, s.WorkspaceID, s.Provider, s.CreatedBy, s.ExpiresAt.UTC().Format(time.RFC3339Nano), s.Used)
+        INSERT INTO mail_oauth_states (state, workspace_id, provider, created_by, code_verifier_sealed, expires_at, used)
+        VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		s.State, s.WorkspaceID, s.Provider, s.CreatedBy, s.CodeVerifierSealed, s.ExpiresAt.UTC().Format(time.RFC3339Nano), s.Used)
 	return err
 }
 
@@ -258,11 +272,11 @@ func (r *MailRepository) ConsumeOAuthState(ctx context.Context, state, workspace
 		return nil, fmt.Errorf("invalid or expired state")
 	}
 	row := r.db.QueryRowContext(ctx,
-		`SELECT state, workspace_id, provider, created_by, expires_at, used FROM mail_oauth_states WHERE state = ?`, state)
+		`SELECT state, workspace_id, provider, created_by, code_verifier_sealed, expires_at, used FROM mail_oauth_states WHERE state = ?`, state)
 	var s model.MailOAuthState
 	var expiresAt string
 	var used bool
-	if err := row.Scan(&s.State, &s.WorkspaceID, &s.Provider, &s.CreatedBy, &expiresAt, &used); err != nil {
+	if err := row.Scan(&s.State, &s.WorkspaceID, &s.Provider, &s.CreatedBy, &s.CodeVerifierSealed, &expiresAt, &used); err != nil {
 		return nil, err
 	}
 	s.ExpiresAt = parseTime(expiresAt)
@@ -400,6 +414,18 @@ func (r *MailRepository) ListInbound(ctx context.Context, opts InboundListOption
 		return Page[model.InboundMessage]{}, err
 	}
 	return NewPage(items, total, limit, offset), nil
+}
+
+// ValidateInboundReference checks that (relatedType, relatedID) exists and is not archived in workspaceID.
+func (r *MailRepository) ValidateInboundReference(ctx context.Context, workspaceID, relatedType, relatedID string) error {
+	if relatedType == "" && relatedID == "" {
+		return nil
+	}
+	return validateEntityReferences(ctx, r.db, &model.InboundMessage{
+		WorkspaceID: workspaceID,
+		RelatedType: relatedType,
+		RelatedID:   relatedID,
+	})
 }
 
 // UpdateInboundFlags sets read/archived flags and optional related record link.

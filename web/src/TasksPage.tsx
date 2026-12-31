@@ -283,7 +283,7 @@ export function TasksPage() {
               <button type="button" className="hs-import-upload" onClick={() => void handleImportUpload()} disabled={importing}>
                 {importing ? <Loader2 size={12} className="loading-spinner" /> : 'Upload CSV'}
               </button>
-              <button type="button" className="hs-icon-dismiss" aria-label="Cancel file" onClick={() => setImportFile(null)}>
+              <button type="button" className="hs-icon-dismiss" aria-label="Cancel file" onClick={() => { setImportFile(null); if (fileInputRef.current) fileInputRef.current.value = ''; }}>
                 <X size={13} />
               </button>
             </div>

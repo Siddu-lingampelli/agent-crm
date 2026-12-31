@@ -86,9 +86,9 @@ func (r *LeadRepository) ConvertWithRelations(ctx context.Context, workspace, ac
 				return nil, invalid("an open pipeline stage is required")
 			}
 		}
-		currency := in.Currency
+		currency := strings.ToUpper(strings.TrimSpace(in.Currency))
 		if currency == "" {
-			currency = lead.Currency
+			currency = strings.ToUpper(strings.TrimSpace(lead.Currency))
 		}
 		if currency == "" {
 			currency = "USD"

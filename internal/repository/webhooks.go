@@ -86,7 +86,7 @@ func (r *WebhookRepository) List(ctx context.Context, opts WebhookListOptions) (
 	}
 	defer rows.Close()
 
-	var webhooks []model.Webhook
+	webhooks := []model.Webhook{}
 	for rows.Next() {
 		item, err := scanWebhookRows(rows)
 		if err != nil {

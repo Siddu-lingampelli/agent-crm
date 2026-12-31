@@ -11,18 +11,4 @@ resources:
 images:
   - name: crm
     newName: crm
-    newTag: latest
-
-replacements:
-  - source:
-      kind: ConfigMap
-      name: crm-config
-      fieldPath: data.CRM_SERVER_VERSION
-    targets:
-      - select:
-          kind: Deployment
-          name: crm
-        fieldPaths:
-          - metadata.labels.version
-          - spec.template.metadata.labels.version
-          - spec.template.spec.containers.[name=crm].env.[name=VERSION].value
+    newTag: 0.1.0

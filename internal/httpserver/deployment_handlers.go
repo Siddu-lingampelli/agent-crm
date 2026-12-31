@@ -4,6 +4,7 @@ package httpserver
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"strconv"
@@ -195,7 +196,11 @@ func (h *DeploymentHandler) Update(w http.ResponseWriter, r *http.Request) {
 		Force bool `json:"force"`
 	}
 	if r.Body != nil {
-		_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&reqBody)
+		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
+		if err := dec.Decode(&reqBody); err != nil && !errors.Is(err, io.EOF) {
+			jsonutil.Error(w, http.StatusBadRequest, "invalid_body", "invalid JSON body")
+			return
+		}
 	}
 	encoded, _ := json.Marshal(reqBody)
 	statusCode, payload, err := h.doJSON(r, http.MethodPost, h.updaterURL+"/v1/update", encoded)

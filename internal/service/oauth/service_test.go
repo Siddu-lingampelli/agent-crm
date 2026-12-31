@@ -213,6 +213,89 @@ func TestRegisterClientRejectsNonLoopbackHTTPAndDeleteCleansAuthCodes(t *testing
 	}
 }
 
+func TestRefreshReplayAndRevokeInvalidateFamily(t *testing.T) {
+	svc := newTestService(t)
+	ctx := context.Background()
+	reg, err := svc.RegisterClient(ctx, RegisterClientInput{
+		ClientName:   "fam",
+		RedirectURIs: []string{"http://127.0.0.1/cb"},
+		Scopes:       []string{"leads:read"},
+	}, "ws1", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	verifier := "family-verifier-0123456789012345678901234567890"
+	sum := sha256.Sum256([]byte(verifier))
+	challenge := base64.RawURLEncoding.EncodeToString(sum[:])
+	redirect, err := svc.Authorize(ctx, AuthorizeInput{
+		ClientID: reg.ClientID, RedirectURI: "http://127.0.0.1/cb",
+		ResponseType: "code", CodeChallenge: challenge, CodeChallengeMethod: "S256",
+		Scope: "leads:read", WorkspaceID: "ws1", UserID: "u1",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	code := ""
+	for _, part := range splitQuery(redirect) {
+		if len(part) > 5 && part[:5] == "code=" {
+			code, _ = url.QueryUnescape(part[5:])
+		}
+	}
+	tok1, err := svc.Token(ctx, TokenInput{
+		GrantType: "authorization_code", Code: code, RedirectURI: "http://127.0.0.1/cb",
+		ClientID: reg.ClientID, CodeVerifier: verifier,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tok2, err := svc.Token(ctx, TokenInput{
+		GrantType: "refresh_token", RefreshToken: tok1.RefreshToken, ClientID: reg.ClientID,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Replaying the consumed refresh token must revoke the whole family.
+	if _, err := svc.Token(ctx, TokenInput{
+		GrantType: "refresh_token", RefreshToken: tok1.RefreshToken, ClientID: reg.ClientID,
+	}); err == nil {
+		t.Fatal("expected refresh replay error")
+	}
+	if _, err := svc.ValidateAccessToken(ctx, tok2.AccessToken); err == nil {
+		t.Fatal("expected rotated access token to be revoked after refresh replay")
+	}
+
+	// Revoking an access token also revokes its paired refresh token in the same family.
+	redirect2, err := svc.Authorize(ctx, AuthorizeInput{
+		ClientID: reg.ClientID, RedirectURI: "http://127.0.0.1/cb",
+		ResponseType: "code", CodeChallenge: challenge, CodeChallengeMethod: "S256",
+		Scope: "leads:read", WorkspaceID: "ws1", UserID: "u1",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	code2 := ""
+	for _, part := range splitQuery(redirect2) {
+		if len(part) > 5 && part[:5] == "code=" {
+			code2, _ = url.QueryUnescape(part[5:])
+		}
+	}
+	tok3, err := svc.Token(ctx, TokenInput{
+		GrantType: "authorization_code", Code: code2, RedirectURI: "http://127.0.0.1/cb",
+		ClientID: reg.ClientID, CodeVerifier: verifier,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.Revoke(ctx, tok3.AccessToken); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Token(ctx, TokenInput{
+		GrantType: "refresh_token", RefreshToken: tok3.RefreshToken, ClientID: reg.ClientID,
+	}); err == nil {
+		t.Fatal("expected paired refresh token to be revoked after revoking access token")
+	}
+}
+
 func splitQuery(u string) []string {
 	out := []string{}
 	cur := ""

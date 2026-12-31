@@ -79,6 +79,10 @@ func validateEntityReferences(ctx context.Context, db referenceQuerier, record a
 		workspace = v.WorkspaceID
 		relatedType = v.RelatedType
 		relatedID = v.RelatedID
+	case *model.InboundMessage:
+		workspace = v.WorkspaceID
+		relatedType = v.RelatedType
+		relatedID = v.RelatedID
 	default:
 		return nil
 	}

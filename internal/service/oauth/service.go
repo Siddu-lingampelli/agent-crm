@@ -303,7 +303,7 @@ func (s *Service) exchangeCode(ctx context.Context, in TokenInput) (*TokenRespon
 	if !hmac.Equal([]byte(computed), []byte(ac.CodeChallenge)) {
 		return nil, fmt.Errorf("invalid_grant: PKCE verification failed")
 	}
-	return s.issueTokens(ctx, ac.ClientID, ac.WorkspaceID, ac.UserID, ac.Scopes)
+	return s.issueTokens(ctx, ac.ClientID, ac.WorkspaceID, ac.UserID, ac.Scopes, uuid.New())
 }
 
 func isValidPKCEVerifier(v string) bool {
@@ -340,10 +340,14 @@ func (s *Service) refresh(ctx context.Context, in TokenInput) (*TokenResponse, e
 	if err != nil {
 		return nil, fmt.Errorf("invalid_grant: %v", err)
 	}
-	return s.issueTokens(ctx, old.ClientID, old.WorkspaceID, old.UserID, old.Scopes)
+	familyID := old.FamilyID
+	if familyID == "" {
+		familyID = uuid.New()
+	}
+	return s.issueTokens(ctx, old.ClientID, old.WorkspaceID, old.UserID, old.Scopes, familyID)
 }
 
-func (s *Service) issueTokens(ctx context.Context, clientID, workspaceID, userID string, scopes []string) (*TokenResponse, error) {
+func (s *Service) issueTokens(ctx context.Context, clientID, workspaceID, userID string, scopes []string, familyID string) (*TokenResponse, error) {
 	now := time.Now().UTC()
 	claims := map[string]any{
 		"iss":          s.issuer,
@@ -367,6 +371,7 @@ func (s *Service) issueTokens(ctx context.Context, clientID, workspaceID, userID
 	tok := &model.OAuthAccessToken{
 		TokenHash:   hashString(jwt),
 		TokenType:   "access",
+		FamilyID:    familyID,
 		ClientID:    clientID,
 		WorkspaceID: workspaceID,
 		UserID:      userID,
@@ -381,6 +386,7 @@ func (s *Service) issueTokens(ctx context.Context, clientID, workspaceID, userID
 	rtok := &model.OAuthAccessToken{
 		TokenHash:   hashString(refresh),
 		TokenType:   "refresh",
+		FamilyID:    familyID,
 		ClientID:    clientID,
 		WorkspaceID: workspaceID,
 		UserID:      userID,
@@ -404,31 +410,37 @@ func (s *Service) issueTokens(ctx context.Context, clientID, workspaceID, userID
 
 // ValidateAccessToken verifies a JWT access token and returns the actor context.
 func (s *Service) ValidateAccessToken(ctx context.Context, raw string) (*permissions.AuthContext, error) {
+	actx, _, err := s.ValidateAccessTokenWithClient(ctx, raw)
+	return actx, err
+}
+
+// ValidateAccessTokenWithClient verifies a JWT access token and returns both actor context and client_id.
+func (s *Service) ValidateAccessTokenWithClient(ctx context.Context, raw string) (*permissions.AuthContext, string, error) {
 	parts := strings.Split(raw, ".")
 	if len(parts) != 3 {
-		return nil, fmt.Errorf("malformed token")
+		return nil, "", fmt.Errorf("malformed token")
 	}
 	hdrBytes, err := base64.RawURLEncoding.DecodeString(parts[0])
 	if err != nil {
-		return nil, fmt.Errorf("invalid token header")
+		return nil, "", fmt.Errorf("invalid token header")
 	}
 	var hdr struct {
 		Alg string `json:"alg"`
 		Typ string `json:"typ"`
 	}
 	if err := json.Unmarshal(hdrBytes, &hdr); err != nil || hdr.Alg != "HS256" || (hdr.Typ != "" && !strings.EqualFold(hdr.Typ, "JWT")) {
-		return nil, fmt.Errorf("unsupported token header")
+		return nil, "", fmt.Errorf("unsupported token header")
 	}
 	body := parts[0] + "." + parts[1]
 	mac := hmac.New(sha256.New, s.secret)
 	mac.Write([]byte(body))
 	want := base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
 	if !hmac.Equal([]byte(want), []byte(parts[2])) {
-		return nil, fmt.Errorf("invalid signature")
+		return nil, "", fmt.Errorf("invalid signature")
 	}
 	payload, err := base64.RawURLEncoding.DecodeString(parts[1])
 	if err != nil {
-		return nil, fmt.Errorf("invalid token encoding")
+		return nil, "", fmt.Errorf("invalid token encoding")
 	}
 	var claims struct {
 		Sub         string `json:"sub"`
@@ -441,22 +453,22 @@ func (s *Service) ValidateAccessToken(ctx context.Context, raw string) (*permiss
 		WorkspaceID string `json:"workspace_id"`
 	}
 	if err := json.Unmarshal(payload, &claims); err != nil {
-		return nil, fmt.Errorf("invalid claims")
+		return nil, "", fmt.Errorf("invalid claims")
 	}
 	if claims.Iss != s.issuer || claims.Aud != s.issuer+"/mcp" {
-		return nil, fmt.Errorf("invalid issuer/audience")
+		return nil, "", fmt.Errorf("invalid issuer/audience")
 	}
 	nowUnix := time.Now().Unix()
 	if nowUnix >= claims.Exp || (claims.Iat > 0 && claims.Iat > nowUnix+60) {
-		return nil, fmt.Errorf("token expired")
+		return nil, "", fmt.Errorf("token expired")
 	}
 	// ensure the token is still tracked (not revoked) and is an access token
 	stored, err := s.repo.GetAccessToken(ctx, hashString(raw))
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	if stored == nil || (stored.TokenType != "" && stored.TokenType != "access") {
-		return nil, fmt.Errorf("invalid access token")
+		return nil, "", fmt.Errorf("invalid access token")
 	}
 	// OAuth 2.1 tokens represent delegated AI/MCP clients, never direct human
 	// approval sessions, so human-only email approval gates remain enforced.
@@ -465,7 +477,7 @@ func (s *Service) ValidateAccessToken(ctx context.Context, raw string) (*permiss
 		ActorID:     claims.Sub,
 		WorkspaceID: claims.WorkspaceID,
 		Scopes:      strings.Fields(claims.Scope),
-	}, nil
+	}, claims.ClientID, nil
 }
 
 // Revoke invalidates a token by value.

@@ -167,8 +167,15 @@ export function AgentsPage() {
         params: { q: debouncedQuery, limit: pageSize, offset: (page - 1) * pageSize },
       });
       if (seq !== agentsSeqRef.current) return;
-      setAgents(response.items || []);
-      setTotalAgents(response.total || 0);
+      const items = response.items || [];
+      const nextTotal = response.total || 0;
+      const maxPage = Math.max(1, Math.ceil(nextTotal / pageSize));
+      if (page > maxPage) {
+        setPage(maxPage);
+        return;
+      }
+      setAgents(items);
+      setTotalAgents(nextTotal);
     } catch (err) {
       if (seq !== agentsSeqRef.current) return;
       const msg = err instanceof Error ? err.message : 'Failed to load agents';

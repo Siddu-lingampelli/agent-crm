@@ -2,6 +2,7 @@
 package config
 
 import (
+	"encoding/hex"
 	"fmt"
 	"log/slog"
 	"math"
@@ -355,8 +356,18 @@ func (c Config) Validate() error {
 	if strict && len(strings.TrimSpace(c.Security.OAuthSecret)) < 32 {
 		return fmt.Errorf("non-local environment %q requires security.oauth_secret of at least 32 characters (set CRM_OAUTH_SECRET)", c.Server.Env)
 	}
-	if strict && strings.TrimSpace(c.Security.AdminEmails) == "" {
+	if strict && !hasNonEmptyCSVEntry(c.Security.AdminEmails) {
 		return fmt.Errorf("non-local environment %q requires security.admin_emails (set CRM_SECURITY_ADMIN_EMAILS)", c.Server.Env)
+	}
+	if strict {
+		rawEnc := strings.TrimSpace(os.Getenv("CRM_ENCRYPTION_KEY"))
+		decoded, err := hex.DecodeString(rawEnc)
+		if err != nil || len(decoded) != 32 {
+			return fmt.Errorf("non-local environment %q requires CRM_ENCRYPTION_KEY to be 64 hex characters (32 bytes)", c.Server.Env)
+		}
+		if strings.TrimSpace(c.Security.OAuthIssuer) == "" && strings.TrimSpace(os.Getenv("CRM_PUBLIC_URL")) == "" {
+			return fmt.Errorf("non-local environment %q requires CRM_OAUTH_ISSUER or CRM_PUBLIC_URL", c.Server.Env)
+		}
 	}
 	if strings.TrimSpace(c.Security.OAuthIssuer) != "" {
 		u, err := url.Parse(strings.TrimSpace(c.Security.OAuthIssuer))
@@ -409,12 +420,21 @@ func (c Config) Validate() error {
 	return nil
 }
 
+func hasNonEmptyCSVEntry(raw string) bool {
+	for part := range strings.SplitSeq(raw, ",") {
+		if strings.TrimSpace(part) != "" {
+			return true
+		}
+	}
+	return false
+}
+
 // slogLevel returns the slog level for a string.
 func slogLevel(s string) slog.Level {
 	switch strings.ToLower(s) {
 	case "debug":
 		return slog.LevelDebug
-	case "warn":
+	case "warn", "warning":
 		return slog.LevelWarn
 	case "error":
 		return slog.LevelError

@@ -53,6 +53,8 @@ func TestProductionAcceptsExplicitOAuthSecret(t *testing.T) {
 	t.Setenv("CRM_SECURITY_CSRF_ENABLED", "true")
 	t.Setenv("CRM_SECURITY_HTTP_CLIENT_SKIP_VERIFY", "false")
 	t.Setenv("CRM_OAUTH_SECRET", "0123456789abcdef0123456789abcdef")
+	t.Setenv("CRM_ENCRYPTION_KEY", "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")
+	t.Setenv("CRM_PUBLIC_URL", "https://crm.example.com")
 	t.Setenv("CRM_SECURITY_ADMIN_EMAILS", "owner@example.com")
 	// The CORS default is the Vite dev origin set and it pairs with credentialed
 	// requests, so production must name the real frontend origin.
@@ -122,6 +124,20 @@ func TestNonLocalStagingEnforcesStrictSecurityGates(t *testing.T) {
 
 	t.Setenv("CRM_MAIL_INSECURE_SKIP_VERIFY", "false")
 	t.Setenv("CRM_HTTP_READ_TIMEOUT", "")
+	t.Setenv("CRM_ENCRYPTION_KEY", "short")
+	t.Setenv("CRM_PUBLIC_URL", "https://staging.example.com")
+	if _, err := Load(); err == nil {
+		t.Fatal("staging accepted invalid CRM_ENCRYPTION_KEY")
+	}
+
+	t.Setenv("CRM_ENCRYPTION_KEY", "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")
+	t.Setenv("CRM_OAUTH_ISSUER", "")
+	t.Setenv("CRM_PUBLIC_URL", "")
+	if _, err := Load(); err == nil {
+		t.Fatal("staging accepted missing CRM_OAUTH_ISSUER and CRM_PUBLIC_URL")
+	}
+
+	t.Setenv("CRM_PUBLIC_URL", "https://staging.example.com")
 	cfg, err := Load()
 	if err != nil {
 		t.Fatalf("staging rejected valid config with empty optional duration: %v", err)

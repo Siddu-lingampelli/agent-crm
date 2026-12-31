@@ -146,6 +146,13 @@ func ensureLocalEncryptionKey(databasePath, environment string) (bool, error) {
 	if !config.IsLocalEnv(environment) {
 		return false, fmt.Errorf("CRM_ENCRYPTION_KEY is required when CRM_ENV=%q (only development/local/test may use a generated key file)", environment)
 	}
+	if databasePath == ":memory:" || strings.HasPrefix(databasePath, "file::memory:") {
+		key := make([]byte, 32)
+		if _, err := rand.Read(key); err != nil {
+			return false, fmt.Errorf("generate in-memory credential-encryption key: %w", err)
+		}
+		return true, os.Setenv("CRM_ENCRYPTION_KEY", hex.EncodeToString(key))
+	}
 	keyPath := filepath.Join(filepath.Dir(databasePath), "credentials.key")
 	readKey := func() error {
 		encoded, err := os.ReadFile(keyPath)

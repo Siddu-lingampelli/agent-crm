@@ -235,6 +235,9 @@ func (s *Service) Update(ctx context.Context, actor permissions.AuthContext, id 
 		webhook.Events = string(eventsJSON)
 	}
 	if in.Secret != nil {
+		if strings.TrimSpace(*in.Secret) == "" {
+			return nil, fmt.Errorf("secret required")
+		}
 		// Stored sealed, so a new secret must be sealed too; validation runs on
 		// the plaintext the caller supplied, not on the ciphertext.
 		sealed, err := s.sealSecret(*in.Secret)
@@ -248,9 +251,6 @@ func (s *Service) Update(ctx context.Context, actor permissions.AuthContext, id 
 	secret, err := s.unsealSecret(webhook.Secret)
 	if err != nil {
 		return nil, fmt.Errorf("unseal webhook secret: %w", err)
-	}
-	if in.Secret != nil && strings.TrimSpace(*in.Secret) == "" {
-		return nil, fmt.Errorf("secret required")
 	}
 	if in.Status != nil {
 		webhook.Status = *in.Status

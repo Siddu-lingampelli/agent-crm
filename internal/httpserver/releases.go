@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"crm.local/internal/jsonutil"
 )
@@ -21,7 +22,7 @@ import (
 const (
 	defaultGitHubRepo      = "Siddu-lingampelli/agent-crm"
 	defaultReleaseInterval = 30 * time.Minute
-	maxGitHubBodyBytes     = 512 << 10 // 512 KiB
+	maxGitHubBodyBytes     = 2 << 20   // 2 MiB
 	maxChangelogReadBytes  = 128 << 10 // 128 KiB
 	maxReleaseNoteBytes    = 16 << 10  // 16 KiB
 )
@@ -34,6 +35,17 @@ var (
 	clBracketRe  = regexp.MustCompile(`^\[([^\]]+)\](?:\s*[-–—]\s*(.+))?$`)
 	clRefLinkRe  = regexp.MustCompile(`^\[[^\]]+\]:\s`)
 )
+
+func truncateUTF8Bytes(s string, maxBytes int) string {
+	if len(s) <= maxBytes {
+		return s
+	}
+	cut := maxBytes
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut]
+}
 
 // ReleaseSection is a structured group of release-note bullet points.
 type ReleaseSection struct {
@@ -283,7 +295,7 @@ func (f *ReleaseFeed) Refresh(ctx context.Context, force bool) error {
 		}
 		cleanBody := strings.TrimSpace(r.Body)
 		if len(cleanBody) > maxReleaseNoteBytes {
-			cleanBody = cleanBody[:maxReleaseNoteBytes] + "\n...[truncated]"
+			cleanBody = truncateUTF8Bytes(cleanBody, maxReleaseNoteBytes) + "\n...[truncated]"
 		}
 		parsed = append(parsed, GitHubRelease{
 			TagName:     strings.TrimSpace(r.TagName),

@@ -82,7 +82,7 @@ EXPOSE 8080
 
 # Health check (checks database readiness)
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-    CMD curl -f http://localhost:8080/ready || exit 1
+    CMD curl -f http://127.0.0.1:8080/ready || exit 1
 
 # Run the application
 ENTRYPOINT ["/app/crm"]

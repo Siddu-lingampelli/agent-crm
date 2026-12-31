@@ -138,6 +138,8 @@ func (h *WebhookHandler) handleError(w http.ResponseWriter, err error) {
 		jsonutil.Error(w, http.StatusNotFound, "not_found", msg)
 	case strings.Contains(msg, "SSRF"), strings.Contains(msg, "blocked"), strings.Contains(msg, "must use HTTP"):
 		jsonutil.Error(w, http.StatusBadRequest, "url_blocked", msg)
+	case strings.Contains(msg, "webhook returned"), strings.Contains(msg, "webhook request"):
+		jsonutil.Error(w, http.StatusBadGateway, "webhook_delivery_failed", msg)
 	default:
 		jsonutil.Error(w, http.StatusInternalServerError, "internal_error", "internal error")
 	}

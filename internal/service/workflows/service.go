@@ -3,6 +3,7 @@ package workflows
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -181,10 +182,21 @@ func (s *Service) Archive(ctx context.Context, actor permissions.AuthContext, id
 	return nil
 }
 
+const MaxTriggerDataBytes = 64 << 10
+
 // Execute triggers a workflow execution.
 func (s *Service) Execute(ctx context.Context, actor permissions.AuthContext, id string, triggerData map[string]any) (*model.Execution, error) {
 	if err := permissions.Authorize(actor, "workflows:execute"); err != nil {
 		return nil, err
+	}
+	if len(triggerData) > 0 {
+		encoded, err := json.Marshal(triggerData)
+		if err != nil {
+			return nil, &repository.ValidationError{Message: "invalid trigger_data"}
+		}
+		if len(encoded) > MaxTriggerDataBytes {
+			return nil, &repository.ValidationError{Message: "trigger_data exceeds 64 KiB limit"}
+		}
 	}
 	w, err := s.repo.Get(ctx, id)
 	if err != nil {
@@ -220,7 +232,9 @@ func (s *Service) Execute(ctx context.Context, actor permissions.AuthContext, id
 		exec.ErrorMessage = "workflow worker pool unavailable"
 		now := time.Now().UTC()
 		exec.CompletedAt = &now
-		_ = s.repo.UpdateExecution(ctx, exec)
+		rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+		_ = s.repo.UpdateExecution(rctx, exec)
+		cancel()
 		return nil, fmt.Errorf("workflow worker pool unavailable")
 	}
 	if err := s.jobPool.EnqueueErr(ctx, "workflow_execution", func(jobCtx context.Context) error { return s.runWorkflow(jobCtx, &work, w) }); err != nil {
@@ -228,7 +242,9 @@ func (s *Service) Execute(ctx context.Context, actor permissions.AuthContext, id
 		exec.ErrorMessage = err.Error()
 		now := time.Now().UTC()
 		exec.CompletedAt = &now
-		_ = s.repo.UpdateExecution(ctx, exec)
+		rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+		_ = s.repo.UpdateExecution(rctx, exec)
+		cancel()
 		return nil, err
 	}
 
@@ -254,10 +270,12 @@ func (s *Service) runWorkflow(ctx context.Context, exec *model.Execution, w *mod
 			exec.ErrorMessage = err.Error()
 			now := time.Now().UTC()
 			exec.CompletedAt = &now
-			if err := s.repo.UpdateExecution(ctx, exec); err != nil {
+			uctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+			if err := s.repo.UpdateExecution(uctx, exec); err != nil {
 				s.log.Error("failed to update failed execution", "error", err)
 			}
-			s.updateWorkflowStats(ctx, w, false)
+			s.updateWorkflowStats(uctx, w, false)
+			cancel()
 			return err
 		}
 	}
@@ -267,10 +285,12 @@ func (s *Service) runWorkflow(ctx context.Context, exec *model.Execution, w *mod
 	exec.StepsRun = len(w.Steps)
 	now := time.Now().UTC()
 	exec.CompletedAt = &now
-	if err := s.repo.UpdateExecution(ctx, exec); err != nil {
+	uctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+	if err := s.repo.UpdateExecution(uctx, exec); err != nil {
 		s.log.Error("failed to update completed execution", "error", err)
 	}
-	s.updateWorkflowStats(ctx, w, true)
+	s.updateWorkflowStats(uctx, w, true)
+	cancel()
 	s.log.Info("workflow execution completed", "execution_id", exec.ID)
 	return nil
 }

@@ -1128,8 +1128,12 @@
      ======================================== */
   .toast-container {
     position: fixed;
-    bottom: var(--space-6);
-    right: var(--space-6);
+    inset: auto var(--space-6) var(--space-6) auto;
+    margin: 0;
+    padding: 0;
+    border: none;
+    background: transparent;
+    overflow: visible;
     z-index: var(--z-toast);
     display: flex;
     flex-direction: column;

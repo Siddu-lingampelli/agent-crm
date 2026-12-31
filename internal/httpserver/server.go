@@ -253,7 +253,7 @@ func (s *Server) Handler() http.Handler {
 	// Create a combined handler that checks public routes first, then protected, then static
 	combined := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Check if the request matches any public route pattern
-		_, pattern := s.publicMux.Handler(r)
+		pubHandler, pattern := s.publicMux.Handler(r)
 		if pattern != "" {
 			metrics.SetRoutePattern(r.Context(), pattern)
 			s.publicMux.ServeHTTP(w, r)
@@ -261,10 +261,22 @@ func (s *Server) Handler() http.Handler {
 		}
 
 		// Check if the request matches any protected route pattern
-		_, protectedPattern := s.mux.Handler(r)
+		protHandler, protectedPattern := s.mux.Handler(r)
 		if protectedPattern != "" {
 			metrics.SetRoutePattern(r.Context(), protectedPattern)
 			protectedHandler.ServeHTTP(w, r)
+			return
+		}
+
+		// Method-qualified routes return a 405 handler with pattern == ""; preserve 405 instead of falling through to 404/SPA.
+		if isMethodMismatch(pubHandler) {
+			metrics.SetRoutePattern(r.Context(), "method_not_allowed")
+			pubHandler.ServeHTTP(w, r)
+			return
+		}
+		if isMethodMismatch(protHandler) {
+			metrics.SetRoutePattern(r.Context(), "method_not_allowed")
+			protHandler.ServeHTTP(w, r)
 			return
 		}
 
@@ -287,6 +299,29 @@ func (s *Server) Handler() http.Handler {
 	// including CORS preflights for protected endpoints.
 	return s.publicMiddleware(combined)
 }
+
+func isMethodMismatch(h http.Handler) bool {
+	if h == nil {
+		return false
+	}
+	rec := &statusProbeWriter{}
+	h.ServeHTTP(rec, &http.Request{})
+	return rec.status == http.StatusMethodNotAllowed
+}
+
+type statusProbeWriter struct {
+	header http.Header
+	status int
+}
+
+func (w *statusProbeWriter) Header() http.Header {
+	if w.header == nil {
+		w.header = make(http.Header)
+	}
+	return w.header
+}
+func (w *statusProbeWriter) WriteHeader(code int)      { w.status = code }
+func (w *statusProbeWriter) Write(p []byte) (int, error) { return len(p), nil }
 
 // Shutdown is a no-op placeholder; graceful shutdown is handled by App.
 func (s *Server) Shutdown(ctx context.Context) {}

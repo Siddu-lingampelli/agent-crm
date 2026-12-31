@@ -159,10 +159,12 @@ This produces `bin/crm` (or `bin/crm.exe` on Windows). Run it with your producti
    - `CRM_SECURITY_CORS_ORIGINS` (matching your frontend origin)
    - `CRM_SECURITY_ADMIN_EMAILS` (comma-separated operator emails)
 
-3. **Start the stack** (CRM + Nginx):
+3. **Start the stack** (CRM only — add `--profile nginx` to include bundled Nginx):
 
    ```sh
    docker compose up -d
+   # Or with bundled Nginx:
+   # docker compose --profile nginx up -d
    ```
 
    To also start **Prometheus** (`127.0.0.1:9090`) and **Grafana** (`127.0.0.1:3000`):
@@ -274,8 +276,9 @@ make migrate     # Apply migrations to a scratch DB and run PRAGMA integrity_che
 ├── api/openapi/         # OpenAPI specification (openapi.yaml)
 ├── cmd/
 │   ├── crm/             # Main application entrypoint
-│   └── imapstub/        # Local IMAP stub for testing
-├── db/migrations/       # Goose SQLite migrations (00001–00016)
+│   ├── imapstub/        # Local IMAP stub for testing
+│   └── updater/         # Host-side one-click updater daemon
+├── db/migrations/       # Goose SQLite migrations (00001–00018)
 ├── docs/                # User, Admin, Developer, API, and UI guides
 ├── internal/
 │   ├── app/             # Application wiring, routing, pipelines

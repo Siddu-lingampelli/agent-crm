@@ -160,13 +160,14 @@ func (r *AgentRepository) Restore(ctx context.Context, id string) error {
 	return nil
 }
 
-// Delete permanently deletes an agent and its API keys.
+// Delete permanently deletes an agent; api_keys are removed via ON DELETE CASCADE.
 func (r *AgentRepository) Delete(ctx context.Context, id string) error {
-	if _, err := r.db.ExecContext(ctx, "DELETE FROM api_keys WHERE agent_id = ?", id); err != nil {
-		return fmt.Errorf("delete agent api keys: %w", err)
-	}
-	if _, err := r.db.ExecContext(ctx, "DELETE FROM agents WHERE id = ?", id); err != nil {
+	res, err := r.db.ExecContext(ctx, "DELETE FROM agents WHERE id = ?", id)
+	if err != nil {
 		return fmt.Errorf("delete agent: %w", err)
+	}
+	if n, err := res.RowsAffected(); err == nil && n == 0 {
+		return fmt.Errorf("not found")
 	}
 	return nil
 }

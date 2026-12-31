@@ -30,9 +30,6 @@ data:
   CRM_HTTP_SHUTDOWN_TIMEOUT: "10s"
   CRM_LOG_FORMAT: "json"
   CRM_LOG_LEVEL: "info"
-  CRM_SERVER_VERSION: "${VERSION}"
-  CRM_BUILD_ID: "${BUILD_ID}"
-  CRM_GIT_SHA: "${GIT_SHA}"
   CRM_ENV: "production"
   CRM_JOBS_WORKERS: "8"
   CRM_JOBS_QUEUE_SIZE: "256"
@@ -147,9 +144,6 @@ spec:
                 name: crm-config
             - secretRef:
                 name: crm-secrets
-          env:
-            - name: VERSION
-              value: "${VERSION}"
           resources:
             requests:
               memory: "256Mi"

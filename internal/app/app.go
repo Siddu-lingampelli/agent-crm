@@ -7,11 +7,8 @@ package app
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"log/slog"
-	"net"
 	"net/http"
 	"os"
 	"strings"
@@ -258,8 +255,10 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	// check be satisfied by an attacker.
 	webhookSvc.SetEncryptionKey(os.Getenv("CRM_ENCRYPTION_KEY"))
 	allowedCIDRs := append(append([]string{}, cfg.Security.SSRFAllowedCIDRs...), cfg.Security.HTTPClientAllowedCIDRs...)
+	emailSvc.SetAllowedCIDRs(allowedCIDRs)
 	integrationSvc.SetAllowedCIDRs(allowedCIDRs)
 	webhookSvc.SetNetworkPolicy(allowedCIDRs, cfg.Security.HTTPClientTimeout, cfg.Security.HTTPClientMaxResponseSize)
+	integrationSvc.SetEncryptionKey(os.Getenv("CRM_ENCRYPTION_KEY"))
 
 	adminRepo := repository.NewAdminRepository(database.SQL())
 	mailSvc.SetSettingsRepo(adminRepo)
@@ -609,6 +608,7 @@ func (a *App) registerRoutes(srv *httpserver.Server) {
 		}
 	})
 	srv.HandleFunc("/api/v1/mail/oauth/connect", a.mailHandler.BeginOAuthConnect)
+	srv.HandleFunc("/api/v1/mail/oauth/start", a.mailHandler.StartOAuthHandoff)
 	srv.HandleFuncNoAuth("/api/v1/mail/oauth/callback", a.mailHandler.OAuthCallback)
 	srv.HandleFunc("/api/v1/mail/connections", a.mailHandler.ListConnections)
 	srv.HandleFunc("/api/v1/mail/connections/create", a.mailHandler.CreateConnection)
@@ -865,20 +865,10 @@ func (a *App) handleWebhook(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// remotePeerIP returns the socket peer address of a request, ignoring
-// forwarding headers. Used for audit attribution, where a client-supplied
-// X-Forwarded-For would otherwise be forgeable.
-func remotePeerIP(r *http.Request) string {
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		return strings.Trim(r.RemoteAddr, "[]")
+func (a *App) allowOAuthToken(key string) bool {
+	if strings.TrimSpace(key) == "" {
+		return false
 	}
-	return strings.Trim(host, "[]")
-}
-
-func (a *App) allowOAuthToken(token string) bool {
-	sum := sha256.Sum256([]byte(token))
-	key := hex.EncodeToString(sum[:16])
 	now := time.Now()
 	a.oauthLimitMu.Lock()
 	defer a.oauthLimitMu.Unlock()
@@ -922,13 +912,14 @@ func (a *App) handleMCP(w http.ResponseWriter, r *http.Request) {
 		token := parts[1]
 		if httpserver.IsJWT(token) && a.oauthSvc != nil {
 			// OAuth 2.1 JWT access token (RFC 9068)
-			actx, err := a.oauthSvc.ValidateAccessToken(r.Context(), token)
+			actx, clientID, err := a.oauthSvc.ValidateAccessTokenWithClient(r.Context(), token)
 			if err != nil {
 				w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token", error_description="invalid or expired token"`)
 				jsonutil.Error(w, http.StatusUnauthorized, "unauthorized", "invalid or expired token")
 				return
 			}
-			if !a.allowOAuthToken(token) {
+			rateKey := actx.WorkspaceID + ":" + clientID + ":" + actx.ActorID
+			if !a.allowOAuthToken(rateKey) {
 				w.Header().Set("Retry-After", "60")
 				jsonutil.Error(w, http.StatusTooManyRequests, "rate_limited", "rate limit exceeded")
 				return
@@ -951,9 +942,8 @@ func (a *App) handleMCP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	r = r.WithContext(auth.WithAuth(r.Context(), actor))
-	// Give the MCP audit trail the socket peer address, so it does not fall back
-	// to the caller-controlled X-Forwarded-For header.
-	if peer := remotePeerIP(r); peer != "" {
+	// Record trusted client IP (ignoring forged X-Forwarded-For unless peer is in TrustedProxies).
+	if peer := security.ClientIP(r, a.cfg.Security.TrustedProxies); peer != "" {
 		r = r.WithContext(mcp.WithPeerIP(r.Context(), peer))
 	}
 	if a.mcpServer != nil {

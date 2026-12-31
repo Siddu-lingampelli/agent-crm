@@ -82,6 +82,8 @@ export function AgentConsolePage() {
   const logId = useRef(1);
   const connectRunId = useRef(0);
   const connectingRef = useRef(false);
+  const selectedToolNameRef = useRef<string | null>(null);
+  useEffect(() => { selectedToolNameRef.current = selectedTool?.name ?? null; }, [selectedTool?.name]);
   const protocolRef = useRef(MCP_PROTOCOL);
   const mounted = useRef(true);
   const requests = useRef(new Set<AbortController>());
@@ -137,13 +139,14 @@ export function AgentConsolePage() {
     } while (cursor);
     const unique = [...new Map(found.map(tool => [tool.name, tool])).values()].sort((a, b) => a.name.localeCompare(b.name));
     if (mounted.current) {
+      const prevName = selectedToolNameRef.current;
       setTools(unique);
-      const selection = unique.find(tool => tool.name === selectedTool?.name) || unique.find(tool => tool.name === 'companies.list') || unique.find(isReadTool) || unique[0] || null;
+      const selection = unique.find(tool => tool.name === prevName) || unique.find(tool => tool.name === 'companies.list') || unique.find(isReadTool) || unique[0] || null;
       setSelectedTool(selection);
-      if (selection && selection.name !== selectedTool?.name) setArgs(exampleArguments(selection));
+      if (selection && selection.name !== prevName) setArgs(exampleArguments(selection));
     }
     return unique.length;
-  }, [request, selectedTool?.name]);
+  }, [request]);
   const connect = useCallback(async () => {
     if (connectingRef.current) return;
     connectingRef.current = true;
@@ -176,7 +179,9 @@ export function AgentConsolePage() {
     return () => {
       connectingRef.current = false;
     };
-  }, [connect]);
+    // Auto-connect once on mount; manual Connect/Disconnect buttons control subsequent calls.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const refreshCatalog = async () => {
     if (busy || !connected) return;
     setOperation('catalog'); setError('');

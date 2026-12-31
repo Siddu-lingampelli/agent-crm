@@ -162,6 +162,9 @@ func (s *Service) ListAgents(ctx context.Context, actor permissions.AuthContext,
 }
 
 func (s *Service) UpdateAgent(ctx context.Context, actor permissions.AuthContext, id string, in UpdateAgentInput) (*model.Agent, error) {
+	if actor.ActorType != "user" {
+		return nil, permissions.ErrScopeDenied
+	}
 	if err := permissions.Authorize(actor, "agents:write"); err != nil {
 		return nil, err
 	}
@@ -204,6 +207,9 @@ func (s *Service) UpdateAgent(ctx context.Context, actor permissions.AuthContext
 }
 
 func (s *Service) ArchiveAgent(ctx context.Context, actor permissions.AuthContext, id string) error {
+	if actor.ActorType != "user" {
+		return permissions.ErrScopeDenied
+	}
 	if err := permissions.Authorize(actor, "agents:write"); err != nil {
 		return err
 	}
@@ -222,6 +228,9 @@ func (s *Service) ArchiveAgent(ctx context.Context, actor permissions.AuthContex
 }
 
 func (s *Service) DeleteAgent(ctx context.Context, actor permissions.AuthContext, id string) error {
+	if actor.ActorType != "user" {
+		return permissions.ErrScopeDenied
+	}
 	if err := permissions.Authorize(actor, "agents:write"); err != nil {
 		return err
 	}
@@ -240,6 +249,9 @@ func (s *Service) DeleteAgent(ctx context.Context, actor permissions.AuthContext
 }
 
 func (s *Service) RestoreAgent(ctx context.Context, actor permissions.AuthContext, id string) error {
+	if actor.ActorType != "user" {
+		return permissions.ErrScopeDenied
+	}
 	if err := permissions.Authorize(actor, "agents:write"); err != nil {
 		return err
 	}
@@ -580,6 +592,9 @@ func validateGrant(actor permissions.AuthContext, scopes []string, rateLimit *in
 }
 
 func (s *Service) RevokeApiKey(ctx context.Context, actor permissions.AuthContext, id string) error {
+	if actor.ActorType != "user" {
+		return permissions.ErrScopeDenied
+	}
 	if err := permissions.Authorize(actor, "agents:write"); err != nil {
 		return err
 	}

@@ -203,12 +203,12 @@ function ComposeEditor({
           </FormField>
 
           <FormField label="Message" error={errors.body} required>
-            <Textarea value={fields.body} onChange={(e) => update('body', e.target.value)} placeholder="Write your message..." rows={7} disabled={saving} />
+            <Textarea value={fields.body} onChange={(e) => update('body', e.target.value)} placeholder="Write your message..." rows={7} disabled={saving || Boolean(approvedDraftId)} />
           </FormField>
 
           {!isTemplate && (
             <FormField label="Video mail link (optional)" error={errors.video_url} helpText="Embeds a Loom, YouTube, Vimeo, or MP4 video card.">
-              <Input value={fields.video_url} onChange={(e) => update('video_url', e.target.value)} placeholder="https://www.loom.com/share/..." disabled={saving} />
+              <Input value={fields.video_url} onChange={(e) => update('video_url', e.target.value)} placeholder="https://www.loom.com/share/..." disabled={saving || Boolean(approvedDraftId)} />
             </FormField>
           )}
 
@@ -218,15 +218,15 @@ function ComposeEditor({
               {!isTemplate && (
                 <>
                   <FormField label="Cc">
-                    <Input value={fields.cc} onChange={(e) => update('cc', e.target.value)} disabled={saving} />
+                    <Input value={fields.cc} onChange={(e) => update('cc', e.target.value)} disabled={saving || Boolean(approvedDraftId)} />
                   </FormField>
                   <FormField label="Bcc">
-                    <Input value={fields.bcc} onChange={(e) => update('bcc', e.target.value)} disabled={saving} />
+                    <Input value={fields.bcc} onChange={(e) => update('bcc', e.target.value)} disabled={saving || Boolean(approvedDraftId)} />
                   </FormField>
                 </>
               )}
               <FormField label="HTML message (optional)">
-                <Textarea value={fields.body_html} onChange={(e) => update('body_html', e.target.value)} rows={4} className="au-code-input" disabled={saving} />
+                <Textarea value={fields.body_html} onChange={(e) => update('body_html', e.target.value)} rows={4} className="au-code-input" disabled={saving || Boolean(approvedDraftId)} />
               </FormField>
               {!isTemplate && (
                 <>

@@ -35,6 +35,18 @@ func openTestDB(t *testing.T) *sql.DB {
 	if _, err := db.Exec(`CREATE TABLE IF NOT EXISTS emails (id TEXT PRIMARY KEY);`); err != nil {
 		t.Fatal(err)
 	}
+	// contacts table needed for polymorphic inbound reference validation
+	if _, err := db.Exec(`CREATE TABLE IF NOT EXISTS contacts (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		first_name TEXT NOT NULL,
+		status TEXT NOT NULL,
+		archived_at TEXT,
+		created_at TEXT NOT NULL,
+		updated_at TEXT NOT NULL
+	);`); err != nil {
+		t.Fatal(err)
+	}
 	migration, err := os.ReadFile("../../../db/migrations/00012_mail_connections_inbox_tracking.sql")
 	if err != nil {
 		t.Fatal(err)
@@ -54,6 +66,9 @@ func openTestDB(t *testing.T) *sql.DB {
 		if _, err := db.Exec(s); err != nil {
 			t.Fatalf("exec migration stmt: %v\n%s", err, s)
 		}
+	}
+	if _, err := db.Exec(`ALTER TABLE mail_oauth_states ADD COLUMN code_verifier_sealed TEXT NOT NULL DEFAULT '';`); err != nil {
+		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
 	return db
@@ -294,6 +309,10 @@ func TestInboundListAndFlags(t *testing.T) {
 	if page.Total != 1 || page.Items[0].ID != m.ID {
 		t.Fatalf("list failed: %+v", page)
 	}
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	if _, err := db.Exec(`INSERT INTO contacts (id, workspace_id, first_name, status, created_at, updated_at) VALUES ('c9', 'ws1', 'Alice', 'active', ?, ?)`, now, now); err != nil {
+		t.Fatal(err)
+	}
 	read := true
 	upd, err := svc.UpdateInboundFlags(ctx, testActor(), m.ID, UpdateInboundFlagsInput{IsRead: &read, RelatedType: "contact", RelatedID: "c9"})
 	if err != nil {
@@ -357,4 +376,48 @@ func insertInbound(t *testing.T, repo *repository.MailRepository, connID string,
 		t.Fatalf("duplicate insert should be ignored: %v %v", dup, err)
 	}
 	return m
+}
+
+func TestUpdateConnectionTargetChangeGuards(t *testing.T) {
+	db := openTestDB(t)
+	svc := newTestService(t, db)
+	ctx := context.Background()
+	c, err := svc.CreateConnection(ctx, testActor(), CreateConnectionInput{
+		Name: "n", EmailAddress: "me@example.com", IMAPHost: "imap.old.example.com",
+		Username: "me@example.com", Password: "pw1",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.UpdateConnection(ctx, testActor(), c.ID, UpdateConnectionInput{IMAPHost: "imap.evil.example.com"}); err == nil {
+		t.Fatal("expected password re-entry requirement when changing IMAP host")
+	}
+	if _, err := svc.UpdateConnection(ctx, testActor(), c.ID, UpdateConnectionInput{Username: "other@example.com"}); err == nil {
+		t.Fatal("expected password re-entry requirement when changing username")
+	}
+	// Switching to OAuth blocks changing host/port/username without password.
+	oauthConn := &model.MailConnection{
+		ID: "conn-oauth-guard", WorkspaceID: "ws1", Name: "g", Provider: "gmail",
+		EmailAddress: "me@example.com", IMAPHost: "imap.gmail.com", IMAPPort: 993,
+		UseTLS: true, Username: "me@example.com", AuthMode: "oauth", OAuthProvider: "google",
+		Mailbox: "INBOX", Enabled: true, PollIntervalSecs: 60, CreatedBy: "u1",
+		CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC(),
+	}
+	if err := svc.repo.CreateConnection(ctx, oauthConn); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.UpdateConnection(ctx, testActor(), oauthConn.ID, UpdateConnectionInput{IMAPPort: 994}); err == nil {
+		t.Fatal("expected OAuth connection to reject port change without password")
+	}
+}
+
+func TestTrackingBaseURLTrimsTrailingSlash(t *testing.T) {
+	db := openTestDB(t)
+	svc := New(repository.NewMailRepository(db), nil, nil, Config{
+		TrackingBaseURL: "https://crm.example.com///",
+		EncryptionKey:   testKey,
+	}, slog.Default())
+	if got := svc.TrackingPixelURL("tok"); got != "https://crm.example.com/t/o/tok.gif" {
+		t.Fatalf("expected trimmed trailing slash, got %q", got)
+	}
 }

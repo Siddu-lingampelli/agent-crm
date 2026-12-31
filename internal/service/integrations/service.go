@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
-	"os"
 	"strings"
 	"time"
 
@@ -20,13 +19,17 @@ import (
 
 // Service provides integrations business logic.
 type Service struct {
-	repo         *repository.IntegrationRepository
-	log          *slog.Logger
-	allowedCIDRs []string
+	repo          *repository.IntegrationRepository
+	log           *slog.Logger
+	allowedCIDRs  []string
+	encryptionKey string
 }
 
 // SetAllowedCIDRs configures SSRF-allowlisted CIDRs for integration URL validation.
 func (s *Service) SetAllowedCIDRs(cidrs []string) { s.allowedCIDRs = cidrs }
+
+// SetEncryptionKey configures the hex key used to seal integration credentials.
+func (s *Service) SetEncryptionKey(key string) { s.encryptionKey = strings.TrimSpace(key) }
 
 // New returns an integrations service.
 func New(repo *repository.IntegrationRepository, log *slog.Logger) *Service {
@@ -209,7 +212,7 @@ func (s *Service) UpdateCredentials(ctx context.Context, actor permissions.AuthC
 		return fmt.Errorf("not found")
 	}
 
-	sealed, err := security.SealCredentials(credentials, os.Getenv("CRM_ENCRYPTION_KEY"))
+	sealed, err := security.SealCredentials(credentials, s.encryptionKey)
 	if err != nil {
 		return err
 	}

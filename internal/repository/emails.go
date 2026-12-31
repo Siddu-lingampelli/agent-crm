@@ -209,7 +209,7 @@ func (r *EmailRepository) ListTemplates(ctx context.Context, workspaceID string)
 	}
 	defer rows.Close()
 
-	var templates []model.EmailTemplate
+	templates := []model.EmailTemplate{}
 	for rows.Next() {
 		t, err := scanEmailTemplateRows(rows)
 		if err != nil {

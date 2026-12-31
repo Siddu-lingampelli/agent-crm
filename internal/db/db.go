@@ -82,6 +82,17 @@ func Open(ctx context.Context, cfg Config, log *slog.Logger) (*DB, error) {
 		cfg.BusyTimeout = 5 * time.Second
 	}
 
+	if cfg.Path == ":memory:" || strings.HasPrefix(cfg.Path, "file::memory:") {
+		// Keep in-memory DBs distinct instead of opening a literal file named ":memory:".
+		dbURI := url.URL{Scheme: "file", Path: ":memory:", RawQuery: "mode=memory&cache=shared&_txlock=immediate&_pragma=foreign_keys(1)&_pragma=trusted_schema(OFF)"}
+		sqlDB, err := sql.Open("sqlite", dbURI.String())
+		if err != nil {
+			return nil, fmt.Errorf("open memory database: %w", err)
+		}
+		sqlDB.SetMaxOpenConns(1)
+		sqlDB.SetMaxIdleConns(1)
+		return &DB{sql: sqlDB, dsn: dbURI.String()}, nil
+	}
 	// Ensure the parent directory exists. Without this, sqlite reports a
 	// misleading "out of memory" error instead of "no such directory".
 	if dir := filepath.Dir(cfg.Path); dir != "" && dir != "." {
@@ -152,6 +163,7 @@ func Open(ctx context.Context, cfg Config, log *slog.Logger) (*DB, error) {
 		"_txlock=immediate",
 		fmt.Sprintf("_pragma=busy_timeout(%d)", cfg.BusyTimeout.Milliseconds()),
 		"_pragma=foreign_keys(1)",
+		"_pragma=trusted_schema(OFF)",
 	}
 
 	if cfg.PRAGMASynchronous != "" {

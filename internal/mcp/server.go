@@ -239,8 +239,8 @@ func isMutatingMCPTool(name string) bool {
 }
 
 func extractMCPResource(tool string, rawParams any) (resourceType, resourceID string) {
-	if i := strings.IndexByte(tool, '.'); i > 0 {
-		resourceType = tool[:i]
+	if idx := strings.LastIndexByte(tool, '.'); idx > 0 {
+		resourceType = tool[:idx]
 	} else {
 		resourceType = tool
 	}
@@ -263,6 +263,33 @@ func extractMCPResource(tool string, rawParams any) (resourceType, resourceID st
 		}
 	}
 	return resourceType, resourceID
+}
+
+func extractCreatedIDFromResult(res mcp.Result) string {
+	cr, ok := res.(*mcp.CallToolResult)
+	if !ok || cr == nil || cr.StructuredContent == nil {
+		return ""
+	}
+	m, ok := cr.StructuredContent.(map[string]any)
+	if !ok {
+		return ""
+	}
+	if id, ok := m["id"].(string); ok && id != "" {
+		return id
+	}
+	for _, key := range []string{"company", "contact", "lead", "deal", "task", "project", "email", "template", "event", "workflow", "execution", "integration", "webhook", "connection", "pipeline"} {
+		if raw, exists := m[key]; exists && raw != nil {
+			if b, err := json.Marshal(raw); err == nil {
+				var probe struct {
+					ID string `json:"id"`
+				}
+				if json.Unmarshal(b, &probe) == nil && probe.ID != "" {
+					return probe.ID
+				}
+			}
+		}
+	}
+	return ""
 }
 
 // NewServer creates and configures the MCP server with all CRM tools.
@@ -355,6 +382,9 @@ func NewServer(tools *CRMTools, inst *Instrumentation) *Server {
 				}
 				if inst.AuditRepo != nil && isMutatingMCPTool(tool) && actor.WorkspaceID != "" {
 					resType, resID := extractMCPResource(tool, req.GetParams())
+					if resID == "" && status == "ok" {
+						resID = extractCreatedIDFromResult(res)
+					}
 					summary := map[string]string{"tool": tool, "status": status}
 					if errMsg != "" {
 						summary["error"] = logging.Redact(errMsg)

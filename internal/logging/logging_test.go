@@ -21,3 +21,13 @@ func TestRedactAttrHandlesNonStringAndErrors(t *testing.T) {
 		t.Fatalf("expected %q in redacted error attr, got %q", Redacted, errAttr.Value.String())
 	}
 }
+
+func TestRedactCoversTokensSealedAndJWT(t *testing.T) {
+	raw := "cb?access_token=at123&refresh_token=rt456&client_secret=cs789&code_verifier=cv000&api_key=ak111 enc:v1:YWJjZGVmMTIzNDU2 eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ1MSJ9.c2lnbmF0dXJlMTIz"
+	got := Redact(raw)
+	for _, leak := range []string{"at123", "rt456", "cs789", "cv000", "ak111", "YWJjZGVmMTIzNDU2", "eyJhbGciOiJIUzI1NiJ9"} {
+		if strings.Contains(got, leak) {
+			t.Fatalf("secret %q leaked in %q", leak, got)
+		}
+	}
+}

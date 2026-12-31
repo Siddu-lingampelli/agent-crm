@@ -114,6 +114,9 @@ func (s *Service) Create(ctx context.Context, actor permissions.AuthContext, in 
 	if in.Status == "" {
 		in.Status = "new"
 	}
+	if strings.EqualFold(strings.TrimSpace(in.Status), "converted") {
+		return nil, &repository.ValidationError{Message: "cannot create a lead with status 'converted'; use lead conversion"}
+	}
 	if in.Priority == "" {
 		in.Priority = "normal"
 	}

@@ -10,12 +10,15 @@ EnvironmentFile=/etc/torq-updater/updater.env
 ExecStart=/usr/local/bin/torq-updater
 Restart=on-failure
 RestartSec=5s
-TimeoutStopSec=300
+TimeoutStopSec=1260
 
 # Security hardening (adjust ReadWritePaths to match UPDATER_REPO_DIR & UPDATER_STATE_DIR)
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
+ProtectHome=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictSUIDSGID=true
 ReadWritePaths=/opt/torq-crm /var/lib/torq-updater
 ReadOnlyPaths=/etc/torq-updater
 

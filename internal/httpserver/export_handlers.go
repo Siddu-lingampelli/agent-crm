@@ -65,6 +65,9 @@ func (h *ExportHandler) ExportCSV(w http.ResponseWriter, r *http.Request) {
 		jsonutil.Error(w, http.StatusInternalServerError, "internal_error", "failed to export records")
 		return
 	}
+	if len(rows) >= 100000 {
+		w.Header().Set("X-Export-Truncated", "true")
+	}
 	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=\"%s-%s.csv\"", h.svcName, time.Now().UTC().Format("20060102-150405")))
@@ -125,6 +128,17 @@ func spreadsheetSafeCSVCell(value string) string {
 	return value
 }
 
+// unescapeSpreadsheetCSVCell strips the single-quote formula guard added by ExportCSV.
+func unescapeSpreadsheetCSVCell(value string) string {
+	if len(value) >= 2 && value[0] == '\'' {
+		trimmed := strings.TrimLeft(value[1:], " \t\r\n\v\f")
+		if trimmed != "" && (trimmed[0] == '=' || trimmed[0] == '@' || trimmed[0] == '+' || trimmed[0] == '-') {
+			return value[1:]
+		}
+	}
+	return value
+}
+
 // ImportCSV reads a CSV upload and creates each row via the service.
 func (h *ExportHandler) ImportCSV(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
@@ -136,9 +150,10 @@ func (h *ExportHandler) ImportCSV(w http.ResponseWriter, r *http.Request) {
 		jsonutil.Error(w, http.StatusForbidden, "forbidden", "import requires a human user session")
 		return
 	}
-	// Parse multipart form (max 10 MiB)
+	// Parse multipart form with explicit HTTP body cap (max 25 MiB).
+	r.Body = http.MaxBytesReader(w, r.Body, 25<<20)
 	if err := r.ParseMultipartForm(10 << 20); err != nil {
-		jsonutil.Error(w, http.StatusBadRequest, "invalid_body", "multipart form parse failed")
+		jsonutil.Error(w, http.StatusBadRequest, "invalid_body", "multipart form parse failed (max 25 MiB)")
 		return
 	}
 	file, header, err := r.FormFile("file")
@@ -210,8 +225,9 @@ func (h *ExportHandler) ImportCSV(w http.ResponseWriter, r *http.Request) {
 		blank := true
 		for i, field := range headerFields {
 			if i < len(record) {
-				row[field] = record[i]
-				if strings.TrimSpace(record[i]) != "" {
+				cleaned := unescapeSpreadsheetCSVCell(record[i])
+				row[field] = cleaned
+				if strings.TrimSpace(cleaned) != "" {
 					blank = false
 				}
 			}
@@ -429,11 +445,10 @@ func NewTasksExportHandler(taskSvc *tasks.Service) *ExportHandler {
 				RelatedType: getString(row, "related_type"),
 				RelatedID:   getString(row, "related_id"),
 				ProjectID:   getString(row, "project_id"),
-				CreatedBy:   getString(row, "created_by"),
 			})
 			return err
 		},
-		[]string{"title", "description", "status", "priority", "due_date", "assignee_id", "related_type", "related_id", "project_id", "created_by"},
+		[]string{"title", "description", "status", "priority", "due_date", "assignee_id", "related_type", "related_id", "project_id"},
 	)
 }
 

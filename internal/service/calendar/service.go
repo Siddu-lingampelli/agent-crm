@@ -144,6 +144,8 @@ type UpdateInput struct {
 	Location    *string  `json:"location,omitempty"`
 	MeetingURL  *string  `json:"meeting_url,omitempty"`
 	AttendeeIDs []string `json:"attendee_ids,omitempty"`
+	RelatedType *string  `json:"related_type,omitempty"`
+	RelatedID   *string  `json:"related_id,omitempty"`
 	Status      *string  `json:"status,omitempty"`
 }
 
@@ -217,6 +219,12 @@ func applyUpdate(event *model.CalendarEvent, in UpdateInput) {
 	}
 	if in.AttendeeIDs != nil {
 		event.AttendeeIDs = in.AttendeeIDs
+	}
+	if in.RelatedType != nil {
+		event.RelatedType = strings.TrimSpace(*in.RelatedType)
+	}
+	if in.RelatedID != nil {
+		event.RelatedID = strings.TrimSpace(*in.RelatedID)
 	}
 	if in.Status != nil {
 		event.Status = *in.Status

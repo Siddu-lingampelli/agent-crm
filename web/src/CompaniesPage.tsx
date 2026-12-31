@@ -127,7 +127,7 @@ export function CompaniesPage() {
       });
       if (sequence !== requestSequence.current) return;
       if (page > Math.max(1, Math.ceil(response.total / pageSize))) { setPage(Math.max(1, Math.ceil(response.total / pageSize))); return; }
-      setCompanies(response.items);
+      setCompanies(response.items ?? []);
       setTotal(response.total);
     } catch {
       if (sequence !== requestSequence.current) return;
@@ -323,7 +323,7 @@ export function CompaniesPage() {
               <button type="button" className="hs-import-upload" onClick={handleImportUpload} disabled={importing}>
                 {importing ? <Loader2 size={12} className="loading-spinner" /> : 'Upload CSV'}
               </button>
-              <button type="button" className="hs-icon-dismiss" aria-label="Cancel file" onClick={() => setImportFile(null)}>
+              <button type="button" className="hs-icon-dismiss" aria-label="Cancel file" onClick={() => { setImportFile(null); if (fileInputRef.current) fileInputRef.current.value = ''; }}>
                 <X size={13} />
               </button>
             </div>

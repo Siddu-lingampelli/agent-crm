@@ -86,7 +86,7 @@ func (r *IntegrationRepository) List(ctx context.Context, opts IntegrationListOp
 	}
 	defer rows.Close()
 
-	var integrations []model.Integration
+	integrations := []model.Integration{}
 	for rows.Next() {
 		item, err := scanIntegrationRows(rows)
 		if err != nil {
@@ -128,7 +128,7 @@ func (r *IntegrationRepository) Archive(ctx context.Context, id string, now stri
 // UpdateCredentials updates encrypted credentials for an integration.
 func (r *IntegrationRepository) UpdateCredentials(ctx context.Context, id string, credentials string) error {
 	_, err := r.db.ExecContext(ctx,
-		`UPDATE integrations SET credentials = ?, updated_at = datetime('now') WHERE id = ?`, credentials, id)
+		`UPDATE integrations SET credentials = ?, updated_at = ? WHERE id = ?`, credentials, time.Now().UTC().Format(time.RFC3339Nano), id)
 	if err != nil {
 		return fmt.Errorf("update credentials: %w", err)
 	}
@@ -138,7 +138,7 @@ func (r *IntegrationRepository) UpdateCredentials(ctx context.Context, id string
 // UpdateLastSync updates the last sync time and error.
 func (r *IntegrationRepository) UpdateLastSync(ctx context.Context, id string, lastSyncAt string, lastError string) error {
 	_, err := r.db.ExecContext(ctx,
-		`UPDATE integrations SET last_sync_at = ?, last_error = ?, updated_at = datetime('now') WHERE id = ?`, lastSyncAt, lastError, id)
+		`UPDATE integrations SET last_sync_at = ?, last_error = ?, updated_at = ? WHERE id = ?`, lastSyncAt, lastError, time.Now().UTC().Format(time.RFC3339Nano), id)
 	if err != nil {
 		return fmt.Errorf("update last sync: %w", err)
 	}
@@ -155,8 +155,9 @@ func integrationFilters(opts IntegrationListOptions) (string, []any) {
 	}
 
 	if query := strings.TrimSpace(opts.Query); query != "" {
-		conditions = append(conditions, "(name LIKE ? OR provider LIKE ?)")
-		args = append(args, "%"+query+"%", "%"+query+"%")
+		like := "%" + escapeLike(query) + "%"
+		conditions = append(conditions, `(name LIKE ? ESCAPE '\' OR provider LIKE ? ESCAPE '\')`)
+		args = append(args, like, like)
 	}
 
 	if opts.Provider != "" {

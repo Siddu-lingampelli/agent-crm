@@ -410,6 +410,9 @@ function InboundReader({
             onClick={() => {
               setReplyMode('reply');
               setReplyTo(message.from_addr);
+              setReplyText('');
+              setReplyDraftId('');
+              setApprovedReplyId('');
             }}
           >
             <Reply size={14} />

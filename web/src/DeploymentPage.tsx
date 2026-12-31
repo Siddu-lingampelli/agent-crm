@@ -180,11 +180,16 @@ export function DeploymentPage() {
   const logBoxRef = useRef<HTMLDivElement>(null);
   const prevRunningRef = useRef(false);
   const lastFinishedIdRef = useRef<string | null>(null);
+  const pollSeqRef = useRef(0);
+  const reconnectErrorsRef = useRef(0);
 
   const loadStatus = useCallback(async (incremental: boolean) => {
+    const seq = ++pollSeqRef.current;
     const since = incremental ? nextSinceRef.current : 0;
     try {
       const data = await api.get<DeploymentStatus>('/admin/deployment/status', { params: { since } });
+      if (seq !== pollSeqRef.current) return;
+      reconnectErrorsRef.current = 0;
       setStatus(data);
       setError('');
       setReconnecting(false);
@@ -217,14 +222,18 @@ export function DeploymentPage() {
       }
       prevRunningRef.current = Boolean(data.running);
     } catch (err) {
-      // During step 5 (container restart), the CRM backend drops briefly; keep polling cleanly.
-      if (prevRunningRef.current) {
+      if (seq !== pollSeqRef.current) return;
+      const transient = !(err instanceof ApiError) || err.status === 502 || err.status === 503 || err.status === 504;
+      // During container restart, the CRM backend drops briefly; retry transient failures up to 80 polls (~2 min).
+      if (prevRunningRef.current && transient && reconnectErrorsRef.current < 80) {
+        reconnectErrorsRef.current += 1;
         setReconnecting(true);
         return;
       }
+      setReconnecting(false);
       setError(err instanceof ApiError || err instanceof Error ? err.message : 'Could not load deployment status.');
     } finally {
-      setLoading(false);
+      if (seq === pollSeqRef.current) setLoading(false);
     }
   }, [toastSuccess, toastError]);
 
@@ -621,7 +630,7 @@ export function DeploymentPage() {
                     </AdminEmpty>
                   </div>
                 ) : (
-                  <div ref={logBoxRef} className="ap-log-box" role="log" aria-live="polite" tabIndex={0}>
+                  <div ref={logBoxRef} className="ap-log-box" role="region" aria-label="Deployment logs" tabIndex={0}>
                     {logs.map((line) => (
                       <div key={line.index} className={`ap-log-line ap-log-${line.stream}`}>
                         <span className="ap-log-step">[{line.step}]</span>

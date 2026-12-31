@@ -43,8 +43,11 @@ func (h *SearchHandler) Search(w http.ResponseWriter, r *http.Request) {
 		}
 		limit = n
 	}
-	if limit <= 0 || limit > 50 {
+	if limit <= 0 {
 		limit = 10
+	}
+	if limit > 50 {
+		limit = 50
 	}
 	if query == "" {
 		jsonutil.Write(w, http.StatusOK, search.SearchResponse{Results: []search.SearchResult{}, Total: 0, Query: "", Limit: limit})

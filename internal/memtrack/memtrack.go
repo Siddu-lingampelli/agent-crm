@@ -101,10 +101,12 @@ func (mt *MemoryTracker) sample() {
 	mt.mu.Lock()
 	defer mt.mu.Unlock()
 
-	mt.samples = append(mt.samples, sample)
-	if len(mt.samples) > mt.maxSamples {
-		mt.samples = mt.samples[1:]
+	if len(mt.samples) >= mt.maxSamples {
+		copy(mt.samples, mt.samples[1:])
+		mt.samples[len(mt.samples)-1] = sample
+		return
 	}
+	mt.samples = append(mt.samples, sample)
 }
 
 // GetSamples returns all collected samples.

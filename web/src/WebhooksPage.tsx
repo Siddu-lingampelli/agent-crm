@@ -108,8 +108,15 @@ export function WebhooksPage() {
         offset: (page - 1) * pageSize,
       });
       if (seq !== reqSeqRef.current) return;
-      setWebhooks(response.items || []);
-      setTotal(response.total || 0);
+      const items = response.items || [];
+      const nextTotal = response.total || 0;
+      const maxPage = Math.max(1, Math.ceil(nextTotal / pageSize));
+      if (page > maxPage) {
+        setPage(maxPage);
+        return;
+      }
+      setWebhooks(items);
+      setTotal(nextTotal);
     } catch (err) {
       if (seq !== reqSeqRef.current) return;
       const msg = err instanceof Error ? err.message : 'Failed to load webhooks';

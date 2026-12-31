@@ -54,6 +54,14 @@ type Service struct {
 	jobPool      *jobs.Pool
 	tracker      Tracker
 	smtpResolver func(context.Context, string) (*SMTPConfig, error)
+	allowedCIDRs []string
+}
+
+// SetAllowedCIDRs configures merged SSRF-allowlisted CIDRs for SMTP dials.
+func (s *Service) SetAllowedCIDRs(cidrs []string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.allowedCIDRs = append([]string(nil), cidrs...)
 }
 
 // New returns an email service.
@@ -299,6 +307,19 @@ func (s *Service) Approve(ctx context.Context, actor permissions.AuthContext, id
 		return nil, &repository.ValidationError{Message: "email is already queued or sending"}
 	}
 
+	if s.jobPool != nil {
+		if err := s.enqueueEmail(ctx, email); err != nil {
+			email.Status = "draft"
+			email.ApprovedBy = ""
+			email.ApprovedAt = nil
+			email.UpdatedAt = time.Now().UTC()
+			revertCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+			_ = s.repo.Update(revertCtx, email)
+			cancel()
+			return nil, err
+		}
+	}
+
 	s.log.Info("email approved", "id", email.ID, "actor", actor.ActorID)
 	return email, nil
 }
@@ -349,7 +370,9 @@ func (s *Service) Send(ctx context.Context, actor permissions.AuthContext, id st
 			email.ApprovedBy = ""
 			email.ApprovedAt = nil
 			email.UpdatedAt = time.Now().UTC()
-			_ = s.repo.Update(ctx, email)
+			revertCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+			_ = s.repo.Update(revertCtx, email)
+			cancel()
 		}
 		return nil, err
 	}
@@ -390,7 +413,9 @@ func (s *Service) sendEmail(ctx context.Context, email *model.Email) {
 	email.FailedAt = nil
 	email.ErrorMessage = ""
 	email.UpdatedAt = now
-	if err := s.repo.Update(ctx, email); err != nil {
+	updateCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+	defer cancel()
+	if err := s.repo.Update(updateCtx, email); err != nil {
 		s.log.Error("failed to update email status to sent", "error", err)
 	}
 
@@ -504,7 +529,9 @@ func (s *Service) doSend(ctx context.Context, email *model.Email, cfg *SMTPConfi
 func (s *Service) markFailed(ctx context.Context, email *model.Email, errMsg string) {
 	email.RetryCount++
 	markFailedStatus(email, errMsg)
-	if err := s.repo.Update(ctx, email); err != nil {
+	updateCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+	defer cancel()
+	if err := s.repo.Update(updateCtx, email); err != nil {
 		s.log.Error("failed to update email status to failed", "error", err)
 	}
 }
@@ -514,7 +541,9 @@ func (s *Service) markFailed(ctx context.Context, email *model.Email, errMsg str
 // email remains eligible for RetryFailed once the configuration is fixed.
 func (s *Service) markConfigFailed(ctx context.Context, email *model.Email, errMsg string) {
 	markFailedStatus(email, errMsg)
-	if err := s.repo.Update(ctx, email); err != nil {
+	updateCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+	defer cancel()
+	if err := s.repo.Update(updateCtx, email); err != nil {
 		s.log.Error("failed to update email status to failed", "error", err)
 	}
 }
@@ -533,17 +562,22 @@ func (s *Service) blockPrivateSMTP() bool {
 	return os.Getenv("CRM_MAIL_ALLOW_PRIVATE_HOSTS") != "1"
 }
 
-// smtpAllowedCIDRs returns the SSRF allowlist for SMTP dials, shared with the
-// HTTP/IMAP policy via CRM_SECURITY_SSRF_ALLOWED_CIDRS.
+// smtpAllowedCIDRs returns the SSRF allowlist for SMTP dials, preferring the
+// merged allowlist injected from app config and falling back to env.
 func (s *Service) smtpAllowedCIDRs() []string {
-	raw := strings.TrimSpace(os.Getenv("CRM_SECURITY_SSRF_ALLOWED_CIDRS"))
-	if raw == "" {
-		return nil
+	s.mu.RLock()
+	injected := append([]string(nil), s.allowedCIDRs...)
+	s.mu.RUnlock()
+	if len(injected) > 0 {
+		return injected
 	}
 	var out []string
-	for part := range strings.SplitSeq(raw, ",") {
-		if cidr := strings.TrimSpace(part); cidr != "" {
-			out = append(out, cidr)
+	for _, envKey := range []string{"CRM_SECURITY_SSRF_ALLOWED_CIDRS", "CRM_SECURITY_HTTP_CLIENT_ALLOWED_CIDRS"} {
+		raw := strings.TrimSpace(os.Getenv(envKey))
+		for part := range strings.SplitSeq(raw, ",") {
+			if cidr := strings.TrimSpace(part); cidr != "" {
+				out = append(out, cidr)
+			}
 		}
 	}
 	return out

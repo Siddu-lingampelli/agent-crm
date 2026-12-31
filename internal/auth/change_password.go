@@ -56,8 +56,11 @@ func ChangePassword(ctx context.Context, database *db.DB, actor permissions.Auth
 		if _, err := tx.ExecContext(ctx, "DELETE FROM sessions WHERE user_id=? AND id<>?", actor.ActorID, sessionHash(keepToken)); err != nil {
 			return err
 		}
-		// Revoke OAuth access and refresh tokens on password change so compromised tokens stop working.
-		_, err = tx.ExecContext(ctx, "UPDATE oauth_access_tokens SET revoked_at=? WHERE user_id=? AND workspace_id=? AND revoked_at IS NULL", now, actor.ActorID, actor.WorkspaceID)
+		// Revoke OAuth access/refresh tokens and invalidate pending authorization codes on password change.
+		if _, err := tx.ExecContext(ctx, "UPDATE oauth_access_tokens SET revoked_at=? WHERE user_id=? AND workspace_id=? AND revoked_at IS NULL", now, actor.ActorID, actor.WorkspaceID); err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, "UPDATE oauth_authorization_codes SET used_at=? WHERE user_id=? AND workspace_id=? AND used_at IS NULL", now, actor.ActorID, actor.WorkspaceID)
 		return err
 	})
 }

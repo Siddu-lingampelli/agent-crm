@@ -31,12 +31,13 @@ type MailConnection struct {
 
 // MailOAuthState is a pending OAuth connect flow (CSRF state + expiry).
 type MailOAuthState struct {
-	State       string    `json:"state"`
-	WorkspaceID string    `json:"workspace_id"`
-	Provider    string    `json:"provider"`
-	CreatedBy   string    `json:"created_by"`
-	ExpiresAt   time.Time `json:"expires_at"`
-	Used        bool      `json:"used"`
+	State              string    `json:"state"`
+	WorkspaceID        string    `json:"workspace_id"`
+	Provider           string    `json:"provider"`
+	CreatedBy          string    `json:"created_by"`
+	CodeVerifierSealed string    `json:"-"`
+	ExpiresAt          time.Time `json:"expires_at"`
+	Used               bool      `json:"used"`
 }
 
 // OAuthTokens is the sealed JSON payload stored in mail_connections.oauth_sealed.

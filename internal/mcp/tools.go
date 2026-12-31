@@ -85,7 +85,7 @@ func registerProjectTools(s *mcp.Server, t *CRMTools) {
 
 // Search tools
 func registerSearchTools(s *mcp.Server, t *CRMTools) {
-	mcp.AddTool(s, &mcp.Tool{Name: "search.global", Description: "Global full-text search across all entities"}, t.searchGlobal)
+	mcp.AddTool(s, &mcp.Tool{Name: "search.global", Description: "Full-text search across companies, contacts, leads, deals, tasks, and projects"}, t.searchGlobal)
 }
 
 // Email tools
@@ -95,7 +95,7 @@ func registerEmailTools(s *mcp.Server, t *CRMTools) {
 	mcp.AddTool(s, &mcp.Tool{Name: "emails.create", Description: "Create a new email draft"}, t.createEmail)
 	mcp.AddTool(s, &mcp.Tool{Name: "emails.update", Description: "Update an email draft"}, t.updateEmail)
 	mcp.AddTool(s, &mcp.Tool{Name: "emails.delete", Description: "Delete an email draft"}, t.archiveEmail)
-	mcp.AddTool(s, &mcp.Tool{Name: "emails.approve", Description: "Approve an email for sending"}, t.approveEmail)
+	mcp.AddTool(s, &mcp.Tool{Name: "emails.approve", Description: "Approve an email draft for sending (human session only)"}, t.approveEmail)
 	mcp.AddTool(s, &mcp.Tool{Name: "emails.send", Description: "Send an email"}, t.sendEmail)
 	mcp.AddTool(s, &mcp.Tool{Name: "emails.retry", Description: "Retry failed emails"}, t.retryFailedEmails)
 	mcp.AddTool(s, &mcp.Tool{Name: "emails.templates.list", Description: "List email templates"}, t.listEmailTemplates)
@@ -131,7 +131,7 @@ func registerCalendarTools(s *mcp.Server, t *CRMTools) {
 	mcp.AddTool(s, &mcp.Tool{Name: "calendar_events.get", Description: "Get a calendar event by ID"}, t.getCalendarEvent)
 	mcp.AddTool(s, &mcp.Tool{Name: "calendar_events.create", Description: "Create a new calendar event"}, t.createCalendarEvent)
 	mcp.AddTool(s, &mcp.Tool{Name: "calendar_events.update", Description: "Update a calendar event"}, t.updateCalendarEvent)
-	mcp.AddTool(s, &mcp.Tool{Name: "calendar_events.delete", Description: "Delete a calendar event"}, t.archiveCalendarEvent)
+	mcp.AddTool(s, &mcp.Tool{Name: "calendar_events.delete", Description: "Archive (soft-delete) a calendar event"}, t.archiveCalendarEvent)
 }
 
 // Workflow tools
@@ -140,7 +140,7 @@ func registerWorkflowTools(s *mcp.Server, t *CRMTools) {
 	mcp.AddTool(s, &mcp.Tool{Name: "workflows.get", Description: "Get a workflow by ID"}, t.getWorkflow)
 	mcp.AddTool(s, &mcp.Tool{Name: "workflows.create", Description: "Create a new workflow"}, t.createWorkflow)
 	mcp.AddTool(s, &mcp.Tool{Name: "workflows.update", Description: "Update a workflow"}, t.updateWorkflow)
-	mcp.AddTool(s, &mcp.Tool{Name: "workflows.delete", Description: "Delete a workflow"}, t.archiveWorkflow)
+	mcp.AddTool(s, &mcp.Tool{Name: "workflows.delete", Description: "Archive (soft-delete) a workflow"}, t.archiveWorkflow)
 	mcp.AddTool(s, &mcp.Tool{Name: "workflows.execute", Description: "Execute a workflow"}, t.executeWorkflow)
 	mcp.AddTool(s, &mcp.Tool{Name: "workflows.executions.list", Description: "List workflow executions"}, t.listWorkflowExecutions)
 	mcp.AddTool(s, &mcp.Tool{Name: "workflows.executions.get", Description: "Get a workflow execution by ID"}, t.getWorkflowExecution)
@@ -152,7 +152,7 @@ func registerIntegrationTools(s *mcp.Server, t *CRMTools) {
 	mcp.AddTool(s, &mcp.Tool{Name: "integrations.get", Description: "Get an integration by ID"}, t.getIntegration)
 	mcp.AddTool(s, &mcp.Tool{Name: "integrations.create", Description: "Create a new integration"}, t.createIntegration)
 	mcp.AddTool(s, &mcp.Tool{Name: "integrations.update", Description: "Update an integration"}, t.updateIntegration)
-	mcp.AddTool(s, &mcp.Tool{Name: "integrations.delete", Description: "Delete an integration"}, t.archiveIntegration)
+	mcp.AddTool(s, &mcp.Tool{Name: "integrations.delete", Description: "Archive (soft-delete) an integration"}, t.archiveIntegration)
 	mcp.AddTool(s, &mcp.Tool{Name: "integrations.sync", Description: "Sync an integration"}, t.syncIntegration)
 }
 
@@ -162,14 +162,14 @@ func registerWebhookTools(s *mcp.Server, t *CRMTools) {
 	mcp.AddTool(s, &mcp.Tool{Name: "webhooks.get", Description: "Get a webhook by ID"}, t.getWebhook)
 	mcp.AddTool(s, &mcp.Tool{Name: "webhooks.create", Description: "Create a new webhook"}, t.createWebhook)
 	mcp.AddTool(s, &mcp.Tool{Name: "webhooks.update", Description: "Update a webhook"}, t.updateWebhook)
-	mcp.AddTool(s, &mcp.Tool{Name: "webhooks.delete", Description: "Delete a webhook"}, t.archiveWebhook)
+	mcp.AddTool(s, &mcp.Tool{Name: "webhooks.delete", Description: "Archive (soft-delete) a webhook"}, t.archiveWebhook)
 	mcp.AddTool(s, &mcp.Tool{Name: "webhooks.test", Description: "Test a webhook"}, t.testWebhook)
 }
 
 // Admin tools
 func registerAdminTools(s *mcp.Server, t *CRMTools) {
-	mcp.AddTool(s, &mcp.Tool{Name: "admin.audit_logs.list", Description: "List audit logs with pagination and filters"}, t.listAuditLogs)
-	mcp.AddTool(s, &mcp.Tool{Name: "admin.settings.get", Description: "Get settings for a category"}, t.getSettings)
+	mcp.AddTool(s, &mcp.Tool{Name: "admin.audit_logs.list", Description: "List audit logs with pagination and filters (operator human session only)"}, t.listAuditLogs)
+	mcp.AddTool(s, &mcp.Tool{Name: "admin.settings.get", Description: "List workspace settings, optionally filtered by category (operator human session only)"}, t.getSettings)
 	mcp.AddTool(s, &mcp.Tool{Name: "admin.settings.set", Description: "Set a setting value"}, t.setSettings)
 	mcp.AddTool(s, &mcp.Tool{Name: "admin.schema.get", Description: "Get database schema information"}, t.getSchema)
 	mcp.AddTool(s, &mcp.Tool{Name: "admin.stats.get", Description: "Get system statistics"}, t.getStats)
@@ -517,6 +517,7 @@ func (t *CRMTools) searchGlobal(ctx context.Context, req *mcp.CallToolRequest, a
 	actor := mcpAuthContext(ctx)
 	opts := search.SearchOptions{
 		Query:     args.Query,
+		Entities:  args.Entities,
 		Limit:     args.Limit,
 		Workspace: actor.WorkspaceID,
 		Actor:     actor,
@@ -525,7 +526,8 @@ func (t *CRMTools) searchGlobal(ctx context.Context, req *mcp.CallToolRequest, a
 	if err != nil {
 		return handleError(err), nil, err
 	}
-	return &mcp.CallToolResult{StructuredContent: map[string]any{"results": resp.Results}}, map[string]any{"results": resp.Results}, nil
+	out := map[string]any{"results": resp.Results, "total": resp.Total}
+	return &mcp.CallToolResult{StructuredContent: out}, out, nil
 }
 
 // Argument structs for typed handlers
@@ -587,8 +589,9 @@ type getEntityArgs struct {
 }
 
 type searchArgs struct {
-	Query string `json:"query"`
-	Limit int    `json:"limit,omitempty"`
+	Query    string   `json:"query"`
+	Entities []string `json:"entities,omitempty"`
+	Limit    int      `json:"limit,omitempty"`
 }
 
 // Helpers
@@ -894,11 +897,11 @@ func (t *CRMTools) listIntegrations(ctx context.Context, req *mcp.CallToolReques
 		Sort:        args.Sort,
 		Order:       args.Order,
 	}
-	integrationsList, err := t.integrationSvc.List(ctx, actor, in)
+	page, err := t.integrationSvc.ListPage(ctx, actor, in)
 	if err != nil {
 		return handleError(err), nil, err
 	}
-	return &mcp.CallToolResult{StructuredContent: map[string]any{"integrations": integrationsList, "total": len(integrationsList)}}, map[string]any{"integrations": integrationsList, "total": len(integrationsList)}, nil
+	return &mcp.CallToolResult{StructuredContent: map[string]any{"integrations": page.Items, "total": page.Total}}, map[string]any{"integrations": page.Items, "total": page.Total}, nil
 }
 
 func (t *CRMTools) getIntegration(ctx context.Context, req *mcp.CallToolRequest, args getEntityArgs) (*mcp.CallToolResult, map[string]any, error) {
@@ -959,11 +962,11 @@ func (t *CRMTools) listWebhooks(ctx context.Context, req *mcp.CallToolRequest, a
 		Sort:        args.Sort,
 		Order:       args.Order,
 	}
-	webhooksList, err := t.webhookSvc.List(ctx, actor, in)
+	page, err := t.webhookSvc.ListPage(ctx, actor, in)
 	if err != nil {
 		return handleError(err), nil, err
 	}
-	return &mcp.CallToolResult{StructuredContent: map[string]any{"webhooks": webhooksList, "total": len(webhooksList)}}, map[string]any{"webhooks": webhooksList, "total": len(webhooksList)}, nil
+	return &mcp.CallToolResult{StructuredContent: map[string]any{"webhooks": page.Items, "total": page.Total}}, map[string]any{"webhooks": page.Items, "total": page.Total}, nil
 }
 
 func (t *CRMTools) getWebhook(ctx context.Context, req *mcp.CallToolRequest, args getEntityArgs) (*mcp.CallToolResult, map[string]any, error) {
@@ -1217,11 +1220,12 @@ type oauthConnectArgs struct {
 
 func (t *CRMTools) beginOAuthConnect(ctx context.Context, req *mcp.CallToolRequest, args oauthConnectArgs) (*mcp.CallToolResult, map[string]any, error) {
 	actor := mcpAuthContext(ctx)
-	u, err := t.mailSvc.BeginConnect(ctx, actor, args.Provider)
+	u, err := t.mailSvc.BeginConnectHandoff(ctx, actor, args.Provider)
 	if err != nil {
 		return handleError(err), nil, err
 	}
-	return &mcp.CallToolResult{StructuredContent: map[string]any{"authorization_url": u, "provider": args.Provider}}, map[string]any{"authorization_url": u, "provider": args.Provider}, nil
+	out := map[string]any{"authorization_url": u, "provider": args.Provider, "note": "Open authorization_url in an authenticated TORQ CRM browser session to complete OAuth connection."}
+	return &mcp.CallToolResult{StructuredContent: out}, out, nil
 }
 
 type listInboundArgs struct {
@@ -1393,7 +1397,12 @@ func (t *CRMTools) listPipelines(ctx context.Context, req *mcp.CallToolRequest, 
 	if err != nil {
 		return handleError(err), nil, err
 	}
-	out := map[string]any{"pipelines": pipelines, "total": len(pipelines)}
+	items := make([]map[string]any, 0, len(pipelines))
+	for _, p := range pipelines {
+		_, stages, _ := t.pipelineRepo.Get(ctx, p.ID)
+		items = append(items, map[string]any{"pipeline": p, "stages": stages})
+	}
+	out := map[string]any{"pipelines": items, "total": len(items)}
 	return &mcp.CallToolResult{StructuredContent: out}, out, nil
 }
 
@@ -1413,7 +1422,7 @@ func (t *CRMTools) createPipeline(ctx context.Context, req *mcp.CallToolRequest,
 	now := time.Now().UTC()
 	p := &model.Pipeline{
 		WorkspaceID: actor.WorkspaceID,
-		Name:        args.Name,
+		Name:        strings.TrimSpace(args.Name),
 		CreatedAt:   now,
 		UpdatedAt:   now,
 	}
@@ -1428,8 +1437,12 @@ func (t *CRMTools) createPipeline(ctx context.Context, req *mcp.CallToolRequest,
 			return handleError(err), nil, err
 		}
 		cat := strings.ToLower(strings.TrimSpace(st.Category))
-		if cat != "won" && cat != "lost" {
+		if cat == "" {
 			cat = "open"
+		}
+		if cat != "open" && cat != "won" && cat != "lost" {
+			err := errString("stage category must be open, won, or lost")
+			return handleError(err), nil, err
 		}
 		created = append(created, model.PipelineStage{
 			Name:        strings.TrimSpace(st.Name),

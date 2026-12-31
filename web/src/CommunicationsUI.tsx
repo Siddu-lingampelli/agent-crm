@@ -55,10 +55,10 @@ export function CommunicationsHeader({
                 <button type="button" className="au-button cm-upload-button" onClick={handleImport} disabled={importing}>
                   {importing ? <Loader2 size={12} className="loading-spinner" /> : 'Upload'}
                 </button>
-                {importError && <span role="alert" className="is-error">{importError}</span>}
-                {importSuccess && <span role="status" className="is-success">{importSuccess}</span>}
               </div>
             )}
+            {importError && <span role="alert" className="cm-import-status is-error">{importError}</span>}
+            {importSuccess && <span role="status" className="cm-import-status is-success">{importSuccess}</span>}
           </>
         )}
         {children}

@@ -16,7 +16,7 @@ The `/workflows` and `/integrations` pages share a compact automation navigation
 - Search matches names and providers across the server-side result set. Provider/status filters and pagination use the same count query.
 - The provider is fixed when editing because the update endpoint does not change it. Configuration accepts a JSON object rather than silently accepting arrays or scalars.
 - Enable/disable controls use the update endpoint and wait for the server response. Credentials have a separate replacement dialog and endpoint; stored credentials are never displayed.
-- The previous unused connection-test/sync-log controls had no backing endpoints. The new page presents saved configurations and links to webhooks and the agent console.
+- Connection-test and sync-log endpoints (`/api/v1/integrations/{id}/test`, `/logs`) exist in the backend; provider adapters return `501 ErrNotConfigured` until implemented, and the page presents saved configurations honestly alongside webhooks and the agent console.
 
 ## Existing server capabilities
 

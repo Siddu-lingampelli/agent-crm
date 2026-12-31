@@ -70,15 +70,24 @@ type Service struct {
 
 	mu        sync.Mutex
 	started   bool
+	pollCtx   context.Context
 	cancel    context.CancelFunc
 	wg        sync.WaitGroup
 	connLocks map[string]*sync.Mutex
 	verifiers map[string]pkceEntry
+	handoffs  map[string]oauthHandoff
 }
 
 type pkceEntry struct {
 	verifier  string
 	expiresAt time.Time
+}
+
+type oauthHandoff struct {
+	workspaceID string
+	userID      string
+	provider    string
+	expiresAt   time.Time
 }
 
 // SetSettingsRepo attaches the workspace settings repository used for sealed mail OAuth credentials.
@@ -93,8 +102,9 @@ func New(repo *repository.MailRepository, contacts *repository.ContactRepository
 		cfg.FetchLimit = 50
 	}
 	if cfg.TrackingBaseURL == "" {
-		cfg.TrackingBaseURL = strings.TrimRight(os.Getenv("CRM_PUBLIC_URL"), "/")
+		cfg.TrackingBaseURL = os.Getenv("CRM_PUBLIC_URL")
 	}
+	cfg.TrackingBaseURL = strings.TrimRight(strings.TrimSpace(cfg.TrackingBaseURL), "/")
 	// SSRF protection on by default; CRM_MAIL_ALLOW_PRIVATE_HOSTS=1 opts out (local dev only).
 	if cfg.BlockPrivateHosts == nil {
 		b := os.Getenv("CRM_MAIL_ALLOW_PRIVATE_HOSTS") != "1"
@@ -130,12 +140,31 @@ func (s *Service) Start(ctx context.Context) {
 	}
 	s.started = true
 	ctx, cancel := context.WithCancel(ctx)
+	s.pollCtx = ctx
 	s.cancel = cancel
 	s.wg.Add(1)
 	s.mu.Unlock()
 	go func() {
 		defer s.wg.Done()
 		s.pollLoop(ctx)
+	}()
+}
+
+// TriggerWorkspaceSync runs PollWorkspace tracked by Stop()'s context and WaitGroup.
+func (s *Service) TriggerWorkspaceSync(workspaceID string, done func()) {
+	s.mu.Lock()
+	ctx := s.pollCtx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	s.wg.Add(1)
+	s.mu.Unlock()
+	go func() {
+		defer s.wg.Done()
+		if done != nil {
+			defer done()
+		}
+		s.PollWorkspace(ctx, workspaceID)
 	}()
 }
 
@@ -146,6 +175,7 @@ func (s *Service) Stop() {
 		s.cancel()
 		s.cancel = nil
 	}
+	s.pollCtx = nil
 	s.started = false
 	s.mu.Unlock()
 	s.wg.Wait()
@@ -304,12 +334,26 @@ func (s *Service) UpdateConnection(ctx context.Context, actor permissions.AuthCo
 	if err := permissions.Authorize(actor, "integrations:write"); err != nil {
 		return nil, err
 	}
+	unlock := s.lockConnection(id)
+	defer unlock()
 	c, err := s.repo.GetConnection(ctx, id)
 	if err != nil {
 		return nil, err
 	}
 	if c == nil || c.WorkspaceID != actor.WorkspaceID {
 		return nil, fmt.Errorf("not found")
+	}
+	hostChanged := in.IMAPHost != "" && !strings.EqualFold(strings.TrimSpace(in.IMAPHost), strings.TrimSpace(c.IMAPHost))
+	portChanged := in.IMAPPort != 0 && in.IMAPPort != c.IMAPPort
+	userChanged := in.Username != "" && strings.TrimSpace(in.Username) != strings.TrimSpace(c.Username)
+	targetChanged := hostChanged || portChanged || userChanged
+	if targetChanged && in.Password == "" {
+		if c.AuthMode == "oauth" {
+			return nil, &repository.ValidationError{Message: "cannot change IMAP host, port, or username on an OAuth connection; reconnect the inbox instead"}
+		}
+		if hostChanged || userChanged {
+			return nil, &repository.ValidationError{Message: "password must be re-entered when changing IMAP host or username"}
+		}
 	}
 	if in.Name != "" {
 		c.Name = in.Name
@@ -387,6 +431,8 @@ func (s *Service) TestConnection(ctx context.Context, actor permissions.AuthCont
 	if err := permissions.Authorize(actor, "integrations:write"); err != nil {
 		return err
 	}
+	unlock := s.lockConnection(id)
+	defer unlock()
 	c, err := s.repo.GetConnection(ctx, id)
 	if err != nil {
 		return err
@@ -472,6 +518,9 @@ func (s *Service) UpdateInboundFlags(ctx context.Context, actor permissions.Auth
 	if in.RelatedType != "" {
 		relatedType = in.RelatedType
 		relatedID = in.RelatedID
+		if err := s.repo.ValidateInboundReference(ctx, actor.WorkspaceID, relatedType, relatedID); err != nil {
+			return nil, err
+		}
 	}
 	return s.repo.UpdateInboundFlags(ctx, actor.WorkspaceID, id, isRead, isArchived, relatedType, relatedID)
 }
@@ -646,6 +695,7 @@ func (s *Service) SMTPConfigForWorkspace(ctx context.Context, workspaceID string
 	if err != nil {
 		return nil, fmt.Errorf("load connected inbox for outgoing mail: %w", err)
 	}
+	var oauthErr error
 	for i := range connections {
 		c := &connections[i]
 		if !c.Enabled {
@@ -664,7 +714,10 @@ func (s *Service) SMTPConfigForWorkspace(ctx context.Context, workspaceID string
 			continue
 		}
 		if c.AuthMode == "oauth" {
-			return nil, fmt.Errorf("outgoing mail for %s needs SMTP OAuth support; configure CRM_SMTP_* to send", c.EmailAddress)
+			if oauthErr == nil {
+				oauthErr = fmt.Errorf("outgoing mail for %s needs SMTP OAuth support; configure CRM_SMTP_* to send", c.EmailAddress)
+			}
+			continue
 		}
 		password, err := s.unseal(c)
 		if err != nil {
@@ -681,6 +734,9 @@ func (s *Service) SMTPConfigForWorkspace(ctx context.Context, workspaceID string
 			username = c.EmailAddress
 		}
 		return &email.SMTPConfig{Host: smtpHost, Port: port, Username: username, Password: password, From: c.EmailAddress, UseTLS: implicitTLS}, nil
+	}
+	if oauthErr != nil {
+		return nil, oauthErr
 	}
 	return nil, nil
 }

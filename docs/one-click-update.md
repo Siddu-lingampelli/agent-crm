@@ -22,7 +22,7 @@ Because `torq-updater` runs **outside** Docker, it stays alive while the `crm` c
 - **Clean tree check:** aborts before pulling if tracked files were edited on the VPS (untracked files like `.env` and Caddy configs are ignored).
 - **Build before restart:** runs `docker compose build crm` before restarting. If the build fails, the running container is untouched and the checkout reverts via `git reset --keep`.
 - **Single-service update:** runs `docker compose up -d --no-deps crm` so Caddy, networks, `.env`, and named volumes (`crm-data`) stay intact.
-- **Automatic rollback:** tags the previous running image as `crm:rollback` before restart. If `/ready` fails or volume mounts change unexpectedly, the updater re-tags and restarts the previous image and restores the checkout with `git reset --keep`.
+- **Automatic rollback:** pins the previous running image as `<UPDATER_IMAGE_NAME>:rollback` before `git merge` and `docker compose build`. If `/ready` fails or volume mounts change unexpectedly, the updater re-tags and restarts the previous image and restores the checkout with `git reset --keep`.
 - **Secret redaction:** redacts `UPDATER_TOKEN` and secret environment values from captured command output before persisting or streaming logs.
 - **Database migrations caveat:** Goose runs forward-only SQLite migrations on startup. Download a `.db` backup from **Settings → Backup & restore** before applying updates that include new migrations.
 

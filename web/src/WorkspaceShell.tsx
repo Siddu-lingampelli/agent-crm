@@ -18,17 +18,21 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
-import { api, type SearchResult } from './api';
+import { api, ApiError, type SearchResult } from './api';
 import { recordUrl } from './dashboard-data';
 import { ReleasesDialog, type ReleaseSnapshot } from './ReleasesDialog';
+import { useToastActions } from './ToastContext';
 import './Workspace.css';
 
 type NavigationItem = { name: string; href: string; icon: ReactNode };
 
 export function WorkspaceShell({ children, navigation, adminNavigation }: { children: ReactNode; navigation: NavigationItem[]; adminNavigation: NavigationItem[] }) {
   const location = useLocation();
+  const { error: toastError } = useToastActions();
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
+    try { return window.localStorage.getItem('torq-sidebar-collapsed') === 'true'; } catch { return false; }
+  });
   const [eyeProtection, setEyeProtection] = useState<boolean>(() => {
     try { return window.localStorage.getItem('torq-eye-protection') === 'true'; } catch { return false; }
   });
@@ -62,9 +66,6 @@ export function WorkspaceShell({ children, navigation, adminNavigation }: { chil
   const profileTriggerRef = useRef<HTMLButtonElement>(null);
   const profileDropdownRef = useRef<HTMLDivElement>(null);
   const previouslyOpen = useRef(false);
-  useEffect(() => {
-    try { setSidebarCollapsed(window.localStorage.getItem('torq-sidebar-collapsed') === 'true'); } catch { /* Storage may be unavailable. */ }
-  }, []);
   const pages = [...navigation, ...adminNavigation];
   const current = pages.find(page => page.href === location.pathname)?.name ?? 'Workspace';
   const accountName = user?.name || user?.email?.split('@')[0] || 'Your account';
@@ -88,14 +89,22 @@ export function WorkspaceShell({ children, navigation, adminNavigation }: { chil
     const loadReleases = () => {
       api.get<ReleaseSnapshot>('/releases').then(data => { if (active) setReleaseSnapshot(data); }).catch(() => { });
     };
+    let stopSummaryPoll = false;
     const loadSummary = () => {
+      if (stopSummaryPoll) return;
       api.get<{ update_available?: boolean }>('/admin/deployment/status', { params: { summary: 1 } })
         .then(data => {
           if (!active) return;
           setIsAdmin(true);
           setAdminUpdateAvailable(Boolean(data.update_available));
         })
-        .catch(() => { if (active) setAdminUpdateAvailable(false); });
+        .catch((err) => {
+          if (!active) return;
+          setAdminUpdateAvailable(false);
+          if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
+            stopSummaryPoll = true;
+          }
+        });
     };
     loadReleases();
     loadSummary();
@@ -216,7 +225,12 @@ export function WorkspaceShell({ children, navigation, adminNavigation }: { chil
   const signOut = async () => {
     setSigningOut(true); setError('');
     try { await api.post('/auth/logout', {}); window.location.assign('/login'); }
-    catch { setError('Could not sign out. Please try again.'); setSigningOut(false); }
+    catch {
+      const msg = 'Could not sign out. Please try again.';
+      setError(msg);
+      toastError(msg);
+      setSigningOut(false);
+    }
   };
   const hasUpdateBadge = adminUpdateAvailable || Boolean(releaseSnapshot?.update_available && isAdmin);
   const announcementRelease = releaseSnapshot?.latest_release ?? null;

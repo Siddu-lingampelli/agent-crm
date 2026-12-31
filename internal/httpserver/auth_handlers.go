@@ -68,8 +68,17 @@ func (t *credentialThrottle) limiterFor(key string, rps float64, burst int) *rat
 	}
 	e, ok := t.byKey[key]
 	if !ok && len(t.byKey) >= maxCredentialThrottleEntries {
-		key = "overflow"
-		e, ok = t.byKey[key]
+		// Evict the stalest bucket instead of collapsing unrelated callers into one shared limiter.
+		var oldestKey string
+		var oldestHit time.Time
+		for k, v := range t.byKey {
+			if oldestKey == "" || v.lastHit.Before(oldestHit) {
+				oldestKey, oldestHit = k, v.lastHit
+			}
+		}
+		if oldestKey != "" {
+			delete(t.byKey, oldestKey)
+		}
 	}
 	if !ok || e.limiter == nil {
 		limiter := rate.NewLimiter(rate.Limit(rps), burst)
@@ -81,14 +90,17 @@ func (t *credentialThrottle) limiterFor(key string, rps float64, burst int) *rat
 }
 
 // allow reports whether an attempt may proceed for this identity and peer IP.
-// Check per-identity and per-IP buckets BEFORE the coarser global bucket so a
-// single abusive source cannot burn the global allowance for legitimate users.
+// Check per-(ip, identity) and per-IP buckets before a higher per-identity cap
+// and the global bucket so a single remote attacker cannot lock out a known email.
 func (t *credentialThrottle) allow(identity, peerIP string) bool {
 	normalized := strings.ToLower(strings.TrimSpace(identity))
-	if !t.limiterFor("email:"+normalized, 1, 5).Allow() {
+	if !t.limiterFor("pair:"+peerIP+"|"+normalized, 1, 5).Allow() {
 		return false
 	}
 	if peerIP != "" && !t.limiterFor("ip:"+peerIP, 1, 5).Allow() {
+		return false
+	}
+	if !t.limiterFor("email:"+normalized, 5, 15).Allow() {
 		return false
 	}
 	return t.global.Allow()

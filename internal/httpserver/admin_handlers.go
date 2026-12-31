@@ -42,6 +42,11 @@ var dataOnlyRestoreTables = []string{
 	"tasks",
 	"notes",
 	"activities",
+	"calendar_events",
+	"email_templates",
+	"emails",
+	"workflows",
+	"workflow_executions",
 }
 
 // AdminHandler wraps admin endpoints.
@@ -328,12 +333,21 @@ func (h *AdminHandler) Workflows(w http.ResponseWriter, r *http.Request) {
 	if !h.requireAdminScope(w, r, "admin:read") {
 		return
 	}
-
-	// Return empty workflows for now
-	jsonutil.Write(w, http.StatusOK, map[string]any{
-		"items": []any{},
-		"total": 0,
+	limit, offset := pagination(r)
+	page, err := repository.NewWorkflowRepository(h.db.SQL()).List(r.Context(), repository.WorkflowListOptions{
+		WorkspaceID: getAuth(r).WorkspaceID,
+		Query:       r.URL.Query().Get("q"),
+		Status:      r.URL.Query().Get("status"),
+		Limit:       limit,
+		Offset:      offset,
+		Sort:        r.URL.Query().Get("sort"),
+		Order:       r.URL.Query().Get("order"),
 	})
+	if err != nil {
+		jsonutil.Error(w, http.StatusInternalServerError, "internal_error", "could not load workflows")
+		return
+	}
+	jsonutil.Write(w, http.StatusOK, page)
 }
 
 func (h *AdminHandler) Integrations(w http.ResponseWriter, r *http.Request) {
@@ -344,12 +358,29 @@ func (h *AdminHandler) Integrations(w http.ResponseWriter, r *http.Request) {
 	if !h.requireAdminScope(w, r, "admin:read") {
 		return
 	}
-
-	// Return empty integrations for now
-	jsonutil.Write(w, http.StatusOK, map[string]any{
-		"items": []any{},
-		"total": 0,
-	})
+	limit, offset := pagination(r)
+	opts := repository.IntegrationListOptions{
+		WorkspaceID: getAuth(r).WorkspaceID,
+		Query:       r.URL.Query().Get("q"),
+		Provider:    r.URL.Query().Get("provider"),
+		Status:      r.URL.Query().Get("status"),
+		Limit:       limit,
+		Offset:      offset,
+		Sort:        r.URL.Query().Get("sort"),
+		Order:       r.URL.Query().Get("order"),
+	}
+	repo := repository.NewIntegrationRepository(h.db.SQL())
+	items, err := repo.List(r.Context(), opts)
+	if err != nil {
+		jsonutil.Error(w, http.StatusInternalServerError, "internal_error", "could not load integrations")
+		return
+	}
+	total, err := repo.Count(r.Context(), opts)
+	if err != nil {
+		jsonutil.Error(w, http.StatusInternalServerError, "internal_error", "could not count integrations")
+		return
+	}
+	jsonutil.Write(w, http.StatusOK, repository.NewPage(items, total, limit, offset))
 }
 
 func (h *AdminHandler) MemoryStatus(w http.ResponseWriter, r *http.Request) {
@@ -727,9 +758,10 @@ func (h *AdminHandler) BackupImport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer func() { h.importMu <- struct{}{} }()
-	// Parse multipart form (1 MiB in RAM; remainder spooled safely to temp files).
+	// Parse multipart form with explicit HTTP body cap (max 100 MiB).
+	r.Body = http.MaxBytesReader(w, r.Body, 100<<20)
 	if err := r.ParseMultipartForm(1 << 20); err != nil {
-		jsonutil.Error(w, http.StatusBadRequest, "invalid_body", "multipart form parse failed")
+		jsonutil.Error(w, http.StatusBadRequest, "invalid_body", "multipart form parse failed (max 100 MiB)")
 		return
 	}
 	file, header, err := r.FormFile("database")
@@ -857,31 +889,38 @@ func (h *AdminHandler) BackupImport(w http.ResponseWriter, r *http.Request) {
 	// Fail before deleting any destination workspace data if the uploaded backup
 	// does not contain this workspace.
 	var wsExists int
-	if err := tx.QueryRow(`SELECT 1 FROM import_db.workspaces WHERE id = ?`, actor.WorkspaceID).Scan(&wsExists); err != nil || wsExists != 1 {
+	if err := tx.QueryRowContext(r.Context(), `SELECT 1 FROM import_db.workspaces WHERE id = ?`, actor.WorkspaceID).Scan(&wsExists); err != nil || wsExists != 1 {
 		_ = tx.Rollback()
 		jsonutil.Error(w, http.StatusBadRequest, "invalid_file", "backup does not contain records for this workspace")
 		return
 	}
-	// Restore only CRM entities into the signed-in user's workspace. The uploaded
-	// backup may have a different schema version, so columns are matched by name.
-	importedTables := 0
+	// Restore only CRM entities present in both schemas. Delete children before
+	// parents so ON DELETE CASCADE / SET NULL cannot silently wipe unrelated rows,
+	// then insert parents before children.
+	var activeTables []string
 	for _, t := range dataOnlyRestoreTables {
-		if !sqliteTableExists(tx, "main", t) || !sqliteTableExists(tx, "import_db", t) {
-			continue
+		if sqliteTableExists(tx, "main", t) && sqliteTableExists(tx, "import_db", t) {
+			activeTables = append(activeTables, t)
 		}
+	}
+	for i := len(activeTables) - 1; i >= 0; i-- {
+		t := activeTables[i]
 		if t == "pipeline_stages" {
-			if _, err := tx.Exec(`DELETE FROM pipeline_stages WHERE pipeline_id IN (SELECT id FROM pipelines WHERE workspace_id=?)`, actor.WorkspaceID); err != nil {
+			if _, err := tx.ExecContext(r.Context(), `DELETE FROM pipeline_stages WHERE pipeline_id IN (SELECT id FROM pipelines WHERE workspace_id=?)`, actor.WorkspaceID); err != nil {
 				_ = tx.Rollback()
 				jsonutil.Error(w, http.StatusInternalServerError, "internal_error", "cannot clear table pipeline_stages")
 				return
 			}
 		} else {
-			if _, err := tx.Exec(fmt.Sprintf("DELETE FROM %s WHERE workspace_id=?", quoteSQLiteIdentifier(t)), actor.WorkspaceID); err != nil {
+			if _, err := tx.ExecContext(r.Context(), fmt.Sprintf("DELETE FROM %s WHERE workspace_id=?", quoteSQLiteIdentifier(t)), actor.WorkspaceID); err != nil {
 				_ = tx.Rollback()
 				jsonutil.Error(w, http.StatusInternalServerError, "internal_error", fmt.Sprintf("cannot clear table %s", t))
 				return
 			}
 		}
+	}
+	importedTables := 0
+	for _, t := range activeTables {
 		targetColumns, err := sqliteTableColumns(tx, "main", t)
 		if err != nil {
 			_ = tx.Rollback()
@@ -929,7 +968,7 @@ func (h *AdminHandler) BackupImport(w http.ResponseWriter, r *http.Request) {
 			where = ` WHERE pipeline_id IN (SELECT id FROM import_db.pipelines WHERE workspace_id = (SELECT id FROM import_db.workspaces WHERE id = ?))`
 		}
 		statement := fmt.Sprintf("INSERT INTO %s (%s) SELECT %s FROM import_db.%s%s", quoteSQLiteIdentifier(t), strings.Join(destNames, ", "), strings.Join(sourceExprs, ", "), quoteSQLiteIdentifier(t), where)
-		if _, err := tx.Exec(statement, append(queryArgs, whereArgs...)...); err != nil {
+		if _, err := tx.ExecContext(r.Context(), statement, append(queryArgs, whereArgs...)...); err != nil {
 			_ = tx.Rollback()
 			if strings.Contains(err.Error(), "UNIQUE constraint failed") {
 				jsonutil.Error(w, http.StatusBadRequest, "invalid_file", "backup contains conflicting record IDs")
@@ -976,6 +1015,7 @@ func validateRestoredWorkspaceLinks(tx *sql.Tx, workspaceID string) error {
 		{"deals", "lead_id", "leads"},
 		{"tasks", "project_id", "projects"},
 		{"projects", "company_id", "companies"},
+		{"workflow_executions", "workflow_id", "workflows"},
 	}
 	for _, chk := range checks {
 		if !sqliteTableExists(tx, "main", chk.table) || !sqliteTableExists(tx, "main", chk.ref) {
@@ -1003,6 +1043,34 @@ func validateRestoredWorkspaceLinks(tx *sql.Tx, workspaceID string) error {
 			return fmt.Errorf("backup contains cross-workspace reference in deals.stage_id")
 		}
 	}
+	for _, tbl := range []string{"tasks", "notes", "activities", "calendar_events", "emails"} {
+		if !sqliteTableExists(tx, "main", tbl) {
+			continue
+		}
+		for relType, refTable := range map[string]string{
+			"company": "companies", "companies": "companies",
+			"contact": "contacts", "contacts": "contacts",
+			"lead": "leads", "leads": "leads",
+			"deal": "deals", "deals": "deals",
+			"task": "tasks", "tasks": "tasks",
+			"project": "projects", "projects": "projects",
+		} {
+			if !sqliteTableExists(tx, "main", refTable) {
+				continue
+			}
+			var bad int
+			q := fmt.Sprintf(
+				`SELECT COUNT(*) FROM %s t WHERE t.workspace_id = ? AND LOWER(COALESCE(t.related_type,'')) = ? AND t.related_id IS NOT NULL AND t.related_id <> '' AND NOT EXISTS (SELECT 1 FROM %s r WHERE r.id = t.related_id AND r.workspace_id = ?)`,
+				quoteSQLiteIdentifier(tbl), quoteSQLiteIdentifier(refTable),
+			)
+			if err := tx.QueryRow(q, workspaceID, relType, workspaceID).Scan(&bad); err != nil {
+				return fmt.Errorf("cannot verify polymorphic references for %s", tbl)
+			}
+			if bad > 0 {
+				return fmt.Errorf("backup contains cross-workspace related_id in %s", tbl)
+			}
+		}
+	}
 	return nil
 }
 
@@ -1025,8 +1093,13 @@ var dataOnlyRestoreMinColumns = map[string][]string{
 	"deals":           {"id", "workspace_id"},
 	"projects":        {"id", "workspace_id"},
 	"tasks":           {"id", "workspace_id"},
-	"notes":           {"id", "workspace_id"},
-	"activities":      {"id", "workspace_id"},
+	"notes":               {"id", "workspace_id"},
+	"activities":          {"id", "workspace_id"},
+	"calendar_events":     {"id", "workspace_id"},
+	"email_templates":     {"id", "workspace_id"},
+	"emails":              {"id", "workspace_id"},
+	"workflows":           {"id", "workspace_id"},
+	"workflow_executions": {"id", "workspace_id"},
 }
 
 // validateImportShape checks the uploaded database's schema, not just the

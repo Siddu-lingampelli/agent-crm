@@ -1574,7 +1574,7 @@ export function KanbanBoard({ columns, onDragEnd, renderCard, onAddCard }: {
         onDragStart={event => { event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', item.id); setDragging({item,source:column.id}); }}
         onDragEnd={() => { setDragging(null); setDropTarget(null); }} aria-busy={pending === item.id}>
         {renderCard ? renderCard(item) : <div className="p-3"><p className="font-medium">{item.title || item.name}</p><p className="text-sm text-gray-500">{item.description || ''}</p></div>}
-        <select className="kanban-move" value="" aria-label={'Move ' + (item.title || item.name || 'record') + ' to column'} disabled={!!pending} onClick={event => event.stopPropagation()} onChange={event => { void move(item, column.id, event.target.value); }}><option value="">{pending === item.id ? 'Moving...' : 'Move to...'}</option>{columns.filter(target => target.id !== column.id).map(target => <option key={target.id} value={target.id}>{target.title}</option>)}</select>
+        <select className="kanban-move" value="" aria-label={'Move ' + (item.title || item.name || 'record') + ' to column'} disabled={!!pending} onClick={event => event.stopPropagation()} onChange={event => { const target = event.target.value; if (!target) return; void move(item, column.id, target); }}><option value="" disabled>{pending === item.id ? 'Moving...' : 'Move to...'}</option>{columns.filter(target => target.id !== column.id).map(target => <option key={target.id} value={target.id}>{target.title}</option>)}</select>
       </div>)}{onAddCard && <button className="kanban-add-card btn btn-ghost btn-sm w-full justify-start" onClick={() => onAddCard(column.id)}><Plus size={14} />Add record</button>}</div>
     </section>)}</div>
   </div>;

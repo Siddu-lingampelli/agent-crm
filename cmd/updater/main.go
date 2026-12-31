@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -112,6 +113,16 @@ func loadConfig() (Config, error) {
 }
 
 func (c Config) Validate() error {
+	if c.ListenAddr == "" {
+		return errors.New("UPDATER_LISTEN_ADDR must not be empty")
+	}
+	if host, _, err := net.SplitHostPort(c.ListenAddr); err != nil {
+		return fmt.Errorf("invalid UPDATER_LISTEN_ADDR %q: %w", c.ListenAddr, err)
+	} else if os.Getenv("UPDATER_ALLOW_PUBLIC_BIND") != "true" {
+		if host == "" || host == "0.0.0.0" || host == "::" {
+			return fmt.Errorf("refusing wildcard UPDATER_LISTEN_ADDR %q (bind to docker bridge/loopback IP or set UPDATER_ALLOW_PUBLIC_BIND=true)", c.ListenAddr)
+		}
+	}
 	if len(c.Token) < 32 {
 		return errors.New("UPDATER_TOKEN must be at least 32 characters")
 	}
@@ -322,6 +333,7 @@ func (r *osRunner) Stream(ctx context.Context, dir string, env []string, name st
 	}
 	stderr, err := cmd.StderrPipe()
 	if err != nil {
+		_ = stdout.Close()
 		return err
 	}
 	if err := cmd.Start(); err != nil {
@@ -330,14 +342,24 @@ func (r *osRunner) Stream(ctx context.Context, dir string, env []string, name st
 	var wg sync.WaitGroup
 	pipe := func(stream string, rc io.ReadCloser) {
 		defer wg.Done()
-		sc := bufio.NewScanner(rc)
-		sc.Buffer(make([]byte, 0, 16*1024), 256*1024)
-		for sc.Scan() {
-			line := sc.Text()
-			if strings.TrimSpace(line) == "" {
-				continue
+		br := bufio.NewReaderSize(rc, 16*1024)
+		for {
+			line, readErr := br.ReadString('\n')
+			if len(line) > 0 {
+				trimmed := strings.TrimRight(line, "\r\n")
+				if strings.TrimSpace(trimmed) != "" {
+					if len(trimmed) > maxLineBytes {
+						trimmed = trimmed[:maxLineBytes] + "...[truncated]"
+					}
+					onLine(stream, trimmed)
+				}
 			}
-			onLine(stream, line)
+			if readErr != nil {
+				if readErr != io.EOF {
+					onLine("system", fmt.Sprintf("stream read error (%s): %v", stream, readErr))
+				}
+				return
+			}
 		}
 	}
 	wg.Add(2)
@@ -439,7 +461,18 @@ func collectSecrets(token, repoDir string) []string {
 }
 
 func (u *Updater) redact(text string) string {
-	for _, s := range u.secrets {
+	u.mu.Lock()
+	secrets := u.secrets
+	u.mu.Unlock()
+	return redactWith(text, secrets)
+}
+
+func (u *Updater) redactLocked(text string) string {
+	return redactWith(text, u.secrets)
+}
+
+func redactWith(text string, secrets []string) string {
+	for _, s := range secrets {
 		if strings.Contains(text, s) {
 			text = strings.ReplaceAll(text, s, "[REDACTED]")
 		}
@@ -581,7 +614,7 @@ func (u *Updater) updateStep(key, status, message string) {
 		}
 		s.Status = status
 		if message != "" {
-			s.Message = u.redact(message)
+			s.Message = u.redactLocked(message)
 		}
 		break
 	}
@@ -846,9 +879,9 @@ func (u *Updater) runUpdate(id string, force bool) {
 		d := u.state.ActiveDeployment
 		d.Status = status
 		d.FailedStep = failedStep
-		d.Message = u.redact(msg)
+		d.Message = u.redactLocked(msg)
 		d.RolledBack = rolledBack
-		d.RollbackError = u.redact(rollbackErr)
+		d.RollbackError = u.redactLocked(rollbackErr)
 		d.FinishedAt = time.Now().UTC().Format(time.RFC3339)
 		d.DurationMs = time.Since(started).Milliseconds()
 		u.state.History = prependHistory(u.state.History, *d)
@@ -935,7 +968,7 @@ func (u *Updater) runUpdate(id string, force bool) {
 		return
 	}
 	prevVersion, _ = u.runner.Output(ctx, u.cfg.RepoDir, nil, "git", "describe", "--tags", "--always", prevSHA)
-	if prevVersion == "" {
+	if prevVersion == "" || !safeNameRe.MatchString(prevVersion) {
 		prevVersion = shortSHA(prevSHA)
 	}
 	prevContainerID, _ := u.runner.Output(ctx, u.cfg.RepoDir, nil, "docker", u.composeArgs("ps", "-q", u.cfg.ComposeService)...)

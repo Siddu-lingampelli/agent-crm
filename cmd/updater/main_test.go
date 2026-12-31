@@ -200,6 +200,7 @@ func TestConfigValidation(t *testing.T) {
 		func(c *Config) { c.ComposeFiles = []string{"../docker-compose.yml"} },
 		func(c *Config) { c.ComposeService = "crm;rm" },
 		func(c *Config) { c.HealthURL = "file:///etc/passwd" },
+		func(c *Config) { c.ListenAddr = "0.0.0.0:9099" },
 	}
 	for i, mutate := range cases {
 		cfg := base

@@ -587,7 +587,7 @@ export function McpConnectionsPage() {
                       <tr key={t.token_hash}>
                         <td><code className={styles.monoCode}>{t.token_hash}</code></td>
                         <td><code className={styles.monoCode}>{t.client_id}</code></td>
-                        <td><code className={styles.monoCode}>{t.user_id.slice(0, 12)}…</code></td>
+                        <td><code className={styles.monoCode}>{(t.user_id || '').slice(0, 12)}…</code></td>
                         <td>
                           <div className={styles.scopeList}>
                             {(t.scopes ?? []).map((s) => <span key={s} className={styles.scopeTag}>{s}</span>)}

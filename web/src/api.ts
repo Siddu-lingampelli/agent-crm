@@ -101,7 +101,7 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
     if (text) {
       try {
         const parsed = JSON.parse(text);
-        message = parsed?.error?.message || parsed?.message || message;
+        message = (typeof parsed?.error === 'string' ? parsed.error : parsed?.error?.message) || parsed?.message || message;
       } catch {
         message = text.slice(0, 200);
       }

@@ -93,6 +93,9 @@ func (s *Service) Create(ctx context.Context, actor permissions.AuthContext, in 
 	if strings.TrimSpace(in.Name) == "" {
 		return nil, fmt.Errorf("name required")
 	}
+	if strings.TrimSpace(in.PipelineID) == "" || strings.TrimSpace(in.StageID) == "" {
+		return nil, &repository.ValidationError{Message: "pipeline_id and stage_id are required"}
+	}
 	now := time.Now().UTC()
 	currency := strings.ToUpper(strings.TrimSpace(in.Currency))
 	if currency == "" {
@@ -120,18 +123,18 @@ func (s *Service) Create(ctx context.Context, actor permissions.AuthContext, in 
 		UpdatedAt:        now,
 		CreatedBy:        actor.ActorID,
 	}
-	if c.StageID != "" && c.PipelineID != "" {
-		if cat, prob, serr := s.repo.StageMeta(ctx, c.StageID, c.PipelineID); serr == nil {
-			if in.Probability == 0 {
-				c.Probability = prob
-			}
-			switch cat {
-			case "won":
-				c.WonAt = &now
-			case "lost":
-				c.LostAt = &now
-			}
-		}
+	cat, prob, serr := s.repo.StageMeta(ctx, c.StageID, c.PipelineID)
+	if serr != nil {
+		return nil, &repository.ValidationError{Message: "invalid pipeline_id or stage_id"}
+	}
+	if in.Probability == 0 {
+		c.Probability = prob
+	}
+	switch cat {
+	case "won":
+		c.WonAt = &now
+	case "lost":
+		c.LostAt = &now
 	}
 	if err := s.repo.Create(ctx, c); err != nil {
 		return nil, fmt.Errorf("create deal: %w", err)
@@ -255,8 +258,8 @@ func applyDealUpdate(c *model.Deal, in UpdateInput) {
 	if in.Amount != nil {
 		c.Amount = in.Amount
 	}
-	if in.Currency != nil {
-		c.Currency = *in.Currency
+	if in.Currency != nil && strings.TrimSpace(*in.Currency) != "" {
+		c.Currency = strings.ToUpper(strings.TrimSpace(*in.Currency))
 	}
 	if in.Probability != nil {
 		c.Probability = *in.Probability

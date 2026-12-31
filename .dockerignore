@@ -14,5 +14,7 @@ crm
 crm.exe
 bin
 certs
+*.key
+*.pem
 .env
 .env.*

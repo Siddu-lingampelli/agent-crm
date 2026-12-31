@@ -34,6 +34,7 @@ type OAuthAuthorizationCode struct {
 type OAuthAccessToken struct {
 	TokenHash   string     `json:"-"`
 	TokenType   string     `json:"token_type,omitempty"`
+	FamilyID    string     `json:"-"`
 	ClientID    string     `json:"client_id"`
 	WorkspaceID string     `json:"workspace_id"`
 	UserID      string     `json:"user_id"`
