@@ -304,6 +304,77 @@ func TestRefreshReplayAndRevokeInvalidateFamily(t *testing.T) {
 	}
 }
 
+func TestUnboundDCRForcesPublicDefaultsScopeAndCapsClients(t *testing.T) {
+	db, err := openTestDB(t)
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo := repository.NewOAuthRepository(db)
+	svc := New(repo, "http://test.local", []byte("test-secret"))
+	ctx := context.Background()
+
+	// Unbound DCR must ignore confidential=true and return RFC 7591 fields.
+	reg, err := svc.RegisterClient(ctx, RegisterClientInput{
+		ClientName:   "connector",
+		RedirectURIs: []string{"https://connector.example/cb"},
+		Scopes:       []string{"companies:read"},
+	}, "", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reg.ClientSecret != "" || reg.TokenEndpointAuthMethod != "none" || reg.Scope != "companies:read" {
+		t.Fatalf("unexpected unbound DCR client: %+v", reg)
+	}
+
+	// Empty authorize scope defaults to registered scopes so consent displays real access.
+	verifier := "default-scope-verifier-012345678901234567890123"
+	sum := sha256.Sum256([]byte(verifier))
+	challenge := base64.RawURLEncoding.EncodeToString(sum[:])
+	_, granted, err := svc.ValidateAuthorize(ctx, AuthorizeInput{
+		ClientID: reg.ClientID, RedirectURI: "https://connector.example/cb",
+		ResponseType: "code", CodeChallenge: challenge, CodeChallengeMethod: "S256",
+		WorkspaceID: "ws1", UserID: "u1",
+	})
+	if err != nil || len(granted) != 1 || granted[0] != "companies:read" {
+		t.Fatalf("expected default registered scope, got %v err=%v", granted, err)
+	}
+
+	// An unbound client can be authorized in workspace 2 without crossing workspace tokens.
+	if _, _, err := svc.ValidateAuthorize(ctx, AuthorizeInput{
+		ClientID: reg.ClientID, RedirectURI: "https://connector.example/cb",
+		ResponseType: "code", CodeChallenge: challenge, CodeChallengeMethod: "S256",
+		WorkspaceID: "ws2", UserID: "u2",
+	}); err != nil {
+		t.Fatalf("ws2 should be able to authorize unbound client: %v", err)
+	}
+
+	// Fill up to MaxUnboundClients with fresh rows -> next registration must fail with ErrTooManyClients.
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	for i := 1; i < MaxUnboundClients; i++ {
+		id := "cap-" + string(rune('a'+(i%26))) + "-" + time.Now().Format("150405.000000000") + "-" + url.QueryEscape(string(rune('0'+(i%10))))
+		if _, err := db.ExecContext(ctx, `INSERT INTO oauth_clients (id, workspace_id, client_id, name, redirect_uris, scopes, created_at, updated_at) VALUES (?, '', ?, 'cap', '["https://x.example/cb"]', '["companies:read"]', ?, ?)`,
+			id+string(rune(i/26+65)), "crm_client_"+id+string(rune(i/26+65)), now, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := svc.RegisterClient(ctx, RegisterClientInput{
+		ClientName: "over-cap", RedirectURIs: []string{"https://connector.example/cb"}, Scopes: []string{"companies:read"},
+	}, "", false); err != ErrTooManyClients {
+		t.Fatalf("expected ErrTooManyClients, got %v", err)
+	}
+
+	// Marking one unused unbound row older than 1h allows pruning and registration to succeed.
+	old := time.Now().UTC().Add(-2 * time.Hour).Format(time.RFC3339Nano)
+	if _, err := db.ExecContext(ctx, `UPDATE oauth_clients SET created_at = ? WHERE id = (SELECT id FROM oauth_clients WHERE workspace_id = '' AND client_id != ? LIMIT 1)`, old, reg.ClientID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.RegisterClient(ctx, RegisterClientInput{
+		ClientName: "after-prune", RedirectURIs: []string{"https://connector.example/cb"}, Scopes: []string{"companies:read"},
+	}, "", false); err != nil {
+		t.Fatalf("expected abandoned client prune to succeed: %v", err)
+	}
+}
+
 func splitQuery(u string) []string {
 	out := []string{}
 	cur := ""

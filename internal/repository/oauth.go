@@ -60,6 +60,31 @@ func (r *OAuthRepository) CreateClient(ctx context.Context, c *model.OAuthClient
 	return nil
 }
 
+// EnsureUnboundClientCapacity keeps unauthenticated DCR client rows bounded.
+// When at capacity, it prunes abandoned unbound clients older than 1 hour that
+// have no issued tokens or authorization codes, then rechecks the count.
+func (r *OAuthRepository) EnsureUnboundClientCapacity(ctx context.Context, max int) (bool, error) {
+	if max <= 0 {
+		return true, nil
+	}
+	var count int
+	if err := r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM oauth_clients WHERE workspace_id = ''`).Scan(&count); err != nil {
+		return false, fmt.Errorf("count unbound oauth clients: %w", err)
+	}
+	if count < max {
+		return true, nil
+	}
+	_, _ = r.db.ExecContext(ctx, `
+		DELETE FROM oauth_clients
+		WHERE workspace_id = '' AND julianday(created_at) < julianday('now', '-1 hour')
+		  AND NOT EXISTS (SELECT 1 FROM oauth_access_tokens t WHERE t.client_id = oauth_clients.client_id)
+		  AND NOT EXISTS (SELECT 1 FROM oauth_authorization_codes a WHERE a.client_id = oauth_clients.client_id)`)
+	if err := r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM oauth_clients WHERE workspace_id = ''`).Scan(&count); err != nil {
+		return false, fmt.Errorf("recount unbound oauth clients: %w", err)
+	}
+	return count < max, nil
+}
+
 func (r *OAuthRepository) GetClientByClientID(ctx context.Context, clientID string) (*model.OAuthClient, error) {
 	var c model.OAuthClient
 	var secret sql.NullString

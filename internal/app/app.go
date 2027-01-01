@@ -531,10 +531,11 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 			CookieSecure:      cfg.Security.SessionCookieSecure,
 			CookieSameSite:    sessionOptions.SameSite,
 			SessionCookieName: cfg.Security.SessionCookieName,
-			// Login/register/OAuth token flows must work before any CSRF cookie exists;
+			// Login/register/OAuth protocol flows must work before any CSRF cookie exists;
 			// they are still protected by the cross-origin middleware and rate limits.
-			// /mcp and /api/v1/mcp only skip CSRF when using Bearer auth (handled in CSRFMiddleware).
-			ExemptPaths: []string{"/api/v1/auth/login", "/api/v1/auth/register", "/oauth/token", "/oauth/revoke", "/oauth/authorize", "/api/v1/mail/oauth/callback"},
+			// /oauth/authorize enforces its own oauth_consent cookie + form token.
+			// /mcp and /api/v1/mcp only skip CSRF for Bearer or cookieless requests (handled in CSRFMiddleware).
+			ExemptPaths: []string{"/api/v1/auth/login", "/api/v1/auth/register", "/oauth/register", "/oauth/token", "/oauth/revoke", "/oauth/authorize", "/api/v1/mail/oauth/callback"},
 		}))
 	}
 
@@ -767,7 +768,7 @@ func (a *App) registerRoutes(srv *httpserver.Server) {
 	if a.cfg.Security.OAuthEnabled {
 		srv.HandleFuncNoAuth("GET /.well-known/oauth-protected-resource", a.oauthHandler.WellKnownProtectedResource)
 		srv.HandleFuncNoAuth("GET /.well-known/oauth-authorization-server", a.oauthHandler.WellKnownAuthorizationServer)
-		srv.HandleFunc("POST /oauth/register", a.oauthHandler.Register)
+		srv.HandleFuncNoAuth("POST /oauth/register", a.oauthHandler.Register)
 		srv.HandleFuncNoAuth("/oauth/authorize", a.oauthHandler.Authorize)
 		srv.HandleFuncNoAuth("POST /oauth/token", a.oauthHandler.Token)
 		srv.HandleFuncNoAuth("POST /oauth/revoke", a.oauthHandler.Revoke)

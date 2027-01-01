@@ -1,6 +1,7 @@
 package httpserver
 
 import (
+	"bytes"
 	"crm.local/internal/auth"
 	"crm.local/internal/db"
 	"crm.local/internal/jsonutil"
@@ -12,7 +13,10 @@ import (
 	"crypto/subtle"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
+	"errors"
 	"html/template"
+	"io"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -123,44 +127,103 @@ func (h *OAuthHandler) WellKnownAuthorizationServer(w http.ResponseWriter, r *ht
 }
 
 // Register handles POST /oauth/register — dynamic client registration (RFC 7591).
-// The caller must be an authenticated owner; workspace comes from the session.
+// Authenticated owner registrations stay bound to the owner's workspace and may
+// request confidential credentials. Unauthenticated MCP connectors receive a
+// rate-limited, capped public PKCE-only client whose workspace is bound only
+// after an owner logs in and approves access on /oauth/authorize.
 func (h *OAuthHandler) Register(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		jsonutil.Error(w, http.StatusMethodNotAllowed, "method_not_allowed", "method not allowed")
+		oauthError(w, http.StatusMethodNotAllowed, "method_not_allowed", "method not allowed")
 		return
 	}
-	actor := getAuth(r)
-	if actor.ActorType != "user" || actor.ActorID == "" {
-		jsonutil.Error(w, http.StatusUnauthorized, "unauthorized", "login required")
-		return
+	actor := h.resolveSessionActor(r)
+	isOwner := actor.ActorType == "user" && actor.ActorID != ""
+	if !isOwner {
+		ip := security.ClientIP(r, h.trustedProxies)
+		if !h.throttle.allow("register", ip) {
+			w.Header().Set("Retry-After", "1")
+			oauthError(w, http.StatusTooManyRequests, "temporarily_unavailable", "too many registration requests")
+			return
+		}
 	}
 	var in struct {
 		ClientName   string   `json:"client_name"`
 		RedirectURIs []string `json:"redirect_uris"`
 		Scopes       []string `json:"scopes"`
+		Scope        string   `json:"scope"`
 		Confidential bool     `json:"confidential"`
 	}
-	if err := jsonutil.Decode(r, jsonutil.MaxBodyBytes, &in); err != nil {
-		jsonutil.Error(w, http.StatusBadRequest, "invalid_body", err.Error())
+	if err := decodeDCRJSON(r, &in); err != nil {
+		oauthError(w, http.StatusBadRequest, "invalid_client_metadata", err.Error())
 		return
 	}
+	in.ClientName = strings.TrimSpace(in.ClientName)
 	if in.ClientName == "" {
 		in.ClientName = "MCP client"
 	}
+	scopes := in.Scopes
+	if len(scopes) == 0 && strings.TrimSpace(in.Scope) != "" {
+		scopes = strings.Fields(in.Scope)
+	}
+	if !isOwner && len(scopes) > 0 {
+		// Ignore standard OIDC/OAuth hint scopes sent by external MCP connectors;
+		// admin:* and unknown custom scopes remain rejected by RegisterClient.
+		filtered := make([]string, 0, len(scopes))
+		for _, sc := range scopes {
+			switch sc {
+			case "openid", "profile", "email", "offline_access":
+				continue
+			default:
+				filtered = append(filtered, sc)
+			}
+		}
+		scopes = filtered
+	}
 	// default scopes: read-only CRM access
-	if len(in.Scopes) == 0 {
-		in.Scopes = []string{"search:read", "companies:read", "contacts:read", "leads:read", "tasks:read", "calendar:read"}
+	if len(scopes) == 0 {
+		scopes = []string{"search:read", "companies:read", "contacts:read", "leads:read", "tasks:read", "calendar:read"}
+	}
+	workspaceID := ""
+	confidential := false
+	if isOwner {
+		workspaceID = actor.WorkspaceID
+		confidential = in.Confidential
 	}
 	reg, err := h.svc.RegisterClient(r.Context(), oauth.RegisterClientInput{
 		ClientName:   in.ClientName,
 		RedirectURIs: in.RedirectURIs,
-		Scopes:       in.Scopes,
-	}, actor.WorkspaceID, in.Confidential)
+		Scopes:       scopes,
+	}, workspaceID, confidential)
 	if err != nil {
+		if errors.Is(err, oauth.ErrTooManyClients) {
+			oauthError(w, http.StatusTooManyRequests, "temporarily_unavailable", err.Error())
+			return
+		}
 		oauthError(w, http.StatusBadRequest, "invalid_client_metadata", err.Error())
 		return
 	}
 	writeJSON(w, http.StatusCreated, reg)
+}
+
+// decodeDCRJSON accepts standard RFC 7591 extension metadata fields (grant_types,
+// response_types, token_endpoint_auth_method, client_uri, software_id, etc.)
+// while keeping the body-size cap and single-JSON-value check from jsonutil.Decode.
+func decodeDCRJSON(r *http.Request, v any) error {
+	data, err := io.ReadAll(io.LimitReader(r.Body, jsonutil.MaxBodyBytes+1))
+	if err != nil {
+		return err
+	}
+	if int64(len(data)) > jsonutil.MaxBodyBytes {
+		return jsonutil.ErrTooLarge
+	}
+	dec := json.NewDecoder(bytes.NewReader(data))
+	if err := dec.Decode(v); err != nil {
+		return err
+	}
+	if err := dec.Decode(&struct{}{}); err != io.EOF {
+		return errors.New("body must contain exactly one JSON value")
+	}
+	return nil
 }
 
 var oauthConsentTmpl = template.Must(template.New("consent").Parse(`<!doctype html>
@@ -174,7 +237,7 @@ button{flex:1;height:42px;border-radius:4px;font-weight:600;font-size:13px;curso
 .approve{background:#ff5a1f;border-color:#ff5a1f;color:#fff}.deny{background:#fff;color:#1c1c1c}</style></head>
 <body><div class="card"><h1>Authorize {{.ClientName}}</h1>
 <p>This client is requesting access to your TORQ workspace (redirecting to <code>{{.RedirectURI}}</code>):</p>
-<ul>{{range .Scopes}}<li>{{.}}</li>{{else}}<li>Default workspace access</li>{{end}}</ul>
+<ul>{{range .Scopes}}<li>{{.}}</li>{{else}}<li>No CRM scopes requested</li>{{end}}</ul>
 <form method="POST" action="/oauth/authorize">
 <input type="hidden" name="consent_token" value="{{.ConsentToken}}">
 <input type="hidden" name="client_id" value="{{.ClientID}}">

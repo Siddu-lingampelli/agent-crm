@@ -11,6 +11,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/url"
@@ -30,7 +31,12 @@ const (
 	CodeTTL = 10 * time.Minute
 	// AccessTokenTTL is how long an access token lives.
 	AccessTokenTTL = time.Hour
+	// MaxUnboundClients caps unauthenticated RFC 7591 DCR client registrations.
+	MaxUnboundClients = 500
 )
+
+// ErrTooManyClients is returned when unauthenticated DCR hits MaxUnboundClients.
+var ErrTooManyClients = errors.New("too many dynamically registered clients; try again later")
 
 // Service issues and validates OAuth tokens for MCP.
 type Service struct {
@@ -72,10 +78,13 @@ type RegisterClientInput struct {
 type RegisteredClient struct {
 	ClientID                string   `json:"client_id"`
 	ClientSecret            string   `json:"client_secret,omitempty"` // confidential client only
+	ClientIDIssuedAt        int64    `json:"client_id_issued_at,omitempty"`
 	ClientName              string   `json:"client_name"`
 	RedirectURIs            []string `json:"redirect_uris"`
 	Scopes                  []string `json:"scopes"`
+	Scope                   string   `json:"scope,omitempty"`
 	GrantTypes              []string `json:"grant_types"`
+	ResponseTypes           []string `json:"response_types,omitempty"`
 	TokenEndpointAuthMethod string   `json:"token_endpoint_auth_method"`
 }
 
@@ -119,13 +128,28 @@ func (s *Service) RegisterClient(ctx context.Context, in RegisterClientInput, wo
 	if in.WorkspaceID == "" {
 		in.WorkspaceID = workspaceID
 	}
+	if workspaceID == "" {
+		// Unauthenticated RFC 7591 clients are always public (PKCE-only) and bounded.
+		confidential = false
+		ok, err := s.repo.EnsureUnboundClientCapacity(ctx, MaxUnboundClients)
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			return nil, ErrTooManyClients
+		}
+	}
+	now := time.Now().UTC()
 	clientID := "crm_client_" + randString(16)
 	out := &RegisteredClient{
-		ClientID:     clientID,
-		ClientName:   in.ClientName,
-		RedirectURIs: in.RedirectURIs,
-		Scopes:       in.Scopes,
-		GrantTypes:   []string{"authorization_code", "refresh_token"},
+		ClientID:         clientID,
+		ClientIDIssuedAt: now.Unix(),
+		ClientName:       in.ClientName,
+		RedirectURIs:     in.RedirectURIs,
+		Scopes:           in.Scopes,
+		Scope:            strings.Join(in.Scopes, " "),
+		GrantTypes:       []string{"authorization_code", "refresh_token"},
+		ResponseTypes:    []string{"code"},
 	}
 	c := &model.OAuthClient{
 		ID:           uuid.New(),
@@ -134,8 +158,8 @@ func (s *Service) RegisterClient(ctx context.Context, in RegisterClientInput, wo
 		Name:         in.ClientName,
 		RedirectURIs: in.RedirectURIs,
 		Scopes:       in.Scopes,
-		CreatedAt:    time.Now().UTC(),
-		UpdatedAt:    time.Now().UTC(),
+		CreatedAt:    now,
+		UpdatedAt:    now,
 	}
 	if confidential {
 		secret := randString(32)
@@ -173,7 +197,7 @@ func (s *Service) ValidateAuthorize(ctx context.Context, in AuthorizeInput) (*mo
 	if err != nil {
 		return nil, nil, err
 	}
-	if client == nil || client.WorkspaceID != in.WorkspaceID {
+	if client == nil || (client.WorkspaceID != "" && client.WorkspaceID != in.WorkspaceID) {
 		return nil, nil, fmt.Errorf("unknown client_id")
 	}
 	if !slices.Contains(client.RedirectURIs, in.RedirectURI) {
@@ -186,14 +210,19 @@ func (s *Service) ValidateAuthorize(ctx context.Context, in AuthorizeInput) (*mo
 		return nil, nil, fmt.Errorf("PKCE code_challenge (S256) required")
 	}
 	want := strings.Fields(in.Scope)
-	allowed := map[string]bool{}
-	for _, sc := range client.Scopes {
-		allowed[sc] = true
-	}
 	granted := []string{}
-	for _, sc := range want {
-		if allowed[sc] {
-			granted = append(granted, sc)
+	if len(want) == 0 {
+		// Default to the client's registered scopes when omitted; consent UI displays every scope.
+		granted = slices.Clone(client.Scopes)
+	} else {
+		allowed := map[string]bool{}
+		for _, sc := range client.Scopes {
+			allowed[sc] = true
+		}
+		for _, sc := range want {
+			if allowed[sc] {
+				granted = append(granted, sc)
+			}
 		}
 	}
 	return client, granted, nil
