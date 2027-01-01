@@ -192,8 +192,11 @@ build_go_binary() {
     for arch in amd64 arm64; do
         log_info "Building for linux/${arch}..."
         GOOS=linux GOARCH=${arch} CGO_ENABLED=0 \
-            go build -ldflags="${LDFLAGS}" \
+            go build -trimpath -ldflags="${LDFLAGS}" \
             -o "${DIST_DIR}/crm-linux-${arch}" ./cmd/crm
+        GOOS=linux GOARCH=${arch} CGO_ENABLED=0 \
+            go build -trimpath \
+            -o "${DIST_DIR}/torq-updater-linux-${arch}" ./cmd/updater
 
         # Verify binary
         file "${DIST_DIR}/crm-linux-${arch}"
@@ -201,7 +204,7 @@ build_go_binary() {
 
     # Also build for current platform
     log_info "Building for current platform..."
-    go build -ldflags="${LDFLAGS}" -o "${DIST_DIR}/crm" ./cmd/crm
+    go build -trimpath -ldflags="${LDFLAGS}" -o "${DIST_DIR}/crm" ./cmd/crm
 
     log_success "Go binary built successfully"
 }
@@ -213,7 +216,10 @@ build_frontend() {
     log_info "Installing frontend dependencies..."
     npm ci 2>&1 | tee "${BUILD_DIR}/npm-install.txt"
 
-    # Build production assets
+    # Verify and build production frontend
+    log_info "Typechecking and linting frontend..."
+    npm run typecheck
+    npm run lint
     log_info "Building production frontend..."
     npm run build 2>&1 | tee "${BUILD_DIR}/npm-build.txt"
 

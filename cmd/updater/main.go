@@ -68,6 +68,8 @@ type Config struct {
 	StateDir       string
 	CaddyService   string
 	CaddyHealthURL string
+	TLSCert        string
+	TLSKey         string
 }
 
 func loadConfig() (Config, error) {
@@ -85,6 +87,8 @@ func loadConfig() (Config, error) {
 		StateDir:       envOr("UPDATER_STATE_DIR", "/var/lib/torq-updater"),
 		CaddyService:   strings.TrimSpace(os.Getenv("UPDATER_CADDY_SERVICE")),
 		CaddyHealthURL: strings.TrimSpace(os.Getenv("UPDATER_CADDY_HEALTH_URL")),
+		TLSCert:        strings.TrimSpace(os.Getenv("UPDATER_TLS_CERT")),
+		TLSKey:         strings.TrimSpace(os.Getenv("UPDATER_TLS_KEY")),
 	}
 	rawFiles := envOr("UPDATER_COMPOSE_FILES", defaultComposeFile)
 	for _, f := range strings.Split(rawFiles, ",") {
@@ -116,9 +120,12 @@ func (c Config) Validate() error {
 	if c.ListenAddr == "" {
 		return errors.New("UPDATER_LISTEN_ADDR must not be empty")
 	}
+	if (c.TLSCert == "") != (c.TLSKey == "") {
+		return errors.New("UPDATER_TLS_CERT and UPDATER_TLS_KEY must both be set")
+	}
 	if host, _, err := net.SplitHostPort(c.ListenAddr); err != nil {
 		return fmt.Errorf("invalid UPDATER_LISTEN_ADDR %q: %w", c.ListenAddr, err)
-	} else if os.Getenv("UPDATER_ALLOW_PUBLIC_BIND") != "true" {
+	} else if c.TLSCert == "" && os.Getenv("UPDATER_ALLOW_PUBLIC_BIND") != "true" {
 		if host == "" || host == "0.0.0.0" || host == "::" {
 			return fmt.Errorf("refusing wildcard UPDATER_LISTEN_ADDR %q (bind to docker bridge/loopback IP or set UPDATER_ALLOW_PUBLIC_BIND=true)", c.ListenAddr)
 		}
@@ -1396,8 +1403,14 @@ func main() {
 
 	serveErr := make(chan error, 1)
 	go func() {
-		logger.Info("torq-updater started", "addr", cfg.ListenAddr, "service", cfg.ComposeService, "branch", cfg.GitBranch)
-		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		logger.Info("torq-updater started", "addr", cfg.ListenAddr, "service", cfg.ComposeService, "branch", cfg.GitBranch, "tls", cfg.TLSCert != "")
+		var err error
+		if cfg.TLSCert != "" {
+			err = srv.ListenAndServeTLS(cfg.TLSCert, cfg.TLSKey)
+		} else {
+			err = srv.ListenAndServe()
+		}
+		if err != nil && !errors.Is(err, http.ErrServerClosed) {
 			serveErr <- err
 		}
 	}()

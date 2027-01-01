@@ -50,6 +50,11 @@ export function ContactsPage() {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
   const [query, setQuery] = useState('');
+  const [debouncedQuery, setDebouncedQuery] = useState('');
+  useEffect(() => {
+    const id = window.setTimeout(() => setDebouncedQuery(query), 200);
+    return () => window.clearTimeout(id);
+  }, [query]);
   const [statusFilter, setStatusFilter] = useState('');
   const [companyFilter, setCompanyFilter] = useState('');
   const [sortBy, setSortBy] = useState<ContactSortKey>('updated_desc');
@@ -94,12 +99,20 @@ export function ContactsPage() {
     setLoading(true);
     setLoadError('');
     try {
+      const sortMap: Record<ContactSortKey, { sort: string; order: 'asc' | 'desc' }> = {
+        updated_desc: { sort: 'updated_at', order: 'desc' },
+        name_asc: { sort: 'first_name', order: 'asc' },
+        email_asc: { sort: 'email', order: 'asc' },
+      };
+      const sortCfg = sortMap[sortBy];
       const response = await api.contacts.list({
-        q: query,
+        q: debouncedQuery,
         status: statusFilter || undefined,
         company_id: companyFilter || undefined,
         limit: pageSize,
         offset: (page - 1) * pageSize,
+        sort: sortCfg.sort,
+        order: sortCfg.order,
       });
       if (sequence !== requestSequence.current) return;
       if (page > Math.max(1, Math.ceil(response.total / pageSize))) { setPage(Math.max(1, Math.ceil(response.total / pageSize))); return; }
@@ -112,7 +125,7 @@ export function ContactsPage() {
     } finally {
       if (sequence === requestSequence.current) setLoading(false);
     }
-  }, [query, statusFilter, companyFilter, page, pageSize]);
+  }, [debouncedQuery, statusFilter, companyFilter, sortBy, page, pageSize]);
 
   const fetchCompanies = useCallback(async () => {
     try {

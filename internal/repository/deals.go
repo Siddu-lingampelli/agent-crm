@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"time"
 
 	"crm.local/internal/model"
 )
@@ -138,7 +139,7 @@ func (r *DealRepository) Update(ctx context.Context, d *model.Deal) error {
 		d.Name, d.PipelineID, d.StageID, d.Amount, d.Currency, d.Probability,
 		d.ExpectedClose, nullIfEmpty(d.CompanyID), nullIfEmpty(d.PrimaryContactID), nullIfEmpty(d.LeadID), nullIfEmpty(d.OwnerID),
 		d.Source, d.Description, d.LostReason, d.WonAt, d.LostAt, custom,
-		d.UpdatedBy, d.UpdatedAt, d.ArchivedAt, d.ID, d.WorkspaceID)
+		d.UpdatedBy, d.UpdatedAt.UTC().Format(time.RFC3339Nano), d.ArchivedAt, d.ID, d.WorkspaceID)
 	if err != nil {
 		return fmt.Errorf("update deal: %w", err)
 	}
@@ -147,10 +148,13 @@ func (r *DealRepository) Update(ctx context.Context, d *model.Deal) error {
 
 // Archive soft-deletes a deal.
 func (r *DealRepository) Archive(ctx context.Context, id string, now string) error {
-	_, err := r.db.ExecContext(ctx,
+	res, err := r.db.ExecContext(ctx,
 		"UPDATE deals SET archived_at = ? WHERE id = ? AND archived_at IS NULL", now, id)
 	if err != nil {
 		return fmt.Errorf("archive deal: %w", err)
+	}
+	if n, rerr := res.RowsAffected(); rerr == nil && n == 0 {
+		return fmt.Errorf("not found")
 	}
 	return nil
 }

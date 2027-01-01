@@ -30,7 +30,7 @@ func TestLeadConversionIsAtomicAndCreatesRelations(t *testing.T) {
 	if err := repo.Create(ctx, &model.Lead{ID: "lead", WorkspaceID: "one", DisplayName: "Test Person", CompanyName: "Test Company", Email: "person@example.com", Status: "new", CreatedAt: now, UpdatedAt: now}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := repo.ConvertWithRelations(ctx, "one", "owner", "lead", LeadConversion{DealName: "Invalid deal", PipelineID: "sales", StageID: "invalid"}); err == nil {
+	if _, _, _, err := repo.ConvertWithRelations(ctx, "one", "owner", "lead", LeadConversion{DealName: "Invalid deal", PipelineID: "sales", StageID: "invalid"}); err == nil {
 		t.Fatal("invalid stage accepted")
 	}
 	var count int
@@ -44,11 +44,12 @@ func TestLeadConversionIsAtomicAndCreatesRelations(t *testing.T) {
 	if err != nil || lead.Status != "new" {
 		t.Fatal("failed conversion changed lead status")
 	}
-	lead, err = repo.ConvertWithRelations(ctx, "one", "owner", "lead", LeadConversion{DealName: "New deal", Amount: 10000, Currency: "USD"})
+	var contactID, dealID string
+	lead, contactID, dealID, err = repo.ConvertWithRelations(ctx, "one", "owner", "lead", LeadConversion{DealName: "New deal", Amount: 10000, Currency: "USD"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if lead.Status != "converted" || lead.CompanyID == "" {
+	if lead.Status != "converted" || lead.CompanyID == "" || contactID == "" || dealID == "" {
 		t.Fatal("conversion was not persisted")
 	}
 	if err := database.SQL().QueryRow("SELECT COUNT(*) FROM deals d JOIN contacts c ON c.id=d.primary_contact_id JOIN companies co ON co.id=d.company_id WHERE d.lead_id='lead' AND d.workspace_id='one' AND c.company_id=co.id").Scan(&count); err != nil || count != 1 {
@@ -65,17 +66,17 @@ func TestLeadConversionIsAtomicAndCreatesRelations(t *testing.T) {
 	if err != nil || len(contactsPage.Items) != 1 {
 		t.Fatalf("contactRepo.List failed after conversion: %v len=%d", err, len(contactsPage.Items))
 	}
-	if ct, err := contactRepo.Get(ctx, contactsPage.Items[0].ID); err != nil || ct == nil {
+	if ct, err := contactRepo.Get(ctx, contactID); err != nil || ct == nil || ct.ID != contactsPage.Items[0].ID {
 		t.Fatalf("contactRepo.Get failed after conversion: %v %+v", err, ct)
 	}
 	dealsPage, err := dealRepo.List(ctx, DealListOptions{WorkspaceID: "one", Limit: 10})
 	if err != nil || len(dealsPage.Items) != 1 {
 		t.Fatalf("dealRepo.List failed after conversion: %v len=%d", err, len(dealsPage.Items))
 	}
-	if dl, err := dealRepo.Get(ctx, dealsPage.Items[0].ID); err != nil || dl == nil {
+	if dl, err := dealRepo.Get(ctx, dealID); err != nil || dl == nil || dl.ID != dealsPage.Items[0].ID {
 		t.Fatalf("dealRepo.Get failed after conversion: %v %+v", err, dl)
 	}
-	if _, err := repo.ConvertWithRelations(ctx, "one", "owner", "lead", LeadConversion{DealName: "Duplicate"}); err == nil {
+	if _, _, _, err := repo.ConvertWithRelations(ctx, "one", "owner", "lead", LeadConversion{DealName: "Duplicate"}); err == nil {
 		t.Fatal("duplicate conversion accepted")
 	}
 }

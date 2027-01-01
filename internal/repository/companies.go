@@ -144,7 +144,7 @@ func (r *CompanyRepository) Update(ctx context.Context, c *model.Company) error 
         WHERE id = ? AND workspace_id = ? AND archived_at IS NULL`,
 		c.Name, c.Domain, c.Industry, c.SizeBand, c.Website, c.Phone, c.Email,
 		c.Address, c.IsClient, c.Status, c.OwnerID, tags, custom, c.Notes,
-		c.UpdatedAt, c.ArchivedAt, c.ID, c.WorkspaceID)
+		c.UpdatedAt.UTC().Format(time.RFC3339Nano), c.ArchivedAt, c.ID, c.WorkspaceID)
 	if err != nil {
 		return fmt.Errorf("update company: %w", err)
 	}
@@ -153,10 +153,13 @@ func (r *CompanyRepository) Update(ctx context.Context, c *model.Company) error 
 
 // Archive soft-deletes a company.
 func (r *CompanyRepository) Archive(ctx context.Context, id string, now string) error {
-	_, err := r.db.ExecContext(ctx,
+	res, err := r.db.ExecContext(ctx,
 		`UPDATE companies SET archived_at = ? WHERE id = ? AND archived_at IS NULL`, now, id)
 	if err != nil {
 		return fmt.Errorf("archive company: %w", err)
+	}
+	if n, rerr := res.RowsAffected(); rerr == nil && n == 0 {
+		return fmt.Errorf("not found")
 	}
 	return nil
 }

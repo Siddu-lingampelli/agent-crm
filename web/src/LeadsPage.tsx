@@ -75,6 +75,11 @@ export function LeadsPage() {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
   const [query, setQuery] = useState('');
+  const [debouncedQuery, setDebouncedQuery] = useState('');
+  useEffect(() => {
+    const id = window.setTimeout(() => setDebouncedQuery(query), 200);
+    return () => window.clearTimeout(id);
+  }, [query]);
   const [statusFilter, setStatusFilter] = useState('');
   const [sourceFilter, setSourceFilter] = useState('');
   const [priorityFilter, setPriorityFilter] = useState('');
@@ -130,13 +135,23 @@ export function LeadsPage() {
     setLoading(true);
     setLoadError('');
     try {
+      const sortMap: Record<SortKey, { sort: string; order: 'asc' | 'desc' }> = {
+        updated_desc: { sort: 'updated_at', order: 'desc' },
+        name_asc: { sort: 'display_name', order: 'asc' },
+        value_desc: { sort: 'estimated_value', order: 'desc' },
+        score_desc: { sort: 'lead_score', order: 'desc' },
+        follow_up_asc: { sort: 'follow_up_date', order: 'asc' },
+      };
+      const sortCfg = sortMap[sortBy];
       const response = await api.leads.list({
-        q: query,
+        q: debouncedQuery,
         status: statusFilter || undefined,
         source: sourceFilter || undefined,
         priority: priorityFilter || undefined,
         limit: pageSize,
         offset: (page - 1) * pageSize,
+        sort: sortCfg.sort,
+        order: sortCfg.order,
       });
       if (sequence !== requestSequence.current) return;
       if (page > Math.max(1, Math.ceil(response.total / pageSize))) { setPage(Math.max(1, Math.ceil(response.total / pageSize))); return; }
@@ -149,7 +164,7 @@ export function LeadsPage() {
     } finally {
       if (sequence === requestSequence.current) setLoading(false);
     }
-  }, [query, statusFilter, sourceFilter, priorityFilter, page, pageSize]);
+  }, [debouncedQuery, statusFilter, sourceFilter, priorityFilter, sortBy, page, pageSize]);
 
   useEffect(() => { void fetchLeads(); }, [fetchLeads]);
   useEffect(() => {

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"time"
 
 	"crm.local/internal/model"
 )
@@ -142,7 +143,7 @@ func (r *ContactRepository) Update(ctx context.Context, c *model.Contact) error 
             notes = ?, updated_at = ?, archived_at = ?
         WHERE id = ? AND workspace_id = ? AND archived_at IS NULL`,
 		c.FirstName, c.LastName, c.Email, c.Phone, c.JobTitle, companyID,
-		c.OwnerID, c.Status, tags, custom, c.Notes, c.UpdatedAt, c.ArchivedAt, c.ID, c.WorkspaceID)
+		c.OwnerID, c.Status, tags, custom, c.Notes, c.UpdatedAt.UTC().Format(time.RFC3339Nano), c.ArchivedAt, c.ID, c.WorkspaceID)
 	if err != nil {
 		return fmt.Errorf("update contact: %w", err)
 	}
@@ -151,10 +152,13 @@ func (r *ContactRepository) Update(ctx context.Context, c *model.Contact) error 
 
 // Archive soft-deletes a contact.
 func (r *ContactRepository) Archive(ctx context.Context, id string, now string) error {
-	_, err := r.db.ExecContext(ctx,
+	res, err := r.db.ExecContext(ctx,
 		"UPDATE contacts SET archived_at = ? WHERE id = ? AND archived_at IS NULL", now, id)
 	if err != nil {
 		return fmt.Errorf("archive contact: %w", err)
+	}
+	if n, rerr := res.RowsAffected(); rerr == nil && n == 0 {
+		return fmt.Errorf("not found")
 	}
 	return nil
 }

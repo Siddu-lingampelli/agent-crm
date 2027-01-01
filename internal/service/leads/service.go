@@ -245,7 +245,15 @@ func (s *Service) Archive(ctx context.Context, actor permissions.AuthContext, id
 	return nil
 }
 
-func (s *Service) Convert(ctx context.Context, actor permissions.AuthContext, id string, in ConvertInput) (*model.Lead, error) {
+// ConvertResult embeds the converted Lead inline for backwards compatibility
+// while also exposing the linked/created contact_id and deal_id.
+type ConvertResult struct {
+	*model.Lead
+	ContactID string `json:"contact_id,omitempty"`
+	DealID    string `json:"deal_id,omitempty"`
+}
+
+func (s *Service) Convert(ctx context.Context, actor permissions.AuthContext, id string, in ConvertInput) (*ConvertResult, error) {
 	if err := permissions.Authorize(actor, "leads:write"); err != nil {
 		return nil, err
 	}
@@ -274,13 +282,13 @@ func (s *Service) Convert(ctx context.Context, actor permissions.AuthContext, id
 			return nil, err
 		}
 	}
-	c, err = s.repo.ConvertWithRelations(ctx, actor.WorkspaceID, actor.ActorID, id, repository.LeadConversion{ContactID: in.ContactID, CompanyID: in.CompanyID, DealName: in.DealName, PipelineID: in.PipelineID, StageID: in.StageID, Amount: in.Amount, Currency: in.Currency, ExpectedClose: in.ExpectedClose})
+	c, contactID, dealID, err := s.repo.ConvertWithRelations(ctx, actor.WorkspaceID, actor.ActorID, id, repository.LeadConversion{ContactID: in.ContactID, CompanyID: in.CompanyID, DealName: in.DealName, PipelineID: in.PipelineID, StageID: in.StageID, Amount: in.Amount, Currency: in.Currency, ExpectedClose: in.ExpectedClose})
 	if err != nil {
 		return nil, err
 	}
-	s.log.Info("lead converted", "id", c.ID, "actor", actor.ActorID)
-	s.emit(ctx, actor.WorkspaceID, "lead.converted", map[string]any{"id": c.ID, "email": c.Email, "company_id": c.CompanyID})
-	return c, nil
+	s.log.Info("lead converted", "id", c.ID, "actor", actor.ActorID, "contact_id", contactID, "deal_id", dealID)
+	s.emit(ctx, actor.WorkspaceID, "lead.converted", map[string]any{"id": c.ID, "email": c.Email, "company_id": c.CompanyID, "contact_id": contactID, "deal_id": dealID})
+	return &ConvertResult{Lead: c, ContactID: contactID, DealID: dealID}, nil
 }
 
 func applyLeadUpdate(c *model.Lead, in UpdateInput) {

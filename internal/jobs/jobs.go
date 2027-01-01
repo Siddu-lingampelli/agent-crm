@@ -154,20 +154,23 @@ func (p *Pool) Shutdown(ctx context.Context) {
 	p.mu.Unlock()
 	select {
 	case <-p.done:
+		p.mu.Lock()
+		p.stopped = true
+		p.mu.Unlock()
 	case <-ctx.Done():
 		p.cancel()
-		// Give workers a brief grace window to observe cancellation before returning.
-		timer := time.NewTimer(2 * time.Second)
+		// Wait up to 10s for canceled workers to finish touching SQLite before caller closes DB.
+		timer := time.NewTimer(10 * time.Second)
 		defer timer.Stop()
 		select {
 		case <-p.done:
+			p.mu.Lock()
+			p.stopped = true
+			p.mu.Unlock()
 		case <-timer.C:
-			p.log.Warn("job pool shutdown timed out with workers still running")
+			p.log.Error("job pool shutdown timed out with workers still active; leaving stopped=false")
 		}
 	}
-	p.mu.Lock()
-	p.stopped = true
-	p.mu.Unlock()
 }
 func (p *Pool) Close() error {
 	p.mu.Lock()

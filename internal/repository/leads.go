@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"time"
 
 	"crm.local/internal/model"
 )
@@ -146,7 +147,7 @@ func (r *LeadRepository) Update(ctx context.Context, l *model.Lead) error {
 		l.DisplayName, l.FirstName, l.LastName, l.Email, l.Phone, l.CompanyName,
 		companyID, l.JobTitle, l.Status, l.Source, ownerID, l.Priority,
 		l.EstimatedValue, l.Currency, l.LeadScore, l.ExpectedClose, l.FollowUpDate,
-		tags, custom, l.Description, l.Qualification, l.UpdatedBy, l.UpdatedAt,
+		tags, custom, l.Description, l.Qualification, l.UpdatedBy, l.UpdatedAt.UTC().Format(time.RFC3339Nano),
 		l.ArchivedAt, l.ConvertedAt, l.ID, l.WorkspaceID)
 	if err != nil {
 		return fmt.Errorf("update lead: %w", err)
@@ -156,10 +157,13 @@ func (r *LeadRepository) Update(ctx context.Context, l *model.Lead) error {
 
 // Archive soft-deletes a lead.
 func (r *LeadRepository) Archive(ctx context.Context, id string, now string) error {
-	_, err := r.db.ExecContext(ctx,
+	res, err := r.db.ExecContext(ctx,
 		"UPDATE leads SET archived_at = ? WHERE id = ? AND archived_at IS NULL", now, id)
 	if err != nil {
 		return fmt.Errorf("archive lead: %w", err)
+	}
+	if n, rerr := res.RowsAffected(); rerr == nil && n == 0 {
+		return fmt.Errorf("not found")
 	}
 	return nil
 }
@@ -260,6 +264,8 @@ func leadSort(field string) string {
 		return "display_name"
 	case "estimated_value":
 		return "estimated_value"
+	case "lead_score":
+		return "lead_score"
 	case "follow_up_date":
 		return "follow_up_date"
 	default:

@@ -191,7 +191,7 @@ export const api = {
 
   // Contacts
   contacts: {
-    list: (params?: { q?: string; status?: string; company_id?: string; limit?: number; offset?: number }) => {
+    list: (params?: { q?: string; status?: string; company_id?: string; sort?: string; order?: string; limit?: number; offset?: number }) => {
       const searchParams = new URLSearchParams();
       if (params) {
         Object.entries(params).forEach(([key, value]) => {
@@ -221,7 +221,7 @@ export const api = {
     create: (data: LeadCreateInput) => request<Lead>(`/leads/create`, { method: 'POST', body: JSON.stringify(data) }),
     update: (id: string, data: LeadUpdateInput) => request<Lead>(`/leads/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(data) }),
     archive: (id: string) => request<void>(`/leads/${encodeURIComponent(id)}`, { method: 'DELETE' }),
-    convert: (id: string, data: LeadConvertInput) => request<Lead>(`/leads/${encodeURIComponent(id)}/convert`, { method: 'POST', body: JSON.stringify(data) }),
+    convert: (id: string, data: LeadConvertInput) => request<Lead & { contact_id?: string; deal_id?: string }>(`/leads/${encodeURIComponent(id)}/convert`, { method: 'POST', body: JSON.stringify(data) }),
   },
 
   // Deals

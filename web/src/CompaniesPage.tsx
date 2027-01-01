@@ -72,6 +72,11 @@ export function CompaniesPage() {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
   const [query, setQuery] = useState('');
+  const [debouncedQuery, setDebouncedQuery] = useState('');
+  useEffect(() => {
+    const id = window.setTimeout(() => setDebouncedQuery(query), 200);
+    return () => window.clearTimeout(id);
+  }, [query]);
   const [statusFilter, setStatusFilter] = useState('');
   const [isClientFilter, setIsClientFilter] = useState('');
   const [sortBy, setSortBy] = useState<CompanySortKey>('created_desc');
@@ -116,14 +121,20 @@ export function CompaniesPage() {
     setLoading(true);
     setLoadError('');
     try {
+      const sortMap: Record<CompanySortKey, { sort: string; order: 'asc' | 'desc' }> = {
+        created_desc: { sort: 'created_at', order: 'desc' },
+        name_asc: { sort: 'name', order: 'asc' },
+        industry_asc: { sort: 'industry', order: 'asc' },
+      };
+      const sortCfg = sortMap[sortBy];
       const response = await api.companies.list({
-        q: query,
+        q: debouncedQuery,
         status: statusFilter || undefined,
         is_client: isClientFilter ? isClientFilter === 'true' : undefined,
         limit: pageSize,
         offset: (page - 1) * pageSize,
-        sort: 'created_at',
-        order: 'desc',
+        sort: sortCfg.sort,
+        order: sortCfg.order,
       });
       if (sequence !== requestSequence.current) return;
       if (page > Math.max(1, Math.ceil(response.total / pageSize))) { setPage(Math.max(1, Math.ceil(response.total / pageSize))); return; }
@@ -136,7 +147,7 @@ export function CompaniesPage() {
     } finally {
       if (sequence === requestSequence.current) setLoading(false);
     }
-  }, [query, statusFilter, isClientFilter, page, pageSize]);
+  }, [debouncedQuery, statusFilter, isClientFilter, sortBy, page, pageSize]);
 
   useEffect(() => { fetchCompanies(); }, [fetchCompanies]);
 

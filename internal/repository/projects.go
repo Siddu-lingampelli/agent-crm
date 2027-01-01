@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"time"
 
 	"crm.local/internal/model"
 )
@@ -116,10 +117,10 @@ func (r *ProjectRepository) Update(ctx context.Context, c *model.Project) error 
             name = ?, description = ?, status = ?, priority = ?, owner_id = ?,
             company_id = ?, start_date = ?, end_date = ?, progress = ?,
             custom_fields = ?, updated_at = ?, archived_at = ?
-        WHERE id = ? AND archived_at IS NULL`,
+        WHERE id = ? AND workspace_id = ? AND archived_at IS NULL`,
 		c.Name, c.Description, c.Status, c.Priority, nullIfEmpty(c.OwnerID),
 		nullIfEmpty(c.CompanyID), c.StartDate, c.EndDate, c.Progress,
-		custom, c.UpdatedAt, c.ArchivedAt, c.ID)
+		custom, c.UpdatedAt.UTC().Format(time.RFC3339Nano), c.ArchivedAt, c.ID, c.WorkspaceID)
 	if err != nil {
 		return fmt.Errorf("update project: %w", err)
 	}
@@ -127,10 +128,13 @@ func (r *ProjectRepository) Update(ctx context.Context, c *model.Project) error 
 }
 
 func (r *ProjectRepository) Archive(ctx context.Context, id string, now string) error {
-	_, err := r.db.ExecContext(ctx,
+	res, err := r.db.ExecContext(ctx,
 		"UPDATE projects SET archived_at = ? WHERE id = ? AND archived_at IS NULL", now, id)
 	if err != nil {
 		return fmt.Errorf("archive project: %w", err)
+	}
+	if n, rerr := res.RowsAffected(); rerr == nil && n == 0 {
+		return fmt.Errorf("not found")
 	}
 	return nil
 }

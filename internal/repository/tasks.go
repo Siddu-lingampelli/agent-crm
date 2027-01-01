@@ -137,10 +137,10 @@ func (r *TaskRepository) Update(ctx context.Context, c *model.Task) error {
             title = ?, description = ?, status = ?, priority = ?, due_date = ?,
             assignee_id = ?, related_type = ?, related_id = ?, project_id = ?,
             custom_fields = ?, updated_at = ?, completed_at = ?, archived_at = ?
-        WHERE id = ? AND archived_at IS NULL`,
+        WHERE id = ? AND workspace_id = ? AND archived_at IS NULL`,
 		c.Title, c.Description, c.Status, c.Priority, c.DueDate,
 		nullIfEmpty(c.AssigneeID), nullIfEmpty(c.RelatedType), nullIfEmpty(c.RelatedID), nullIfEmpty(c.ProjectID),
-		custom, c.UpdatedAt, completedAt, c.ArchivedAt, c.ID)
+		custom, c.UpdatedAt.UTC().Format(time.RFC3339Nano), completedAt, c.ArchivedAt, c.ID, c.WorkspaceID)
 	if err != nil {
 		return fmt.Errorf("update task: %w", err)
 	}
@@ -148,10 +148,13 @@ func (r *TaskRepository) Update(ctx context.Context, c *model.Task) error {
 }
 
 func (r *TaskRepository) Archive(ctx context.Context, id string, now string) error {
-	_, err := r.db.ExecContext(ctx,
+	res, err := r.db.ExecContext(ctx,
 		"UPDATE tasks SET archived_at = ? WHERE id = ? AND archived_at IS NULL", now, id)
 	if err != nil {
 		return fmt.Errorf("archive task: %w", err)
+	}
+	if n, rerr := res.RowsAffected(); rerr == nil && n == 0 {
+		return fmt.Errorf("not found")
 	}
 	return nil
 }

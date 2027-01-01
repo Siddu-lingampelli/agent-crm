@@ -76,6 +76,11 @@ export function DealsPage() {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
   const [query, setQuery] = useState('');
+  const [debouncedQuery, setDebouncedQuery] = useState('');
+  useEffect(() => {
+    const id = window.setTimeout(() => setDebouncedQuery(query), 200);
+    return () => window.clearTimeout(id);
+  }, [query]);
   const [stageFilter, setStageFilter] = useState(routeParams.get('stage_id') ?? '');
   const [categoryFilter, setCategoryFilter] = useState(routeParams.get('category') ?? '');
   const [sortBy, setSortBy] = useState<DealSortKey>('updated_desc');
@@ -160,12 +165,22 @@ export function DealsPage() {
     setLoading(true);
     setLoadError('');
     try {
+      const sortMap: Record<DealSortKey, { sort: string; order: 'asc' | 'desc' }> = {
+        updated_desc: { sort: 'updated_at', order: 'desc' },
+        name_asc: { sort: 'name', order: 'asc' },
+        amount_desc: { sort: 'amount', order: 'desc' },
+        prob_desc: { sort: 'probability', order: 'desc' },
+        close_asc: { sort: 'expected_close', order: 'asc' },
+      };
+      const sortCfg = sortMap[sortBy];
       const response = await api.deals.list({
-        q: query,
+        q: debouncedQuery,
         stage_id: stageFilter || undefined,
         category: categoryFilter || undefined,
         limit: pageSize,
         offset: (page - 1) * pageSize,
+        sort: sortCfg.sort,
+        order: sortCfg.order,
       });
       if (sequence !== requestSequence.current) return;
       if (page > Math.max(1, Math.ceil(response.total / pageSize))) { setPage(Math.max(1, Math.ceil(response.total / pageSize))); return; }
@@ -178,7 +193,7 @@ export function DealsPage() {
     } finally {
       if (sequence === requestSequence.current) setLoading(false);
     }
-  }, [query, stageFilter, categoryFilter, page, pageSize]);
+  }, [debouncedQuery, stageFilter, categoryFilter, sortBy, page, pageSize]);
 
   const fetchCompanies = useCallback(async () => {
     try {
