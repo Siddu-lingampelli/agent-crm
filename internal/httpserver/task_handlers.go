@@ -80,11 +80,9 @@ func (h *TaskHandler) List(w http.ResponseWriter, r *http.Request) {
 		RelatedID:   r.URL.Query().Get("related_id"),
 		ProjectID:   r.URL.Query().Get("project_id"),
 	}
-	if v := r.URL.Query().Get("limit"); v != "" {
-		in.Limit, _ = strconv.Atoi(v)
-	}
-	if v := r.URL.Query().Get("offset"); v != "" {
-		in.Offset, _ = strconv.Atoi(v)
+	var ok bool
+	if in.Limit, in.Offset, ok = parseLimitOffset(w, r); !ok {
+		return
 	}
 	in.Sort = r.URL.Query().Get("sort")
 	in.Order = r.URL.Query().Get("order")

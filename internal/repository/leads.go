@@ -240,7 +240,7 @@ func leadFilters(opts LeadListOptions) (string, []any) {
 		args = append(args, opts.Priority)
 	}
 	if opts.CreatedFrom != "" {
-		conditions = append(conditions, "created_at >= ?")
+		conditions = append(conditions, sqliteInstant("created_at")+">=julianday(?)")
 		args = append(args, opts.CreatedFrom)
 	}
 
@@ -301,8 +301,9 @@ func scanLead(row *sql.Row) (*model.Lead, error) {
 	l.CreatedAt = parseTime(createdAt)
 	l.UpdatedAt = parseTime(updatedAt)
 	if archivedAt != nil {
-		t := parseTime(*archivedAt)
-		l.ArchivedAt = &t
+		if t := parseTime(*archivedAt); !t.IsZero() {
+			l.ArchivedAt = &t
+		}
 	}
 	if convertedAt != nil {
 		t := parseTime(*convertedAt)
@@ -349,8 +350,9 @@ func scanLeadRows(rows *sql.Rows) (*model.Lead, error) {
 	l.CreatedAt = parseTime(createdAt)
 	l.UpdatedAt = parseTime(updatedAt)
 	if archivedAt != nil {
-		t := parseTime(*archivedAt)
-		l.ArchivedAt = &t
+		if t := parseTime(*archivedAt); !t.IsZero() {
+			l.ArchivedAt = &t
+		}
 	}
 	if convertedAt != nil {
 		t := parseTime(*convertedAt)

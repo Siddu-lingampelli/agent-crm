@@ -122,6 +122,9 @@ func (c Config) Validate() error {
 		if host == "" || host == "0.0.0.0" || host == "::" {
 			return fmt.Errorf("refusing wildcard UPDATER_LISTEN_ADDR %q (bind to docker bridge/loopback IP or set UPDATER_ALLOW_PUBLIC_BIND=true)", c.ListenAddr)
 		}
+		if ip := net.ParseIP(strings.Trim(host, "[]")); ip != nil && !ip.IsLoopback() && !ip.IsPrivate() && !ip.IsLinkLocalUnicast() {
+			return fmt.Errorf("refusing public UPDATER_LISTEN_ADDR %q over plain HTTP (bind loopback/bridge IP or set UPDATER_ALLOW_PUBLIC_BIND=true)", c.ListenAddr)
+		}
 	}
 	if len(c.Token) < 32 {
 		return errors.New("UPDATER_TOKEN must be at least 32 characters")

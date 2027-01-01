@@ -7,7 +7,6 @@ set -euo pipefail
 VERSION="${VERSION:-$(git describe --tags --always --dirty)}"
 BUILD_ID="${BUILD_ID:-$(date +%Y%m%d%H%M%S)}"
 GIT_SHA="${GIT_SHA:-$(git rev-parse HEAD)}"
-GO_VERSION="${GO_VERSION:-1.27.5}"
 
 # Colors for output
 RED='\033[0;31m'
@@ -29,7 +28,9 @@ ARTIFACTS_DIR="${BUILD_DIR}/artifacts"
 
 cleanup() {
     log_info "Cleaning up..."
-    # Any cleanup needed
+    if [[ -n "${SERVER_PID:-}" ]]; then
+        kill "${SERVER_PID}" 2>/dev/null || true
+    fi
 }
 trap cleanup EXIT
 

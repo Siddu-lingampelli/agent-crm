@@ -186,7 +186,7 @@ func companyFilters(opts CompanyListOptions) (string, []any) {
 		args = append(args, opts.Status)
 	}
 	if opts.CreatedFrom != "" {
-		conditions = append(conditions, "created_at >= ?")
+		conditions = append(conditions, sqliteInstant("created_at")+">=julianday(?)")
 		args = append(args, opts.CreatedFrom)
 	}
 
@@ -235,8 +235,9 @@ func scanCompany(row *sql.Row) (*model.Company, error) {
 	c.CreatedAt = parseTime(createdAt)
 	c.UpdatedAt = parseTime(updatedAt)
 	if archivedAt != nil {
-		t := parseTime(*archivedAt)
-		c.ArchivedAt = &t
+		if t := parseTime(*archivedAt); !t.IsZero() {
+			c.ArchivedAt = &t
+		}
 	}
 	c.Tags = []string{}
 	_ = json.Unmarshal([]byte(tagsJSON), &c.Tags)
@@ -266,8 +267,9 @@ func scanCompanyRows(rows *sql.Rows) (*model.Company, error) {
 	c.CreatedAt = parseTime(createdAt)
 	c.UpdatedAt = parseTime(updatedAt)
 	if archivedAt != nil {
-		t := parseTime(*archivedAt)
-		c.ArchivedAt = &t
+		if t := parseTime(*archivedAt); !t.IsZero() {
+			c.ArchivedAt = &t
+		}
 	}
 	c.Tags = []string{}
 	_ = json.Unmarshal([]byte(tagsJSON), &c.Tags)

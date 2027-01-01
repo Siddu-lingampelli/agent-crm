@@ -6,7 +6,6 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"strconv"
 	"strings"
 	"sync"
 
@@ -206,11 +205,9 @@ func (h *MailHandler) ListInbound(w http.ResponseWriter, r *http.Request) {
 		b := v == "1" || v == "true"
 		opts.IsArchived = &b
 	}
-	if v := q.Get("limit"); v != "" {
-		opts.Limit, _ = strconv.Atoi(v)
-	}
-	if v := q.Get("offset"); v != "" {
-		opts.Offset, _ = strconv.Atoi(v)
+	var ok bool
+	if opts.Limit, opts.Offset, ok = parseLimitOffset(w, r); !ok {
+		return
 	}
 	page, err := h.svc.ListInbound(r.Context(), getAuth(r), opts)
 	if err != nil {

@@ -61,6 +61,8 @@ func (s *Service) Search(ctx context.Context, opts SearchOptions) (SearchRespons
 	if strings.TrimSpace(opts.Query) == "" {
 		return SearchResponse{Results: []SearchResult{}, Total: 0, Query: "", Limit: opts.Limit}, nil
 	}
+	// Each entity table below enforces its own "<entity>:read" scope, so keys
+	// scoped to a single entity (without search:read) can only search that entity.
 
 	allResults := []SearchResult{}
 	entities := opts.Entities

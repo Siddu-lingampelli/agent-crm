@@ -1062,6 +1062,7 @@ func (a *App) handleMCP(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			actor = *actx
+			r = r.WithContext(mcp.WithOAuthClientID(r.Context(), clientID))
 		} else {
 			// Legacy agent API key
 			key, err := a.agentService.ValidateApiKey(r.Context(), uuid.HashAPIKey(token))
@@ -1082,6 +1083,9 @@ func (a *App) handleMCP(w http.ResponseWriter, r *http.Request) {
 	// Record trusted client IP (ignoring forged X-Forwarded-For unless peer is in TrustedProxies).
 	if peer := security.ClientIP(r, a.cfg.Security.TrustedProxies); peer != "" {
 		r = r.WithContext(mcp.WithPeerIP(r.Context(), peer))
+	}
+	if ua := r.UserAgent(); ua != "" {
+		r = r.WithContext(mcp.WithUserAgent(r.Context(), ua))
 	}
 	if a.mcpServer != nil {
 		a.mcpServer.ServeHTTP(w, r)

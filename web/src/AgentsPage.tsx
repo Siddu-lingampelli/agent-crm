@@ -145,8 +145,15 @@ export function AgentsPage() {
         params: { q: debouncedQuery, limit: pageSize, offset: (page - 1) * pageSize },
       });
       if (seq !== keysSeqRef.current) return;
-      setApiKeys(response.items || []);
-      setTotalKeys(response.total || 0);
+      const items = response.items || [];
+      const total = response.total || 0;
+      const maxPage = Math.max(1, Math.ceil(total / pageSize));
+      if (page > maxPage) {
+        setPage(maxPage);
+        return;
+      }
+      setApiKeys(items);
+      setTotalKeys(total);
       setNowMs(Date.now());
     } catch (err) {
       if (seq !== keysSeqRef.current) return;

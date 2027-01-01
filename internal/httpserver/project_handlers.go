@@ -73,11 +73,9 @@ func (h *ProjectHandler) List(w http.ResponseWriter, r *http.Request) {
 		OwnerID:   r.URL.Query().Get("owner_id"),
 		CompanyID: r.URL.Query().Get("company_id"),
 	}
-	if v := r.URL.Query().Get("limit"); v != "" {
-		in.Limit, _ = strconv.Atoi(v)
-	}
-	if v := r.URL.Query().Get("offset"); v != "" {
-		in.Offset, _ = strconv.Atoi(v)
+	var ok bool
+	if in.Limit, in.Offset, ok = parseLimitOffset(w, r); !ok {
+		return
 	}
 	in.Sort = r.URL.Query().Get("sort")
 	in.Order = r.URL.Query().Get("order")

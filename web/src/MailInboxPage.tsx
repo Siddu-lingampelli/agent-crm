@@ -1012,8 +1012,11 @@ export function MailInboxPage() {
                 return (
                   <div
                     key={m.id}
+                    role="button"
+                    tabIndex={0}
                     className={`gm-row${m.is_read ? '' : ' is-unread'}`}
                     onClick={() => setSelectedId(m.id)}
+                    onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSelectedId(m.id); } }}
                   >
                     <span className="gm-row-avatar" aria-hidden="true">
                       {(m.from_name || m.from_addr).slice(0, 1).toUpperCase()}

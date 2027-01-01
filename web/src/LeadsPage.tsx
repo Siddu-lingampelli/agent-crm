@@ -756,7 +756,13 @@ export function LeadsPage() {
             <KanbanBoard
               columns={kanbanColumns}
               renderCard={(lead) => (
-                <div className="p-3 hover:shadow-md transition-shadow cursor-pointer" onClick={() => handleEdit(lead)}>
+                <div
+                  role="button"
+                  tabIndex={0}
+                  className="p-3 hover:shadow-md transition-shadow cursor-pointer"
+                  onClick={() => handleEdit(lead)}
+                  onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handleEdit(lead); } }}
+                >
                   <div className="flex items-start justify-between gap-2 mb-2">
                     <div className="flex-1 min-w-0">
                       <button className="crm-board-open" onClick={e => { e.stopPropagation(); handleEdit(lead); }}>{lead.display_name}</button>

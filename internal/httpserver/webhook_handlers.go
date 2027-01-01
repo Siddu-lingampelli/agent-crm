@@ -3,7 +3,6 @@ package httpserver
 
 import (
 	"net/http"
-	"strconv"
 	"strings"
 
 	"crm.local/internal/jsonutil"
@@ -68,11 +67,9 @@ func (h *WebhookHandler) List(w http.ResponseWriter, r *http.Request) {
 		Query:  r.URL.Query().Get("q"),
 		Status: r.URL.Query().Get("status"),
 	}
-	if v := r.URL.Query().Get("limit"); v != "" {
-		in.Limit, _ = strconv.Atoi(v)
-	}
-	if v := r.URL.Query().Get("offset"); v != "" {
-		in.Offset, _ = strconv.Atoi(v)
+	var ok bool
+	if in.Limit, in.Offset, ok = parseLimitOffset(w, r); !ok {
+		return
 	}
 	in.Sort = r.URL.Query().Get("sort")
 	in.Order = r.URL.Query().Get("order")

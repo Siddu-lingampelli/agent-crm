@@ -7,9 +7,9 @@ services:
       context: .
       dockerfile: Dockerfile
       args:
-        VERSION: ${VERSION:-dev}
-        BUILD_ID: ${BUILD_ID:-dev}
-        GIT_SHA: ${GIT_SHA:-unknown}
+        VERSION: ${VERSION:-}
+        BUILD_ID: ${BUILD_ID:-}
+        GIT_SHA: ${GIT_SHA:-}
     container_name: crm-app
     restart: unless-stopped
     read_only: true

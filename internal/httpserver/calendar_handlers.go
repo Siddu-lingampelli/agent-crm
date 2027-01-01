@@ -3,7 +3,6 @@ package httpserver
 
 import (
 	"net/http"
-	"strconv"
 
 	"crm.local/internal/jsonutil"
 	"crm.local/internal/service/calendar"
@@ -71,11 +70,9 @@ func (h *CalendarHandler) List(w http.ResponseWriter, r *http.Request) {
 		StartFrom:  r.URL.Query().Get("start_from"),
 		StartTo:    r.URL.Query().Get("start_to"),
 	}
-	if v := r.URL.Query().Get("limit"); v != "" {
-		in.Limit, _ = strconv.Atoi(v)
-	}
-	if v := r.URL.Query().Get("offset"); v != "" {
-		in.Offset, _ = strconv.Atoi(v)
+	var ok bool
+	if in.Limit, in.Offset, ok = parseLimitOffset(w, r); !ok {
+		return
 	}
 	in.Sort = r.URL.Query().Get("sort")
 	in.Order = r.URL.Query().Get("order")

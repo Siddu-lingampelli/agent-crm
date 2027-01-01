@@ -7,7 +7,29 @@ import (
 	"crm.local/internal/service"
 	"errors"
 	"net/http"
+	"strconv"
 )
+
+func parseLimitOffset(w http.ResponseWriter, r *http.Request) (limit, offset int, ok bool) {
+	q := r.URL.Query()
+	if v := q.Get("limit"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil {
+			jsonutil.Error(w, http.StatusBadRequest, "validation_failed", "invalid limit parameter")
+			return 0, 0, false
+		}
+		limit = n
+	}
+	if v := q.Get("offset"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil {
+			jsonutil.Error(w, http.StatusBadRequest, "validation_failed", "invalid offset parameter")
+			return 0, 0, false
+		}
+		offset = n
+	}
+	return limit, offset, true
+}
 
 func writeKnownServiceError(w http.ResponseWriter, err error) bool {
 	var validation *repository.ValidationError

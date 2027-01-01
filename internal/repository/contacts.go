@@ -217,7 +217,7 @@ func contactFilters(opts ContactListOptions) (string, []any) {
 		args = append(args, opts.Status)
 	}
 	if opts.CreatedFrom != "" {
-		conditions = append(conditions, "created_at >= ?")
+		conditions = append(conditions, sqliteInstant("created_at")+">=julianday(?)")
 		args = append(args, opts.CreatedFrom)
 	}
 
@@ -261,8 +261,9 @@ func scanContact(row *sql.Row) (*model.Contact, error) {
 	c.CreatedAt = parseTime(createdAt)
 	c.UpdatedAt = parseTime(updatedAt)
 	if archivedAt != nil {
-		t := parseTime(*archivedAt)
-		c.ArchivedAt = &t
+		if t := parseTime(*archivedAt); !t.IsZero() {
+			c.ArchivedAt = &t
+		}
 	}
 	c.Tags = []string{}
 	_ = json.Unmarshal([]byte(tagsJSON), &c.Tags)
@@ -288,8 +289,9 @@ func scanContactRows(rows *sql.Rows) (*model.Contact, error) {
 	c.CreatedAt = parseTime(createdAt)
 	c.UpdatedAt = parseTime(updatedAt)
 	if archivedAt != nil {
-		t := parseTime(*archivedAt)
-		c.ArchivedAt = &t
+		if t := parseTime(*archivedAt); !t.IsZero() {
+			c.ArchivedAt = &t
+		}
 	}
 	c.Tags = []string{}
 	_ = json.Unmarshal([]byte(tagsJSON), &c.Tags)

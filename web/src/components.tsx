@@ -1322,7 +1322,7 @@ interface SidebarProps {
   isDark?: boolean;
 }
 
-export function Sidebar({ isOpen, onClose, navigation, adminNavigation, user, onThemeToggle, isDark }: SidebarProps) {
+export function Sidebar({ isOpen, onClose, navigation, adminNavigation, user, onThemeToggle: _onThemeToggle, isDark: _isDark }: SidebarProps) {
   return (
     <aside
       className={`fixed inset-y-0 left-0 z-50 w-64 bg-white border-r border-gray-200 transform transition-transform duration-200 ease-in-out ${isOpen ? 'translate-x-0' : '-translate-x-full'} lg:translate-x-0 lg:static lg:block`}
@@ -1390,7 +1390,7 @@ interface HeaderProps {
   user?: { name: string };
 }
 
-export function Header({ onToggleSidebar, notifications = 0, user }: HeaderProps) {
+export function Header({ onToggleSidebar, notifications = 0, user: _user }: HeaderProps) {
   return (
     <header className="sticky top-0 z-40 h-16 bg-white border-b border-gray-200">
       <div className="flex items-center justify-between h-full px-4 lg:px-8">

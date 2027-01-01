@@ -299,7 +299,7 @@ func dealFilters(opts DealListOptions) (string, []any) {
 		args = append(args, opts.InactiveBefore)
 	}
 	if opts.CreatedFrom != "" {
-		conditions = append(conditions, "created_at >= ?")
+		conditions = append(conditions, sqliteInstant("created_at")+">=julianday(?)")
 		args = append(args, opts.CreatedFrom)
 	}
 
@@ -361,8 +361,9 @@ func scanDeal(row *sql.Row) (*model.Deal, error) {
 		d.LostAt = &t
 	}
 	if archivedAt != nil {
-		t := parseTime(*archivedAt)
-		d.ArchivedAt = &t
+		if t := parseTime(*archivedAt); !t.IsZero() {
+			d.ArchivedAt = &t
+		}
 	}
 	d.CustomFields = map[string]any{}
 	_ = json.Unmarshal([]byte(customJSON), &d.CustomFields)
@@ -402,8 +403,9 @@ func scanDealRows(rows *sql.Rows) (*model.Deal, error) {
 		d.LostAt = &t
 	}
 	if archivedAt != nil {
-		t := parseTime(*archivedAt)
-		d.ArchivedAt = &t
+		if t := parseTime(*archivedAt); !t.IsZero() {
+			d.ArchivedAt = &t
+		}
 	}
 	d.CustomFields = map[string]any{}
 	_ = json.Unmarshal([]byte(customJSON), &d.CustomFields)

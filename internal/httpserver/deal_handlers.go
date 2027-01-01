@@ -77,11 +77,9 @@ func (h *DealHandler) List(w http.ResponseWriter, r *http.Request) {
 		StageID:        r.URL.Query().Get("stage_id"),
 		OwnerID:        r.URL.Query().Get("owner_id"),
 	}
-	if v := r.URL.Query().Get("limit"); v != "" {
-		in.Limit, _ = strconv.Atoi(v)
-	}
-	if v := r.URL.Query().Get("offset"); v != "" {
-		in.Offset, _ = strconv.Atoi(v)
+	var ok bool
+	if in.Limit, in.Offset, ok = parseLimitOffset(w, r); !ok {
+		return
 	}
 	in.Sort = r.URL.Query().Get("sort")
 	in.Order = r.URL.Query().Get("order")

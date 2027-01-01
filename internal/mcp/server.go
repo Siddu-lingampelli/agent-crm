@@ -386,6 +386,9 @@ func NewServer(tools *CRMTools, inst *Instrumentation) *Server {
 						resID = extractCreatedIDFromResult(res)
 					}
 					summary := map[string]string{"tool": tool, "status": status}
+					if cid := OAuthClientID(ctx); cid != "" {
+						summary["client_id"] = cid
+					}
 					if errMsg != "" {
 						summary["error"] = logging.Redact(errMsg)
 					}
@@ -403,6 +406,7 @@ func NewServer(tools *CRMTools, inst *Instrumentation) *Server {
 						OldValues:    "{}",
 						NewValues:    string(newValues),
 						IPAddress:    ip,
+						UserAgent:    UserAgent(ctx),
 						CreatedAt:    time.Now().UTC(),
 					})
 					if aerr != nil && inst.Log != nil {
@@ -430,6 +434,8 @@ func NewServer(tools *CRMTools, inst *Instrumentation) *Server {
 // record uses it instead of X-Forwarded-For, which any caller may set on an
 // endpoint that is reachable with a bearer token.
 type peerIPCtxKey struct{}
+type userAgentCtxKey struct{}
+type oauthClientIDCtxKey struct{}
 
 // WithPeerIP records the request's socket peer address for the audit trail.
 func WithPeerIP(ctx context.Context, ip string) context.Context {
@@ -440,6 +446,28 @@ func WithPeerIP(ctx context.Context, ip string) context.Context {
 func PeerIP(ctx context.Context) string {
 	ip, _ := ctx.Value(peerIPCtxKey{}).(string)
 	return ip
+}
+
+// WithUserAgent records the caller User-Agent header for MCP audit logs.
+func WithUserAgent(ctx context.Context, ua string) context.Context {
+	return context.WithValue(ctx, userAgentCtxKey{}, ua)
+}
+
+// UserAgent returns the caller User-Agent recorded by WithUserAgent, or "".
+func UserAgent(ctx context.Context) string {
+	ua, _ := ctx.Value(userAgentCtxKey{}).(string)
+	return ua
+}
+
+// WithOAuthClientID records the OAuth client_id for MCP audit disambiguation.
+func WithOAuthClientID(ctx context.Context, cid string) context.Context {
+	return context.WithValue(ctx, oauthClientIDCtxKey{}, cid)
+}
+
+// OAuthClientID returns the OAuth client_id recorded by WithOAuthClientID, or "".
+func OAuthClientID(ctx context.Context) string {
+	cid, _ := ctx.Value(oauthClientIDCtxKey{}).(string)
+	return cid
 }
 
 // Shutdown stops background goroutines started by MCP tools.

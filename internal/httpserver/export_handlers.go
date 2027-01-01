@@ -235,6 +235,14 @@ func (h *ExportHandler) ImportCSV(w http.ResponseWriter, r *http.Request) {
 		if blank {
 			continue
 		}
+		if err := validateCSVCells(headerFields, record); err != nil {
+			lastErr = fmt.Errorf("CSV row %d validation error: %w", rowNumber, err)
+			if len(rowErrors) < 10 {
+				rowErrors = append(rowErrors, lastErr.Error())
+			}
+			skipped++
+			continue
+		}
 		if err := h.createFn(r.Context(), actor, row); err != nil {
 			lastErr = fmt.Errorf("failed to create row %d: %w", rowNumber, err)
 			if len(rowErrors) < 10 {
@@ -531,6 +539,30 @@ func getString(row map[string]any, field string) string {
 		return fmt.Sprintf("%v", v)
 	}
 	return ""
+}
+
+func validateCSVCells(headers []string, record []string) error {
+	intCols := map[string]bool{"amount": true, "estimated_value": true, "lead_score": true, "probability": true}
+	boolCols := map[string]bool{"is_client": true, "all_day": true, "enabled": true}
+	for i, field := range headers {
+		if i >= len(record) {
+			continue
+		}
+		raw := strings.TrimSpace(unescapeSpreadsheetCSVCell(record[i]))
+		if raw == "" {
+			continue
+		}
+		if intCols[field] {
+			if _, err := strconv.ParseInt(raw, 10, 64); err != nil {
+				return fmt.Errorf("column %q expects an integer, got %q", field, raw)
+			}
+		} else if boolCols[field] {
+			if _, err := strconv.ParseBool(raw); err != nil {
+				return fmt.Errorf("column %q expects a boolean, got %q", field, raw)
+			}
+		}
+	}
+	return nil
 }
 
 func getIntPtr(row map[string]any, field string) *int {

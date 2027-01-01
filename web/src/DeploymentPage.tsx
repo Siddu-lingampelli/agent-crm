@@ -182,13 +182,26 @@ export function DeploymentPage() {
   const lastFinishedIdRef = useRef<string | null>(null);
   const pollSeqRef = useRef(0);
   const reconnectErrorsRef = useRef(0);
+  const mountedRef = useRef(true);
+  const abortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      abortRef.current?.abort();
+    };
+  }, []);
 
   const loadStatus = useCallback(async (incremental: boolean) => {
     const seq = ++pollSeqRef.current;
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
     const since = incremental ? nextSinceRef.current : 0;
     try {
-      const data = await api.get<DeploymentStatus>('/admin/deployment/status', { params: { since } });
-      if (seq !== pollSeqRef.current) return;
+      const data = await api.get<DeploymentStatus>('/admin/deployment/status', { params: { since }, signal: controller.signal });
+      if (!mountedRef.current || seq !== pollSeqRef.current) return;
       reconnectErrorsRef.current = 0;
       setStatus(data);
       setError('');
@@ -222,7 +235,7 @@ export function DeploymentPage() {
       }
       prevRunningRef.current = Boolean(data.running);
     } catch (err) {
-      if (seq !== pollSeqRef.current) return;
+      if (controller.signal.aborted || !mountedRef.current || seq !== pollSeqRef.current) return;
       const transient = !(err instanceof ApiError) || err.status === 502 || err.status === 503 || err.status === 504;
       // During container restart, the CRM backend drops briefly; retry transient failures up to 80 polls (~2 min).
       if (prevRunningRef.current && transient && reconnectErrorsRef.current < 80) {
@@ -238,8 +251,12 @@ export function DeploymentPage() {
   }, [toastSuccess, toastError]);
 
   useEffect(() => {
+    const controller = new AbortController();
     void loadStatus(false);
-    api.get<ReleaseSnapshot>('/releases').then(setReleaseSnapshot).catch(() => { });
+    api.get<ReleaseSnapshot>('/releases', { signal: controller.signal })
+      .then((snap) => { if (mountedRef.current) setReleaseSnapshot(snap); })
+      .catch(() => { });
+    return () => controller.abort();
   }, [loadStatus]);
 
   useEffect(() => {

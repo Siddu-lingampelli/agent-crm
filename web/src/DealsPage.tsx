@@ -629,7 +629,13 @@ export function DealsPage() {
                 const company = companies.find(c => c.id === deal.company_id);
                 const contact = contacts.find(c => c.id === deal.primary_contact_id);
                 return (
-                  <div className="p-3 hover:shadow-md transition-shadow cursor-pointer" onClick={() => handleEdit(deal)}>
+                  <div
+                    role="button"
+                    tabIndex={0}
+                    className="p-3 hover:shadow-md transition-shadow cursor-pointer"
+                    onClick={() => handleEdit(deal)}
+                    onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handleEdit(deal); } }}
+                  >
                     <div className="flex items-start justify-between gap-2 mb-2">
                       <div className="flex-1 min-w-0">
                         <button className="crm-board-open" onClick={e => { e.stopPropagation(); handleEdit(deal); }}>{deal.name}</button>
