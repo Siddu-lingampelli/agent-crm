@@ -712,9 +712,9 @@ paths:
   /api/v1/admin/schema/tables: { get: { tags: [admin], summary: Inspect database tables, responses: { '200': { description: Tables } } } }
   /api/v1/admin/schema/migrations: { get: { tags: [admin], summary: List applied Goose migrations, responses: { '200': { description: Migrations } } } }
   /api/v1/admin/audit: { get: { tags: [admin], summary: List workspace audit logs, responses: { '200': { description: Audit log page } } } }
-  /api/v1/admin/workflows: { get: { tags: [admin], summary: Admin workflow stats, responses: { '200': { description: Stats } } } }
-  /api/v1/admin/integrations: { get: { tags: [admin], summary: Admin integration stats, responses: { '200': { description: Stats } } } }
-  /api/v1/admin/agents: { get: { tags: [admin], summary: Admin agent stats, responses: { '200': { description: Stats } } } }
+  /api/v1/admin/workflows: { get: { tags: [admin], summary: List workspace workflows (paginated), responses: { '200': { description: Workflows page } } } }
+  /api/v1/admin/integrations: { get: { tags: [admin], summary: List workspace integrations (paginated), responses: { '200': { description: Integrations page } } } }
+  /api/v1/admin/agents: { get: { tags: [admin], summary: List workspace agents (paginated), responses: { '200': { description: Agents page } } } }
   /api/v1/admin/mcp/stats: { get: { tags: [admin], summary: MCP tool stats (alias), responses: { '200': { description: Stats } } } }
   /api/v1/admin/mcp/calls: { get: { tags: [admin], summary: MCP tool calls (alias), responses: { '200': { description: Calls } } } }
   /api/v1/admin/deployment/status: { get: { tags: [admin], summary: Get runtime version and host updater deployment status/logs (operator), parameters: [{ name: since, in: query, schema: { type: integer } }, { name: summary, in: query, schema: { type: integer } }], responses: { '200': { description: Status }, '403': { description: Forbidden }, '502': { description: Updater unreachable } } } }

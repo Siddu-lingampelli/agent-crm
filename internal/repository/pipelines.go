@@ -131,7 +131,7 @@ func (r *PipelineRepository) Default(ctx context.Context, workspaceID string) (*
 		var id string
 		var isDef int
 		qerr := tx.QueryRowContext(ctx,
-			"SELECT id, is_default FROM pipelines WHERE workspace_id = ? AND archived_at IS NULL ORDER BY is_default DESC LIMIT 1", workspaceID).
+			"SELECT id, is_default FROM pipelines WHERE workspace_id = ? AND archived_at IS NULL ORDER BY is_default DESC, created_at ASC, id ASC LIMIT 1", workspaceID).
 			Scan(&id, &isDef)
 		if qerr == nil {
 			var createdAt, updatedAt string

@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"fmt"
 	"strings"
+	"time"
 
 	"crm.local/internal/model"
 )
@@ -406,4 +407,34 @@ func (r *EmailRepository) QueueRetry(ctx context.Context, id string) (bool, erro
 	}
 	n, err := result.RowsAffected()
 	return n == 1, err
+}
+
+// ListQueued returns queued outbound emails waiting for delivery.
+func (r *EmailRepository) ListQueued(ctx context.Context, limit int) ([]model.Email, error) {
+	if limit <= 0 || limit > 200 {
+		limit = 50
+	}
+	rows, err := r.db.QueryContext(ctx, `SELECT `+emailsColumns+` FROM emails WHERE status = 'queued' ORDER BY updated_at ASC LIMIT ?`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []model.Email{}
+	for rows.Next() {
+		e, err := scanEmailRows(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *e)
+	}
+	return out, rows.Err()
+}
+
+// RecoverStuckSending marks orphaned sending rows failed after a crash/restart.
+func (r *EmailRepository) RecoverStuckSending(ctx context.Context) (int64, error) {
+	res, err := r.db.ExecContext(ctx, `UPDATE emails SET status='failed', error_message='interrupted by server restart', updated_at=? WHERE status='sending'`, time.Now().UTC().Format(time.RFC3339Nano))
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
 }

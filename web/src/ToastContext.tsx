@@ -131,10 +131,29 @@ export function ToastContainer() {
   useEffect(() => {
     const el = containerRef.current as (HTMLDivElement & { showPopover?: () => void; hidePopover?: () => void }) | null;
     if (!el || typeof el.showPopover !== 'function') return;
-    try {
-      if (toasts.length > 0 && !el.matches(':popover-open')) el.showPopover();
-      else if (toasts.length === 0 && el.matches(':popover-open')) el.hidePopover();
-    } catch { /* Fallback to fixed z-index positioning if popover unsupported. */ }
+    const promote = () => {
+      try {
+        if (toasts.length > 0) {
+          if (el.matches(':popover-open')) el.hidePopover?.();
+          el.showPopover?.();
+        } else if (el.matches(':popover-open')) {
+          el.hidePopover?.();
+        }
+      } catch { /* Fallback to fixed z-index positioning if popover unsupported. */ }
+    };
+    promote();
+    if (toasts.length === 0) return;
+    // Re-promote popover above any native <dialog>.showModal() opened after the toast.
+    const observer = new MutationObserver((mutations) => {
+      for (const m of mutations) {
+        if (m.type === 'attributes' && m.attributeName === 'open' && m.target instanceof HTMLDialogElement && m.target.open) {
+          promote();
+          return;
+        }
+      }
+    });
+    observer.observe(document.body, { subtree: true, attributes: true, attributeFilter: ['open'] });
+    return () => observer.disconnect();
   }, [toasts.length]);
 
   return createPortal(

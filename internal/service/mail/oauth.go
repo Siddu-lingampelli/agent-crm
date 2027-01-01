@@ -652,7 +652,14 @@ func (s *Service) fetchJSONEmail(ctx context.Context, endpoint, accessToken stri
 }
 
 // RefreshAccessToken exchanges the refresh token for a new access token and re-seals.
+// Acquires the per-connection lock; callers already holding lockConnection use refreshAccessTokenLocked.
 func (s *Service) RefreshAccessToken(ctx context.Context, c *model.MailConnection) error {
+	unlock := s.lockConnection(c.ID)
+	defer unlock()
+	return s.refreshAccessTokenLocked(ctx, c)
+}
+
+func (s *Service) refreshAccessTokenLocked(ctx context.Context, c *model.MailConnection) error {
 	toks, err := s.unsealOAuth(c)
 	if err != nil {
 		return err
@@ -716,6 +723,12 @@ func (s *Service) unsealOAuth(c *model.MailConnection) (*model.OAuthTokens, erro
 
 // accessToken returns a valid access token, refreshing if expired or near expiry.
 func (s *Service) accessToken(ctx context.Context, c *model.MailConnection) (string, error) {
+	unlock := s.lockConnection(c.ID)
+	defer unlock()
+	return s.accessTokenLocked(ctx, c)
+}
+
+func (s *Service) accessTokenLocked(ctx context.Context, c *model.MailConnection) (string, error) {
 	toks, err := s.unsealOAuth(c)
 	if err != nil {
 		return "", err
@@ -723,7 +736,7 @@ func (s *Service) accessToken(ctx context.Context, c *model.MailConnection) (str
 	if toks.Expiry != "" {
 		if exp, perr := time.Parse(time.RFC3339, toks.Expiry); perr == nil {
 			if time.Until(exp) < 2*time.Minute {
-				if err := s.RefreshAccessToken(ctx, c); err != nil {
+				if err := s.refreshAccessTokenLocked(ctx, c); err != nil {
 					return "", fmt.Errorf("token refresh: %w", err)
 				}
 				toks, err = s.unsealOAuth(c)

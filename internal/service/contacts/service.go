@@ -16,8 +16,17 @@ import (
 
 // Service provides contact business logic with authorization.
 type Service struct {
-	repo *repository.ContactRepository
-	log  *slog.Logger
+	repo    *repository.ContactRepository
+	log     *slog.Logger
+	onEvent func(context.Context, string, string, map[string]any)
+}
+
+func (s *Service) SetEventHook(fn func(context.Context, string, string, map[string]any)) { s.onEvent = fn }
+
+func (s *Service) emit(ctx context.Context, wsID, event string, data map[string]any) {
+	if s.onEvent != nil {
+		s.onEvent(ctx, wsID, event, data)
+	}
 }
 
 // New returns a contact service.
@@ -100,6 +109,7 @@ func (s *Service) Create(ctx context.Context, actor permissions.AuthContext, in 
 		return nil, fmt.Errorf("create contact: %w", err)
 	}
 	s.log.Info("contact created", "id", c.ID, "actor", actor.ActorID)
+	s.emit(ctx, actor.WorkspaceID, "contact.created", map[string]any{"id": c.ID, "email": c.Email})
 	return c, nil
 }
 
@@ -153,6 +163,7 @@ func (s *Service) Update(ctx context.Context, actor permissions.AuthContext, id 
 		return nil, fmt.Errorf("update contact: %w", err)
 	}
 	s.log.Info("contact updated", "id", c.ID, "actor", actor.ActorID)
+	s.emit(ctx, actor.WorkspaceID, "contact.updated", map[string]any{"id": c.ID, "email": c.Email})
 	return c, nil
 }
 
@@ -173,6 +184,7 @@ func (s *Service) Archive(ctx context.Context, actor permissions.AuthContext, id
 		return fmt.Errorf("archive contact: %w", err)
 	}
 	s.log.Info("contact archived", "id", id, "actor", actor.ActorID)
+	s.emit(ctx, actor.WorkspaceID, "contact.archived", map[string]any{"id": id})
 	return nil
 }
 

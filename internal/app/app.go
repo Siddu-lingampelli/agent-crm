@@ -7,8 +7,10 @@ package app
 
 import (
 	"context"
+	"crypto/subtle"
 	"errors"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"strings"
@@ -217,6 +219,8 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	if smtpConfig != nil {
 		emailSvc.SetSMTPConfig(*smtpConfig)
 	}
+	emailSvc.RecoverStuck(ctx)
+	emailSvc.StartPoller(ctx)
 
 	// Mail: IMAP inbox connections + engagement tracking, started in background
 	mailRepo := repository.NewMailRepository(database.SQL())
@@ -243,25 +247,154 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	workflowRepo := repository.NewWorkflowRepository(database.SQL())
 	workflowSvc := workflows.New(workflowRepo, log)
 	workflowSvc.SetJobPool(jp)
+	workflowSvc.RecoverStuck(ctx)
 
 	integrationRepo := repository.NewIntegrationRepository(database.SQL())
 	integrationSvc := integrations.New(integrationRepo, log)
 
 	webhookRepo := repository.NewWebhookRepository(database.SQL())
 	webhookSvc := webhooks.New(webhookRepo, log)
+	webhookSvc.SetJobPool(jp)
+	emitEvent := func(ectx context.Context, wsID, event string, data map[string]any) {
+		webhookSvc.Dispatch(ectx, wsID, event, data)
+		workflowSvc.DispatchEvent(ectx, wsID, event, data)
+	}
+	companySvc.SetEventHook(emitEvent)
+	contactSvc.SetEventHook(emitEvent)
+	leadSvc.SetEventHook(emitEvent)
+	dealSvc.SetEventHook(emitEvent)
+	taskSvc.SetEventHook(emitEvent)
+	projectSvc.SetEventHook(emitEvent)
 	// Webhook signing secrets were stored plaintext while integration credentials
 	// and API keys were sealed. Sealing here means a backup download or a direct
 	// row read no longer yields a credential that lets a receiver's signature
 	// check be satisfied by an attacker.
 	webhookSvc.SetEncryptionKey(os.Getenv("CRM_ENCRYPTION_KEY"))
+	webhookSvc.SetRequireSealedSecrets(cfg.Server.Env != "development" && cfg.Server.Env != "local" && cfg.Server.Env != "test")
 	allowedCIDRs := append(append([]string{}, cfg.Security.SSRFAllowedCIDRs...), cfg.Security.HTTPClientAllowedCIDRs...)
 	emailSvc.SetAllowedCIDRs(allowedCIDRs)
 	integrationSvc.SetAllowedCIDRs(allowedCIDRs)
 	webhookSvc.SetNetworkPolicy(allowedCIDRs, cfg.Security.HTTPClientTimeout, cfg.Security.HTTPClientMaxResponseSize)
 	integrationSvc.SetEncryptionKey(os.Getenv("CRM_ENCRYPTION_KEY"))
 
+	// Wire real workflow action executors without service import cycles.
+	workflowSvc.SetActionHooks(workflows.ActionHooks{
+		AllowedCIDRs: allowedCIDRs,
+		CreateTask: func(hctx context.Context, wsID string, cfgMap, data map[string]any) error {
+			title, _ := cfgMap["title"].(string)
+			if strings.TrimSpace(title) == "" {
+				if v, ok := data["title"].(string); ok {
+					title = v
+				} else {
+					title = "Workflow task"
+				}
+			}
+			desc, _ := cfgMap["description"].(string)
+			prio, _ := cfgMap["priority"].(string)
+			_, err := taskSvc.Create(hctx, permissions.AuthContext{ActorType: "system", ActorID: "workflow", WorkspaceID: wsID, Scopes: []string{"tasks:write"}}, tasks.CreateInput{Title: title, Description: desc, Priority: prio})
+			return err
+		},
+		CreateEmailDraft: func(hctx context.Context, wsID string, cfgMap, data map[string]any) error {
+			to, _ := cfgMap["to"].(string)
+			if to == "" {
+				to, _ = data["email"].(string)
+			}
+			subj, _ := cfgMap["subject"].(string)
+			body, _ := cfgMap["body"].(string)
+			_, err := emailSvc.CreateDraft(hctx, permissions.AuthContext{ActorType: "system", ActorID: "workflow", WorkspaceID: wsID, Scopes: []string{"emails:write"}}, email.CreateDraftInput{To: to, Subject: subj, Body: body})
+			return err
+		},
+		AddNote: func(hctx context.Context, wsID string, cfgMap, data map[string]any) error {
+			body, _ := cfgMap["body"].(string)
+			if strings.TrimSpace(body) == "" {
+				return errors.New("note body required")
+			}
+			relType, _ := cfgMap["related_type"].(string)
+			relID, _ := cfgMap["related_id"].(string)
+			if relType == "" {
+				relType, _ = data["related_type"].(string)
+			}
+			if relID == "" {
+				relID, _ = data["id"].(string)
+			}
+			now := time.Now().UTC().Format(time.RFC3339Nano)
+			_, err := database.SQL().ExecContext(hctx, `INSERT INTO notes (id, workspace_id, related_type, related_id, body, author_id, created_at, updated_at) VALUES (lower(hex(randomblob(16))), ?, ?, ?, ?, 'workflow', ?, ?)`, wsID, relType, relID, body, now, now)
+			return err
+		},
+		AssignOwner: func(hctx context.Context, wsID string, cfgMap, data map[string]any) error {
+			entity, _ := cfgMap["entity"].(string)
+			ownerID, _ := cfgMap["owner_id"].(string)
+			id, _ := cfgMap["id"].(string)
+			if id == "" {
+				id, _ = data["id"].(string)
+			}
+			if id == "" || ownerID == "" {
+				return errors.New("id and owner_id required")
+			}
+			var tbl string
+			switch strings.ToLower(entity) {
+			case "contact", "contacts":
+				tbl = "contacts"
+			case "lead", "leads":
+				tbl = "leads"
+			case "deal", "deals":
+				tbl = "deals"
+			case "company", "companies":
+				tbl = "companies"
+			default:
+				return errors.New("unsupported entity for assign_owner")
+			}
+			_, err := database.SQL().ExecContext(hctx, "UPDATE "+tbl+" SET owner_id = ?, updated_at = ? WHERE id = ? AND workspace_id = ? AND archived_at IS NULL", ownerID, time.Now().UTC().Format(time.RFC3339Nano), id, wsID)
+			return err
+		},
+		UpdateField: func(hctx context.Context, wsID string, cfgMap, data map[string]any) error {
+			entity, _ := cfgMap["entity"].(string)
+			field, _ := cfgMap["field"].(string)
+			id, _ := cfgMap["id"].(string)
+			if id == "" {
+				id, _ = data["id"].(string)
+			}
+			if id == "" || field == "" {
+				return errors.New("id and field required")
+			}
+			allowed := map[string]map[string]bool{
+				"leads":    {"status": true, "priority": true, "source": true},
+				"contacts": {"status": true, "job_title": true},
+				"tasks":    {"status": true, "priority": true},
+			}
+			tbl := strings.ToLower(entity)
+			if !allowed[tbl][strings.ToLower(field)] {
+				return errors.New("field not allowlisted for update_field")
+			}
+			_, err := database.SQL().ExecContext(hctx, "UPDATE "+tbl+" SET "+strings.ToLower(field)+" = ?, updated_at = ? WHERE id = ? AND workspace_id = ? AND archived_at IS NULL", cfgMap["value"], time.Now().UTC().Format(time.RFC3339Nano), id, wsID)
+			return err
+		},
+	})
+
 	adminRepo := repository.NewAdminRepository(database.SQL())
 	mailSvc.SetSettingsRepo(adminRepo)
+	dashboardSvc.SetActivityLoader(func(dctx context.Context, wsID string, limit int) ([]dashboard.ActivityItem, error) {
+		rows, err := database.SQL().QueryContext(dctx, `SELECT id, action, resource_type, COALESCE(resource_id,''), actor_type, actor_id, created_at FROM audit_logs WHERE workspace_id = ? ORDER BY created_at DESC LIMIT ?`, wsID, limit)
+		if err != nil {
+			return nil, err
+		}
+		defer rows.Close()
+		out := []dashboard.ActivityItem{}
+		for rows.Next() {
+			var it dashboard.ActivityItem
+			var action, resType, resID, actorType, actorID, created string
+			if err := rows.Scan(&it.ID, &action, &resType, &resID, &actorType, &actorID, &created); err != nil {
+				return nil, err
+			}
+			it.Action = action
+			it.Target = resType
+			it.Description = resID
+			it.UserName = actorType + ":" + actorID
+			it.Time = created
+			out = append(out, it)
+		}
+		return out, rows.Err()
+	})
 	adminSvc := admin.New(adminRepo, log)
 
 	// Initialize agent services
@@ -361,7 +494,11 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		if cfg.Security.SessionCookieSecure {
 			scheme = "https"
 		}
-		oauthIssuer = scheme + "://" + cfg.HTTP.Addr()
+		host := cfg.HTTP.Host
+		if host == "" || host == "0.0.0.0" || host == "::" {
+			host = "127.0.0.1"
+		}
+		oauthIssuer = scheme + "://" + (&config.HTTP{Host: host, Port: cfg.HTTP.Port}).Addr()
 	}
 	app.oauthIssuer = oauthIssuer
 	oauthSecret := []byte(cfg.Security.OAuthSecret)
@@ -484,7 +621,7 @@ func (a *App) registerRoutes(srv *httpserver.Server) {
 	// Public health/check endpoints
 	srv.HandleFuncNoAuth("/health", a.handleHealth)
 	srv.HandleFuncNoAuth("/ready", a.handleReady)
-	srv.HandleFuncNoAuth("/metrics", a.metrics.Handler)
+	srv.HandleFuncNoAuth("/metrics", a.metricsHandler())
 	srv.HandleFunc("/api/v1/status", a.adminHandler.RequireAdminRead(a.handleStatus))
 
 	// Search
@@ -963,6 +1100,27 @@ func (a *App) handleHealth(w http.ResponseWriter, r *http.Request) {
 		"version": a.cfg.Server.Version,
 		"build":   a.cfg.Server.BuildID,
 	})
+}
+
+func (a *App) metricsHandler() http.HandlerFunc {
+	token := strings.TrimSpace(os.Getenv("CRM_METRICS_TOKEN"))
+	return func(w http.ResponseWriter, r *http.Request) {
+		if token != "" {
+			got := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+			if got == r.Header.Get("Authorization") || subtle.ConstantTimeCompare([]byte(got), []byte(token)) != 1 {
+				http.Error(w, "unauthorized", http.StatusUnauthorized)
+				return
+			}
+		} else {
+			host := security.ClientIP(r, a.cfg.Security.TrustedProxies)
+			ip := net.ParseIP(strings.Trim(host, "[]"))
+			if ip == nil || (!ip.IsLoopback() && !ip.IsPrivate() && !ip.IsLinkLocalUnicast()) {
+				http.Error(w, "forbidden", http.StatusForbidden)
+				return
+			}
+		}
+		a.metrics.Handler(w, r)
+	}
 }
 
 func (a *App) handleReady(w http.ResponseWriter, r *http.Request) {

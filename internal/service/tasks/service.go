@@ -16,8 +16,17 @@ import (
 
 // Service provides task business logic with authorization.
 type Service struct {
-	repo *repository.TaskRepository
-	log  *slog.Logger
+	repo    *repository.TaskRepository
+	log     *slog.Logger
+	onEvent func(context.Context, string, string, map[string]any)
+}
+
+func (s *Service) SetEventHook(fn func(context.Context, string, string, map[string]any)) { s.onEvent = fn }
+
+func (s *Service) emit(ctx context.Context, wsID, event string, data map[string]any) {
+	if s.onEvent != nil {
+		s.onEvent(ctx, wsID, event, data)
+	}
 }
 
 // New returns a task service.
@@ -111,6 +120,7 @@ func (s *Service) Create(ctx context.Context, actor permissions.AuthContext, in 
 		return nil, fmt.Errorf("create task: %w", err)
 	}
 	s.log.Info("task created", "id", c.ID, "actor", actor.ActorID)
+	s.emit(ctx, actor.WorkspaceID, "task.created", map[string]any{"id": c.ID, "title": c.Title, "status": c.Status})
 	return c, nil
 }
 
@@ -170,6 +180,7 @@ func (s *Service) Update(ctx context.Context, actor permissions.AuthContext, id 
 		return nil, fmt.Errorf("update task: %w", err)
 	}
 	s.log.Info("task updated", "id", c.ID, "actor", actor.ActorID)
+	s.emit(ctx, actor.WorkspaceID, "task.updated", map[string]any{"id": c.ID, "title": c.Title, "status": c.Status})
 	return c, nil
 }
 
@@ -189,6 +200,7 @@ func (s *Service) Archive(ctx context.Context, actor permissions.AuthContext, id
 		return fmt.Errorf("archive task: %w", err)
 	}
 	s.log.Info("task archived", "id", id, "actor", actor.ActorID)
+	s.emit(ctx, actor.WorkspaceID, "task.archived", map[string]any{"id": id})
 	return nil
 }
 

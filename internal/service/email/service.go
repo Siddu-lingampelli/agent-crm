@@ -64,6 +64,55 @@ func (s *Service) SetAllowedCIDRs(cidrs []string) {
 	s.allowedCIDRs = append([]string(nil), cidrs...)
 }
 
+// RecoverStuck marks orphaned sending rows failed on startup.
+func (s *Service) RecoverStuck(ctx context.Context) {
+	if n, err := s.repo.RecoverStuckSending(ctx); err != nil {
+		s.log.Warn("recover stuck sending emails failed", "error", err)
+	} else if n > 0 {
+		s.log.Warn("recovered stuck sending emails", "count", n)
+	}
+}
+
+// StartPoller drains queued outbound emails onto the job pool so approved rows
+// survive restarts or transient enqueue gaps.
+func (s *Service) StartPoller(ctx context.Context) {
+	go func() {
+		ticker := time.NewTicker(15 * time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				s.drainQueued(ctx)
+			}
+		}
+	}()
+}
+
+func (s *Service) drainQueued(ctx context.Context) {
+	s.mu.RLock()
+	pool := s.jobPool
+	s.mu.RUnlock()
+	if pool == nil {
+		return
+	}
+	queued, err := s.repo.ListQueued(ctx, 25)
+	if err != nil {
+		s.log.Warn("list queued emails failed", "error", err)
+		return
+	}
+	for i := range queued {
+		if ctx.Err() != nil {
+			return
+		}
+		em := queued[i]
+		if err := s.enqueueEmail(ctx, &em); err != nil {
+			s.log.Debug("queued email enqueue skipped", "id", em.ID, "error", err)
+		}
+	}
+}
+
 // New returns an email service.
 func New(repo *repository.EmailRepository, log *slog.Logger) *Service {
 	return &Service{
@@ -610,7 +659,9 @@ func (s *Service) RetryFailed(ctx context.Context, actor permissions.AuthContext
 				email.Status = "failed"
 				email.ErrorMessage = err.Error()
 				email.UpdatedAt = time.Now().UTC()
-				_ = s.repo.Update(ctx, &email)
+				cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+				_ = s.repo.Update(cleanupCtx, &email)
+				cancel()
 				continue
 			}
 			count++

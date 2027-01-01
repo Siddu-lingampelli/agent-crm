@@ -42,11 +42,14 @@ var dataOnlyRestoreTables = []string{
 	"tasks",
 	"notes",
 	"activities",
+	"attachments",
+	"saved_views",
 	"calendar_events",
 	"email_templates",
 	"emails",
 	"workflows",
 	"workflow_executions",
+	"integration_sync_logs",
 }
 
 // AdminHandler wraps admin endpoints.
@@ -467,7 +470,7 @@ func (h *AdminHandler) Agents(w http.ResponseWriter, r *http.Request) {
 
 	if query != "" {
 		sqlQuery += ` AND (name LIKE ? ESCAPE '\' OR description LIKE ? ESCAPE '\')`
-		term := "%" + escapeLikeLiteral(query) + "%"
+		term := "%" + repository.EscapeLike(query) + "%"
 		args = append(args, term, term)
 	}
 	if enabledFilter != "" {
@@ -484,7 +487,7 @@ func (h *AdminHandler) Agents(w http.ResponseWriter, r *http.Request) {
 	countArgs := []any{workspaceID}
 	if query != "" {
 		countQuery += ` AND (name LIKE ? ESCAPE '\' OR description LIKE ? ESCAPE '\')`
-		term := "%" + escapeLikeLiteral(query) + "%"
+		term := "%" + repository.EscapeLike(query) + "%"
 		countArgs = append(countArgs, term, term)
 	}
 	if enabledFilter != "" {
@@ -551,12 +554,6 @@ func (h *AdminHandler) Agents(w http.ResponseWriter, r *http.Request) {
 		"items": items,
 		"total": total,
 	})
-}
-
-func escapeLikeLiteral(s string) string {
-	s = strings.ReplaceAll(s, `\`, `\\`)
-	s = strings.ReplaceAll(s, `%`, `\%`)
-	return strings.ReplaceAll(s, `_`, `\_`)
 }
 
 func nullStringToPtr(ns sql.NullString) *string {
@@ -698,6 +695,13 @@ func (h *AdminHandler) BackupDownload(w http.ResponseWriter, r *http.Request) {
 		jsonutil.Error(w, http.StatusForbidden, "forbidden", "backup requires a human user session")
 		return
 	}
+	if sqlDB := h.db.SQL(); sqlDB != nil && os.Getenv("CRM_ALLOW_MULTI_TENANT_BACKUP") != "true" {
+		var wsCount int
+		if err := sqlDB.QueryRowContext(r.Context(), `SELECT COUNT(*) FROM workspaces`).Scan(&wsCount); err == nil && wsCount > 1 {
+			jsonutil.Error(w, http.StatusForbidden, "multi_tenant_backup_disabled", "full database export is disabled on multi-workspace instances")
+			return
+		}
+	}
 	// Create a consistent atomic snapshot using VACUUM INTO rather than copying
 	// the live DB file (which can miss concurrent WAL frames or produce a torn file).
 	tmpDir, err := os.MkdirTemp("", "crm-backup-*")
@@ -820,7 +824,7 @@ func (h *AdminHandler) BackupImport(w http.ResponseWriter, r *http.Request) {
 	}
 	var cnt int
 	for _, t := range []string{"users", "workspaces", "companies", "contacts", "leads", "deals", "api_keys"} {
-		if err := validateDB.QueryRow("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", t).Scan(&cnt); err != nil || cnt == 0 {
+		if err := validateDB.QueryRowContext(r.Context(), "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", t).Scan(&cnt); err != nil || cnt == 0 {
 			_ = validateDB.Close()
 			jsonutil.Error(w, http.StatusBadRequest, "invalid_file", fmt.Sprintf("missing required table: %s", t))
 			return
@@ -830,7 +834,7 @@ func (h *AdminHandler) BackupImport(w http.ResponseWriter, r *http.Request) {
 	// require the columns the row filter and ownership rewrite depend on. Without
 	// this a crafted file whose tables lack workspace_id would import unscopable
 	// rows instead of being rejected.
-	if err := validateImportShape(validateDB); err != nil {
+	if err := validateImportShape(r.Context(), validateDB); err != nil {
 		_ = validateDB.Close()
 		jsonutil.Error(w, http.StatusBadRequest, "invalid_file", err.Error())
 		return
@@ -881,7 +885,7 @@ func (h *AdminHandler) BackupImport(w http.ResponseWriter, r *http.Request) {
 	// The restore replaces related tables as a set. Defer foreign-key checks
 	// until commit so parent rows can be cleared and reinserted regardless of
 	// table order; SQLite validates the final restored database atomically.
-	if _, err := tx.Exec("PRAGMA defer_foreign_keys = ON"); err != nil {
+	if _, err := tx.ExecContext(r.Context(), "PRAGMA defer_foreign_keys = ON"); err != nil {
 		_ = tx.Rollback()
 		jsonutil.Error(w, http.StatusInternalServerError, "internal_error", "cannot defer foreign-key checks")
 		return
@@ -899,7 +903,7 @@ func (h *AdminHandler) BackupImport(w http.ResponseWriter, r *http.Request) {
 	// then insert parents before children.
 	var activeTables []string
 	for _, t := range dataOnlyRestoreTables {
-		if sqliteTableExists(tx, "main", t) && sqliteTableExists(tx, "import_db", t) {
+		if sqliteTableExists(r.Context(), tx, "main", t) && sqliteTableExists(r.Context(), tx, "import_db", t) {
 			activeTables = append(activeTables, t)
 		}
 	}
@@ -921,13 +925,13 @@ func (h *AdminHandler) BackupImport(w http.ResponseWriter, r *http.Request) {
 	}
 	importedTables := 0
 	for _, t := range activeTables {
-		targetColumns, err := sqliteTableColumns(tx, "main", t)
+		targetColumns, err := sqliteTableColumns(r.Context(), tx, "main", t)
 		if err != nil {
 			_ = tx.Rollback()
 			jsonutil.Error(w, http.StatusInternalServerError, "internal_error", fmt.Sprintf("cannot inspect current table %s", t))
 			return
 		}
-		sourceColumns, err := sqliteTableColumns(tx, "import_db", t)
+		sourceColumns, err := sqliteTableColumns(r.Context(), tx, "import_db", t)
 		if err != nil {
 			_ = tx.Rollback()
 			jsonutil.Error(w, http.StatusInternalServerError, "internal_error", fmt.Sprintf("cannot inspect uploaded table %s", t))
@@ -981,7 +985,7 @@ func (h *AdminHandler) BackupImport(w http.ResponseWriter, r *http.Request) {
 	}
 	// Verify every restored foreign key stays strictly within actor.WorkspaceID
 	// (PRAGMA defer_foreign_keys alone checks global PK existence, not tenant scope).
-	if err := validateRestoredWorkspaceLinks(tx, actor.WorkspaceID); err != nil {
+	if err := validateRestoredWorkspaceLinks(r.Context(), tx, actor.WorkspaceID); err != nil {
 		_ = tx.Rollback()
 		jsonutil.Error(w, http.StatusBadRequest, "invalid_file", err.Error())
 		return
@@ -993,7 +997,7 @@ func (h *AdminHandler) BackupImport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Checkpoint WAL to make it durable and clean
-	if _, err := importHandle.Exec("PRAGMA wal_checkpoint(FULL)"); err != nil {
+	if _, err := importHandle.ExecContext(r.Context(), "PRAGMA wal_checkpoint(FULL)"); err != nil {
 		slog.Warn("backup import WAL checkpoint failed", "error", err)
 	}
 	jsonutil.Write(w, http.StatusOK, map[string]any{
@@ -1003,7 +1007,7 @@ func (h *AdminHandler) BackupImport(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func validateRestoredWorkspaceLinks(tx *sql.Tx, workspaceID string) error {
+func validateRestoredWorkspaceLinks(ctx context.Context, tx *sql.Tx, workspaceID string) error {
 	checks := []struct {
 		table, col, ref string
 	}{
@@ -1018,7 +1022,7 @@ func validateRestoredWorkspaceLinks(tx *sql.Tx, workspaceID string) error {
 		{"workflow_executions", "workflow_id", "workflows"},
 	}
 	for _, chk := range checks {
-		if !sqliteTableExists(tx, "main", chk.table) || !sqliteTableExists(tx, "main", chk.ref) {
+		if !sqliteTableExists(ctx, tx, "main", chk.table) || !sqliteTableExists(ctx, tx, "main", chk.ref) {
 			continue
 		}
 		var bad int
@@ -1034,17 +1038,17 @@ func validateRestoredWorkspaceLinks(tx *sql.Tx, workspaceID string) error {
 			return fmt.Errorf("backup contains cross-workspace reference in %s.%s", chk.table, chk.col)
 		}
 	}
-	if sqliteTableExists(tx, "main", "deals") && sqliteTableExists(tx, "main", "pipeline_stages") && sqliteTableExists(tx, "main", "pipelines") {
+	if sqliteTableExists(ctx, tx, "main", "deals") && sqliteTableExists(ctx, tx, "main", "pipeline_stages") && sqliteTableExists(ctx, tx, "main", "pipelines") {
 		var bad int
-		if err := tx.QueryRow(`SELECT COUNT(*) FROM deals d WHERE d.workspace_id = ? AND NOT EXISTS (SELECT 1 FROM pipeline_stages s JOIN pipelines p ON p.id = s.pipeline_id WHERE s.id = d.stage_id AND p.workspace_id = ?)`, workspaceID, workspaceID).Scan(&bad); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM deals d WHERE d.workspace_id = ? AND NOT EXISTS (SELECT 1 FROM pipeline_stages s JOIN pipelines p ON p.id = s.pipeline_id WHERE s.id = d.stage_id AND s.pipeline_id = d.pipeline_id AND p.workspace_id = ?)`, workspaceID, workspaceID).Scan(&bad); err != nil {
 			return fmt.Errorf("cannot verify deal pipeline stage ownership")
 		}
 		if bad > 0 {
-			return fmt.Errorf("backup contains cross-workspace reference in deals.stage_id")
+			return fmt.Errorf("backup contains cross-workspace or mismatched pipeline/stage reference in deals.stage_id")
 		}
 	}
 	for _, tbl := range []string{"tasks", "notes", "activities", "calendar_events", "emails"} {
-		if !sqliteTableExists(tx, "main", tbl) {
+		if !sqliteTableExists(ctx, tx, "main", tbl) {
 			continue
 		}
 		for relType, refTable := range map[string]string{
@@ -1055,7 +1059,7 @@ func validateRestoredWorkspaceLinks(tx *sql.Tx, workspaceID string) error {
 			"task": "tasks", "tasks": "tasks",
 			"project": "projects", "projects": "projects",
 		} {
-			if !sqliteTableExists(tx, "main", refTable) {
+			if !sqliteTableExists(ctx, tx, "main", refTable) {
 				continue
 			}
 			var bad int
@@ -1063,7 +1067,7 @@ func validateRestoredWorkspaceLinks(tx *sql.Tx, workspaceID string) error {
 				`SELECT COUNT(*) FROM %s t WHERE t.workspace_id = ? AND LOWER(COALESCE(t.related_type,'')) = ? AND t.related_id IS NOT NULL AND t.related_id <> '' AND NOT EXISTS (SELECT 1 FROM %s r WHERE r.id = t.related_id AND r.workspace_id = ?)`,
 				quoteSQLiteIdentifier(tbl), quoteSQLiteIdentifier(refTable),
 			)
-			if err := tx.QueryRow(q, workspaceID, relType, workspaceID).Scan(&bad); err != nil {
+			if err := tx.QueryRowContext(ctx, q, workspaceID, relType, workspaceID).Scan(&bad); err != nil {
 				return fmt.Errorf("cannot verify polymorphic references for %s", tbl)
 			}
 			if bad > 0 {
@@ -1074,9 +1078,9 @@ func validateRestoredWorkspaceLinks(tx *sql.Tx, workspaceID string) error {
 	return nil
 }
 
-func sqliteTableExists(tx *sql.Tx, schema, table string) bool {
+func sqliteTableExists(ctx context.Context, tx *sql.Tx, schema, table string) bool {
 	var exists int
-	err := tx.QueryRow(`SELECT 1 FROM pragma_table_list WHERE schema=? AND type='table' AND name=?`, schema, table).Scan(&exists)
+	err := tx.QueryRowContext(ctx, `SELECT 1 FROM pragma_table_list WHERE schema=? AND type='table' AND name=?`, schema, table).Scan(&exists)
 	return err == nil
 }
 
@@ -1093,28 +1097,31 @@ var dataOnlyRestoreMinColumns = map[string][]string{
 	"deals":           {"id", "workspace_id"},
 	"projects":        {"id", "workspace_id"},
 	"tasks":           {"id", "workspace_id"},
-	"notes":               {"id", "workspace_id"},
-	"activities":          {"id", "workspace_id"},
-	"calendar_events":     {"id", "workspace_id"},
-	"email_templates":     {"id", "workspace_id"},
-	"emails":              {"id", "workspace_id"},
-	"workflows":           {"id", "workspace_id"},
-	"workflow_executions": {"id", "workspace_id"},
+	"notes":                 {"id", "workspace_id"},
+	"activities":            {"id", "workspace_id"},
+	"attachments":           {"id", "workspace_id"},
+	"saved_views":           {"id", "workspace_id"},
+	"calendar_events":       {"id", "workspace_id"},
+	"email_templates":       {"id", "workspace_id"},
+	"emails":                {"id", "workspace_id"},
+	"workflows":             {"id", "workspace_id"},
+	"workflow_executions":   {"id", "workspace_id"},
+	"integration_sync_logs": {"id", "workspace_id"},
 }
 
 // validateImportShape checks the uploaded database's schema, not just the
 // presence of tables. Table existence alone lets a crafted file through: the
 // import then copies by column name, so a file whose tables lack workspace_id
 // would import rows that cannot be scoped to the caller's workspace.
-func validateImportShape(validateDB *sql.DB) error {
+func validateImportShape(ctx context.Context, validateDB *sql.DB) error {
 	for table, required := range dataOnlyRestoreMinColumns {
 		var present int
-		if err := validateDB.QueryRow(`SELECT 1 FROM sqlite_master WHERE type='table' AND name=?`, table).Scan(&present); err != nil || present == 0 {
+		if err := validateDB.QueryRowContext(ctx, `SELECT 1 FROM sqlite_master WHERE type='table' AND name=?`, table).Scan(&present); err != nil || present == 0 {
 			// A table the backup simply does not contain is skipped by the
 			// importer, so only the existence of every table is fatal.
 			continue
 		}
-		columns, err := importTableColumns(validateDB, table)
+		columns, err := importTableColumns(ctx, validateDB, table)
 		if err != nil {
 			return fmt.Errorf("cannot read columns of table %s: %w", table, err)
 		}
@@ -1133,8 +1140,8 @@ func validateImportShape(validateDB *sql.DB) error {
 
 // importTableColumns lists a table's columns on a pooled connection, which the
 // ATTACH-path helpers cannot do because they take a *sql.Tx.
-func importTableColumns(validateDB *sql.DB, table string) ([]string, error) {
-	rows, err := validateDB.Query(fmt.Sprintf("PRAGMA table_info(%s)", quoteSQLiteIdentifier(table)))
+func importTableColumns(ctx context.Context, validateDB *sql.DB, table string) ([]string, error) {
+	rows, err := validateDB.QueryContext(ctx, fmt.Sprintf("PRAGMA table_info(%s)", quoteSQLiteIdentifier(table)))
 	if err != nil {
 		return nil, err
 	}
@@ -1152,8 +1159,8 @@ func importTableColumns(validateDB *sql.DB, table string) ([]string, error) {
 	return columns, rows.Err()
 }
 
-func sqliteTableColumns(tx *sql.Tx, schema, table string) ([]string, error) {
-	rows, err := tx.Query(fmt.Sprintf("PRAGMA %s.table_info(%s)", quoteSQLiteIdentifier(schema), quoteSQLiteIdentifier(table)))
+func sqliteTableColumns(ctx context.Context, tx *sql.Tx, schema, table string) ([]string, error) {
+	rows, err := tx.QueryContext(ctx, fmt.Sprintf("PRAGMA %s.table_info(%s)", quoteSQLiteIdentifier(schema), quoteSQLiteIdentifier(table)))
 	if err != nil {
 		return nil, err
 	}

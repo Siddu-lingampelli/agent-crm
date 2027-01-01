@@ -88,9 +88,9 @@ func (r *OAuthRepository) GetClientByClientID(ctx context.Context, clientID stri
 
 func (r *OAuthRepository) CreateAuthorizationCode(ctx context.Context, a *model.OAuthAuthorizationCode) error {
 	_, err := r.db.ExecContext(ctx, `
-		INSERT INTO oauth_authorization_codes (code, client_id, workspace_id, user_id, redirect_uri, code_challenge, code_challenge_method, scopes, expires_at, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		hashAuthCode(a.Code), a.ClientID, a.WorkspaceID, a.UserID, a.RedirectURI,
+		INSERT INTO oauth_authorization_codes (code, family_id, client_id, workspace_id, user_id, redirect_uri, code_challenge, code_challenge_method, scopes, expires_at, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		hashAuthCode(a.Code), a.FamilyID, a.ClientID, a.WorkspaceID, a.UserID, a.RedirectURI,
 		a.CodeChallenge, a.CodeChallengeMethod, jsonList(a.Scopes),
 		a.ExpiresAt.UTC().Format(time.RFC3339Nano), a.CreatedAt.UTC().Format(time.RFC3339Nano))
 	if err != nil {
@@ -104,10 +104,11 @@ func (r *OAuthRepository) CreateAuthorizationCode(ctx context.Context, a *model.
 // compared as julianday values because the driver stores them as TEXT.
 func (r *OAuthRepository) ConsumeAuthorizationCode(ctx context.Context, code, clientID string) (*model.OAuthAuthorizationCode, error) {
 	hashed := hashAuthCode(code)
+	now := time.Now().UTC().Format(time.RFC3339Nano)
 	res, err := r.db.ExecContext(ctx, `
 		UPDATE oauth_authorization_codes SET used_at = ?
 		WHERE code = ? AND client_id = ? AND used_at IS NULL AND julianday(expires_at) > julianday('now')`,
-		time.Now().UTC().Format(time.RFC3339Nano), hashed, clientID)
+		now, hashed, clientID)
 	if err != nil {
 		return nil, fmt.Errorf("consume auth code: %w", err)
 	}
@@ -117,14 +118,21 @@ func (r *OAuthRepository) ConsumeAuthorizationCode(ctx context.Context, code, cl
 	}
 	if n == 0 {
 		// Detect auth code replay: if the code existed and was already used, revoke any live tokens in its family.
+		var familyID string
+		if qerr := r.db.QueryRowContext(ctx, `
+			SELECT family_id FROM oauth_authorization_codes
+			WHERE code = ? AND client_id = ? AND used_at IS NOT NULL`,
+			hashed, clientID).Scan(&familyID); qerr == nil && familyID != "" {
+			_, _ = r.db.ExecContext(ctx, `UPDATE oauth_access_tokens SET revoked_at = ? WHERE family_id = ? AND revoked_at IS NULL`, now, familyID)
+		}
 		return nil, fmt.Errorf("invalid or expired authorization code")
 	}
 	var a model.OAuthAuthorizationCode
 	var scopes, expiresAt, createdAt string
 	err = r.db.QueryRowContext(ctx, `
-		SELECT code, client_id, workspace_id, user_id, redirect_uri, code_challenge, code_challenge_method, scopes, expires_at, created_at
+		SELECT code, family_id, client_id, workspace_id, user_id, redirect_uri, code_challenge, code_challenge_method, scopes, expires_at, created_at
 		FROM oauth_authorization_codes WHERE code = ?`, hashed).
-		Scan(&a.Code, &a.ClientID, &a.WorkspaceID, &a.UserID, &a.RedirectURI,
+		Scan(&a.Code, &a.FamilyID, &a.ClientID, &a.WorkspaceID, &a.UserID, &a.RedirectURI,
 			&a.CodeChallenge, &a.CodeChallengeMethod, &scopes, &expiresAt, &createdAt)
 	if err != nil {
 		return nil, fmt.Errorf("load auth code: %w", err)
@@ -301,6 +309,32 @@ func (r *OAuthRepository) GetAccessToken(ctx context.Context, tokenHash string) 
 	return &t, nil
 }
 
+// GetAccessTokenAny returns a token row even if expired or revoked (for RFC 7009 paired family revocation).
+func (r *OAuthRepository) GetAccessTokenAny(ctx context.Context, tokenHash string) (*model.OAuthAccessToken, error) {
+	var t model.OAuthAccessToken
+	var scopes, expiresAt, createdAt string
+	var revoked sql.NullString
+	err := r.db.QueryRowContext(ctx, `
+		SELECT token_hash, token_type, family_id, client_id, workspace_id, user_id, scopes, expires_at, revoked_at, created_at
+		FROM oauth_access_tokens WHERE token_hash = ?`, tokenHash).
+		Scan(&t.TokenHash, &t.TokenType, &t.FamilyID, &t.ClientID, &t.WorkspaceID, &t.UserID, &scopes, &expiresAt, &revoked, &createdAt)
+	if err == sql.ErrNoRows {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("get access token: %w", err)
+	}
+	t.Scopes = parseList(scopes)
+	t.ExpiresAt, _ = time.Parse(time.RFC3339Nano, expiresAt)
+	t.CreatedAt, _ = time.Parse(time.RFC3339Nano, createdAt)
+	if revoked.Valid {
+		if parsed, perr := time.Parse(time.RFC3339Nano, revoked.String); perr == nil {
+			t.RevokedAt = &parsed
+		}
+	}
+	return &t, nil
+}
+
 // ConsumeRefreshToken atomically revokes a live refresh token for clientID and returns it.
 func (r *OAuthRepository) ConsumeRefreshToken(ctx context.Context, tokenHash, clientID string) (*model.OAuthAccessToken, error) {
 	res, err := r.db.ExecContext(ctx, `
@@ -366,16 +400,33 @@ func (r *OAuthRepository) RevokeOrDeleteAccessTokenByPrefix(ctx context.Context,
 		}
 	}
 	pattern := prefix + "%"
+	var familyID string
+	_ = r.db.QueryRowContext(ctx,
+		`SELECT family_id FROM oauth_access_tokens WHERE workspace_id = ? AND LOWER(token_hash) LIKE ? AND family_id != '' LIMIT 1`,
+		workspaceID, pattern).Scan(&familyID)
 	var res sql.Result
 	var err error
 	if hardDelete {
-		res, err = r.db.ExecContext(ctx,
-			`DELETE FROM oauth_access_tokens WHERE workspace_id = ? AND LOWER(token_hash) LIKE ?`,
-			workspaceID, pattern)
+		if familyID != "" {
+			res, err = r.db.ExecContext(ctx,
+				`DELETE FROM oauth_access_tokens WHERE workspace_id = ? AND (family_id = ? OR LOWER(token_hash) LIKE ?)`,
+				workspaceID, familyID, pattern)
+		} else {
+			res, err = r.db.ExecContext(ctx,
+				`DELETE FROM oauth_access_tokens WHERE workspace_id = ? AND LOWER(token_hash) LIKE ?`,
+				workspaceID, pattern)
+		}
 	} else {
-		res, err = r.db.ExecContext(ctx,
-			`UPDATE oauth_access_tokens SET revoked_at = ? WHERE workspace_id = ? AND LOWER(token_hash) LIKE ? AND revoked_at IS NULL`,
-			time.Now().UTC().Format(time.RFC3339Nano), workspaceID, pattern)
+		now := time.Now().UTC().Format(time.RFC3339Nano)
+		if familyID != "" {
+			res, err = r.db.ExecContext(ctx,
+				`UPDATE oauth_access_tokens SET revoked_at = ? WHERE workspace_id = ? AND (family_id = ? OR LOWER(token_hash) LIKE ?) AND revoked_at IS NULL`,
+				now, workspaceID, familyID, pattern)
+		} else {
+			res, err = r.db.ExecContext(ctx,
+				`UPDATE oauth_access_tokens SET revoked_at = ? WHERE workspace_id = ? AND LOWER(token_hash) LIKE ? AND revoked_at IS NULL`,
+				now, workspaceID, pattern)
+		}
 	}
 	if err != nil {
 		return false, fmt.Errorf("update oauth access token: %w", err)

@@ -1,6 +1,7 @@
 package httpserver
 
 import (
+	"context"
 	"database/sql"
 	"os"
 	"path/filepath"
@@ -45,7 +46,7 @@ func TestValidateImportShapeRejectsMissingWorkspaceColumn(t *testing.T) {
 		`CREATE TABLE companies (id TEXT PRIMARY KEY, name TEXT)`, // no workspace_id
 	)
 
-	err := validateImportShape(db)
+	err := validateImportShape(context.Background(), db)
 	if err == nil {
 		t.Fatal("validateImportShape accepted a companies table with no workspace_id; want rejection")
 	}
@@ -73,7 +74,7 @@ func TestValidateImportShapeAcceptsValidBackup(t *testing.T) {
 		`CREATE TABLE activities (id TEXT PRIMARY KEY, workspace_id TEXT)`,
 	)
 
-	if err := validateImportShape(db); err != nil {
+	if err := validateImportShape(context.Background(), db); err != nil {
 		t.Fatalf("validateImportShape rejected a valid backup: %v", err)
 	}
 }
@@ -89,7 +90,7 @@ func TestValidateImportShapeIgnoresAbsentTables(t *testing.T) {
 		// companies and everything else simply absent
 	)
 
-	if err := validateImportShape(db); err != nil {
+	if err := validateImportShape(context.Background(), db); err != nil {
 		t.Fatalf("validateImportShape rejected a backup that merely lacks tables: %v", err)
 	}
 }
@@ -105,7 +106,7 @@ func TestValidateImportShapeRejectsMissingPipelineID(t *testing.T) {
 		`CREATE TABLE pipeline_stages (id TEXT PRIMARY KEY, name TEXT)`, // no pipeline_id
 	)
 
-	err := validateImportShape(db)
+	err := validateImportShape(context.Background(), db)
 	if err == nil {
 		t.Fatal("validateImportShape accepted pipeline_stages with no pipeline_id; want rejection")
 	}
@@ -124,7 +125,7 @@ func TestBackupImportCallsShapeValidation(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read source: %v", err)
 	}
-	if !strings.Contains(string(src), "validateImportShape(validateDB)") {
+	if !strings.Contains(string(src), "validateImportShape(r.Context(), validateDB)") {
 		t.Fatal("BackupImport no longer calls validateImportShape on the uploaded database; table-existence checks alone let a schema-mismatched file through")
 	}
 }

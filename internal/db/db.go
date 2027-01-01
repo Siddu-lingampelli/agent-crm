@@ -91,6 +91,10 @@ func Open(ctx context.Context, cfg Config, log *slog.Logger) (*DB, error) {
 		}
 		sqlDB.SetMaxOpenConns(1)
 		sqlDB.SetMaxIdleConns(1)
+		if err := Migrate(ctx, sqlDB); err != nil {
+			_ = sqlDB.Close()
+			return nil, fmt.Errorf("migrate memory database: %w", err)
+		}
 		return &DB{sql: sqlDB, dsn: dbURI.String()}, nil
 	}
 	// Ensure the parent directory exists. Without this, sqlite reports a
@@ -159,6 +163,7 @@ func Open(ctx context.Context, cfg Config, log *slog.Logger) (*DB, error) {
 			return nil, fmt.Errorf("invalid PRAGMA %s", name)
 		}
 	}
+	// Always enforce foreign_keys(1) so zero-value db.Config cannot silently disable FK integrity.
 	dsnParts := []string{
 		"_txlock=immediate",
 		fmt.Sprintf("_pragma=busy_timeout(%d)", cfg.BusyTimeout.Milliseconds()),

@@ -82,6 +82,7 @@ func (s *Service) Search(ctx context.Context, opts SearchOptions) (SearchRespons
 		if err != nil {
 			return SearchResponse{}, fmt.Errorf("search %s: %w", entity, err)
 		}
+		normalizeEntityScores(entityResults)
 		allResults = append(allResults, entityResults...)
 	}
 
@@ -97,6 +98,29 @@ func (s *Service) Search(ctx context.Context, opts SearchOptions) (SearchRespons
 		Query:   opts.Query,
 		Limit:   opts.Limit,
 	}, nil
+}
+
+// normalizeEntityScores scales each entity table's raw BM25 scores into (0, 1]
+// so results from different FTS5 indexes can be merged fairly.
+func normalizeEntityScores(items []SearchResult) {
+	if len(items) == 0 {
+		return
+	}
+	var maxScore float64
+	for _, it := range items {
+		if it.Score > maxScore {
+			maxScore = it.Score
+		}
+	}
+	if maxScore <= 0 {
+		for i := range items {
+			items[i].Score = 1.0 / float64(i+1)
+		}
+		return
+	}
+	for i := range items {
+		items[i].Score = items[i].Score / maxScore
+	}
 }
 
 func (s *Service) searchEntity(ctx context.Context, entity, query, workspace string, limit int) ([]SearchResult, error) {

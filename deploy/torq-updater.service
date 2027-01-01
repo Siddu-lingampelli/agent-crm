@@ -6,6 +6,10 @@ Requires=docker.service
 
 [Service]
 Type=simple
+# Recommended on fresh installs: create a dedicated user with docker group membership
+# and uncomment the two lines below (ensure UPDATER_REPO_DIR & UPDATER_STATE_DIR ownership).
+# User=torq-updater
+# SupplementaryGroups=docker
 EnvironmentFile=/etc/torq-updater/updater.env
 ExecStart=/usr/local/bin/torq-updater
 Restart=on-failure

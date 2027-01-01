@@ -225,7 +225,7 @@
   --color-rule: var(--surface-border);
   --color-rule-2: var(--surface-border-strong);
   --color-accent: var(--color-orange);
-  --color-accent-ink: var(--color-white);
+  --color-accent-ink: var(--color-black);
   --color-accent-2: var(--color-orange);
   --color-focus: var(--color-orange);
   --font-display: var(--font-family);

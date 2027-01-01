@@ -117,7 +117,7 @@ export function ContactsPage() {
   const fetchCompanies = useCallback(async () => {
     try {
       const response = await api.companies.list({ limit: 1000, status: 'active' });
-      setCompanies(response.items);
+      setCompanies(response.items ?? []);
     } catch {
       toastError('Could not load company options');
     }

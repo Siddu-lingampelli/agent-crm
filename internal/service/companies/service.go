@@ -16,8 +16,17 @@ import (
 
 // Service provides company business logic with authorization and audit.
 type Service struct {
-	repo *repository.CompanyRepository
-	log  *slog.Logger
+	repo    *repository.CompanyRepository
+	log     *slog.Logger
+	onEvent func(context.Context, string, string, map[string]any)
+}
+
+func (s *Service) SetEventHook(fn func(context.Context, string, string, map[string]any)) { s.onEvent = fn }
+
+func (s *Service) emit(ctx context.Context, wsID, event string, data map[string]any) {
+	if s.onEvent != nil {
+		s.onEvent(ctx, wsID, event, data)
+	}
 }
 
 // New returns a company service.
@@ -90,6 +99,7 @@ func (s *Service) Create(ctx context.Context, actor permissions.AuthContext, in 
 		return nil, fmt.Errorf("create company: %w", err)
 	}
 	s.log.Info("company created", "id", c.ID, "actor", actor.ActorID)
+	s.emit(ctx, actor.WorkspaceID, "company.created", map[string]any{"id": c.ID, "name": c.Name})
 	return c, nil
 }
 
@@ -162,6 +172,7 @@ func (s *Service) Update(ctx context.Context, actor permissions.AuthContext, id 
 		return nil, fmt.Errorf("update company: %w", err)
 	}
 	s.log.Info("company updated", "id", c.ID, "actor", actor.ActorID)
+	s.emit(ctx, actor.WorkspaceID, "company.updated", map[string]any{"id": c.ID, "name": c.Name})
 	return c, nil
 }
 
@@ -182,6 +193,7 @@ func (s *Service) Archive(ctx context.Context, actor permissions.AuthContext, id
 		return fmt.Errorf("archive company: %w", err)
 	}
 	s.log.Info("company archived", "id", id, "actor", actor.ActorID)
+	s.emit(ctx, actor.WorkspaceID, "company.archived", map[string]any{"id": id})
 	return nil
 }
 

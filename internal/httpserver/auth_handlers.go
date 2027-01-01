@@ -31,10 +31,12 @@ import (
 // endpoints (API-key reveal and rotate), so those get the same protection the
 // password-change path already had.
 type credentialThrottle struct {
-	mu     sync.Mutex
-	byKey  map[string]*trackedLimiter
-	global *rate.Limiter
-	lastGC time.Time
+	mu      sync.Mutex
+	byPair  map[string]*trackedLimiter
+	byIP    map[string]*trackedLimiter
+	byEmail map[string]*trackedLimiter
+	global  *rate.Limiter
+	lastGC  time.Time
 }
 
 type trackedLimiter struct {
@@ -42,47 +44,48 @@ type trackedLimiter struct {
 	lastHit time.Time
 }
 
-// newLoginThrottle allows 1 attempt/second per email and per IP with a burst
-// of 5 (roughly 5 guesses before the 1/s refill applies), plus 20/s globally
-// so a distributed attempt spread is still bounded.
+// newLoginThrottle allows 1 attempt/second per (ip, email) and per IP with a burst
+// of 5, 5/s (burst 15) per email across separate maps so forged keys cannot evict
+// active IP or account buckets, plus 20/s globally.
 func newLoginThrottle() *credentialThrottle {
 	return &credentialThrottle{
-		byKey:  map[string]*trackedLimiter{},
-		global: rate.NewLimiter(20, 40),
+		byPair:  map[string]*trackedLimiter{},
+		byIP:    map[string]*trackedLimiter{},
+		byEmail: map[string]*trackedLimiter{},
+		global:  rate.NewLimiter(20, 40),
 	}
 }
 
 const maxCredentialThrottleEntries = 10000
 
-func (t *credentialThrottle) limiterFor(key string, rps float64, burst int) *rate.Limiter {
+func (t *credentialThrottle) limiterIn(bucket map[string]*trackedLimiter, key string, rps float64, burst int) *rate.Limiter {
 	now := time.Now()
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if now.Sub(t.lastGC) > time.Minute || len(t.byKey) >= maxCredentialThrottleEntries {
+	if now.Sub(t.lastGC) > time.Minute || len(bucket) >= maxCredentialThrottleEntries {
 		t.lastGC = now
-		for k, v := range t.byKey {
+		for k, v := range bucket {
 			if now.Sub(v.lastHit) > 15*time.Minute {
-				delete(t.byKey, k)
+				delete(bucket, k)
 			}
 		}
 	}
-	e, ok := t.byKey[key]
-	if !ok && len(t.byKey) >= maxCredentialThrottleEntries {
-		// Evict the stalest bucket instead of collapsing unrelated callers into one shared limiter.
+	e, ok := bucket[key]
+	if !ok && len(bucket) >= maxCredentialThrottleEntries {
 		var oldestKey string
 		var oldestHit time.Time
-		for k, v := range t.byKey {
+		for k, v := range bucket {
 			if oldestKey == "" || v.lastHit.Before(oldestHit) {
 				oldestKey, oldestHit = k, v.lastHit
 			}
 		}
 		if oldestKey != "" {
-			delete(t.byKey, oldestKey)
+			delete(bucket, oldestKey)
 		}
 	}
 	if !ok || e.limiter == nil {
 		limiter := rate.NewLimiter(rate.Limit(rps), burst)
-		t.byKey[key] = &trackedLimiter{limiter: limiter, lastHit: now}
+		bucket[key] = &trackedLimiter{limiter: limiter, lastHit: now}
 		return limiter
 	}
 	e.lastHit = now
@@ -94,13 +97,13 @@ func (t *credentialThrottle) limiterFor(key string, rps float64, burst int) *rat
 // and the global bucket so a single remote attacker cannot lock out a known email.
 func (t *credentialThrottle) allow(identity, peerIP string) bool {
 	normalized := strings.ToLower(strings.TrimSpace(identity))
-	if !t.limiterFor("pair:"+peerIP+"|"+normalized, 1, 5).Allow() {
+	if !t.limiterIn(t.byPair, peerIP+"|"+normalized, 1, 5).Allow() {
 		return false
 	}
-	if peerIP != "" && !t.limiterFor("ip:"+peerIP, 1, 5).Allow() {
+	if peerIP != "" && !t.limiterIn(t.byIP, peerIP, 1, 5).Allow() {
 		return false
 	}
-	if !t.limiterFor("email:"+normalized, 5, 15).Allow() {
+	if !t.limiterIn(t.byEmail, normalized, 5, 15).Allow() {
 		return false
 	}
 	return t.global.Allow()
@@ -219,6 +222,8 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 	if !result.Success {
 		if _, wsID := h.lookupUserMeta(r.Context(), in.Email); wsID != "" {
 			h.auditAuth(r, wsID, "", "auth.login_failed")
+		} else if h.log != nil {
+			h.log.Warn("auth.login_failed", "reason", "unknown_user", "ip", h.clientIP(r))
 		}
 		jsonutil.Error(w, http.StatusUnauthorized, "unauthorized", result.Reason)
 		return

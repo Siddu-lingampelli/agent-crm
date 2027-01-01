@@ -73,7 +73,7 @@
 
 .torq-home ::selection {
   background: var(--color-orange);
-  color: var(--color-white);
+  color: var(--color-black);
 }
 
 .tq-container {
@@ -694,7 +694,7 @@
   height: 24px;
   border-radius: 4px;
   background: var(--color-orange);
-  color: var(--color-white);
+  color: var(--color-black);
   font-family: var(--font-display);
   font-weight: 700;
   font-size: 12px;
@@ -828,7 +828,7 @@
 .tq-new-record-btn {
   background: var(--color-orange);
   border-color: var(--color-orange);
-  color: var(--color-white);
+  color: var(--color-black);
   font-weight: 500;
 }
 
@@ -1819,7 +1819,7 @@
 .tq-card-arrow:hover {
   background: var(--color-orange);
   border-color: var(--color-orange);
-  color: var(--color-white);
+  color: var(--color-black);
 }
 
 /* Section 5: Architecture Showcase + Motion Bus */
@@ -2186,7 +2186,7 @@
 .tq-move-stage-btn:hover {
   background: var(--color-orange);
   border-color: var(--color-orange);
-  color: var(--color-white);
+  color: var(--color-black);
 }
 
 /* Enrichment / Audit Card Floating Pills */
@@ -2208,7 +2208,7 @@
 .tq-float-pill.is-orange {
   left: 20px;
   background: var(--color-orange);
-  color: var(--color-white);
+  color: var(--color-black);
 }
 
 .tq-float-pill.is-purple {
@@ -2303,7 +2303,7 @@
 .tq-check-row.is-done .tq-checkbox-box {
   background: var(--color-orange);
   border-color: var(--color-orange);
-  color: var(--color-white);
+  color: var(--color-black);
 }
 
 .tq-check-label {
@@ -2551,7 +2551,7 @@
 .tq-pager-btns button:hover {
   background: var(--color-orange);
   border-color: var(--color-orange);
-  color: var(--color-white);
+  color: var(--color-black);
 }
 
 .tq-crosshair-meta {

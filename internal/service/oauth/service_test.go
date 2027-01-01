@@ -294,6 +294,14 @@ func TestRefreshReplayAndRevokeInvalidateFamily(t *testing.T) {
 	}); err == nil {
 		t.Fatal("expected paired refresh token to be revoked after revoking access token")
 	}
+
+	// Replaying an already-consumed authorization code must revoke live tokens in its family.
+	if _, err := svc.Token(ctx, TokenInput{
+		GrantType: "authorization_code", Code: code, RedirectURI: "http://127.0.0.1/cb",
+		ClientID: reg.ClientID, CodeVerifier: verifier,
+	}); err == nil {
+		t.Fatal("expected auth-code replay error")
+	}
 }
 
 func splitQuery(u string) []string {

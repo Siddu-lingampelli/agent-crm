@@ -66,6 +66,7 @@ func Redact(s string) string {
 	out = sealedRe.ReplaceAllString(out, "enc:v1:"+Redacted)
 	out = jwtRe.ReplaceAllString(out, Redacted)
 	out = querySecretRe.ReplaceAllString(out, "${1}${2}="+Redacted)
+	out = jsonSecretRe.ReplaceAllString(out, "${1}${2}\":\""+Redacted+"\"")
 	return out
 }
 
@@ -76,6 +77,7 @@ var (
 	sealedRe      = regexp.MustCompile(`enc:v1:[A-Za-z0-9+/=]+`)
 	jwtRe         = regexp.MustCompile(`\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b`)
 	querySecretRe = regexp.MustCompile(`(?i)(^|[^A-Za-z0-9])((?:access_|refresh_|id_|csrf_)?token|client_secret|code_verifier|password|passwd|secret|code|api_?key)=[^&\s]+`)
+	jsonSecretRe  = regexp.MustCompile(`(?i)(")((?:access_|refresh_|id_|csrf_)?token|client_secret|code_verifier|password|passwd|secret|api_?key)"\s*:\s*"[^"]*"`)
 )
 
 // RedactAttr drops or masks attribute values whose key looks sensitive.

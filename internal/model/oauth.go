@@ -18,6 +18,7 @@ type OAuthClient struct {
 // OAuthAuthorizationCode is a pending authorization code (PKCE required).
 type OAuthAuthorizationCode struct {
 	Code                string     `json:"code"`
+	FamilyID            string     `json:"-"`
 	ClientID            string     `json:"client_id"`
 	WorkspaceID         string     `json:"workspace_id"`
 	UserID              string     `json:"user_id"`

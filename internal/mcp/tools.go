@@ -188,7 +188,7 @@ func (t *CRMTools) listCompanies(ctx context.Context, req *mcp.CallToolRequest, 
 	}
 	page, err := t.companySvc.List(ctx, actor, in)
 	if err != nil {
-		return handleError(err), nil, err
+		return handleError(err), nil, nil
 	}
 	return &mcp.CallToolResult{StructuredContent: map[string]any{"companies": page.Items, "total": page.Total}}, map[string]any{"companies": page.Items, "total": page.Total}, nil
 }
@@ -197,7 +197,7 @@ func (t *CRMTools) getCompany(ctx context.Context, req *mcp.CallToolRequest, arg
 	actor := mcpAuthContext(ctx)
 	company, err := t.companySvc.Get(ctx, actor, args.ID)
 	if err != nil {
-		return handleError(err), nil, err
+		return handleError(err), nil, nil
 	}
 	return &mcp.CallToolResult{StructuredContent: map[string]any{"company": company}}, map[string]any{"company": company}, nil
 }
@@ -206,7 +206,7 @@ func (t *CRMTools) createCompany(ctx context.Context, req *mcp.CallToolRequest, 
 	actor := mcpAuthContext(ctx)
 	company, err := t.companySvc.Create(ctx, actor, args)
 	if err != nil {
-		return handleError(err), nil, err
+		return handleError(err), nil, nil
 	}
 	return &mcp.CallToolResult{StructuredContent: map[string]any{"company": company}}, map[string]any{"company": company}, nil
 }
@@ -215,7 +215,7 @@ func (t *CRMTools) updateCompany(ctx context.Context, req *mcp.CallToolRequest, 
 	actor := mcpAuthContext(ctx)
 	company, err := t.companySvc.Update(ctx, actor, args.ID, args)
 	if err != nil {
-		return handleError(err), nil, err
+		return handleError(err), nil, nil
 	}
 	return &mcp.CallToolResult{StructuredContent: map[string]any{"company": company}}, map[string]any{"company": company}, nil
 }
@@ -223,7 +223,7 @@ func (t *CRMTools) updateCompany(ctx context.Context, req *mcp.CallToolRequest, 
 func (t *CRMTools) archiveCompany(ctx context.Context, req *mcp.CallToolRequest, args getEntityArgs) (*mcp.CallToolResult, map[string]any, error) {
 	actor := mcpAuthContext(ctx)
 	if err := t.companySvc.Archive(ctx, actor, args.ID); err != nil {
-		return handleError(err), nil, err
+		return handleError(err), nil, nil
 	}
 	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "Company archived"}}}, map[string]any{}, nil
 }
@@ -239,7 +239,7 @@ func (t *CRMTools) listContacts(ctx context.Context, req *mcp.CallToolRequest, a
 	}
 	page, err := t.contactSvc.List(ctx, actor, in)
 	if err != nil {
-		return handleError(err), nil, err
+		return handleError(err), nil, nil
 	}
 	return &mcp.CallToolResult{StructuredContent: map[string]any{"contacts": page.Items, "total": page.Total}}, map[string]any{"contacts": page.Items, "total": page.Total}, nil
 }
@@ -248,7 +248,7 @@ func (t *CRMTools) getContact(ctx context.Context, req *mcp.CallToolRequest, arg
 	actor := mcpAuthContext(ctx)
 	contact, err := t.contactSvc.Get(ctx, actor, args.ID)
 	if err != nil {
-		return handleError(err), nil, err
+		return handleError(err), nil, nil
 	}
 	return &mcp.CallToolResult{StructuredContent: map[string]any{"contact": contact}}, map[string]any{"contact": contact}, nil
 }
@@ -257,7 +257,7 @@ func (t *CRMTools) createContact(ctx context.Context, req *mcp.CallToolRequest, 
 	actor := mcpAuthContext(ctx)
 	contact, err := t.contactSvc.Create(ctx, actor, args)
 	if err != nil {
-		return handleError(err), nil, err
+		return handleError(err), nil, nil
 	}
 	return &mcp.CallToolResult{StructuredContent: map[string]any{"contact": contact}}, map[string]any{"contact": contact}, nil
 }
@@ -266,7 +266,7 @@ func (t *CRMTools) updateContact(ctx context.Context, req *mcp.CallToolRequest, 
 	actor := mcpAuthContext(ctx)
 	contact, err := t.contactSvc.Update(ctx, actor, args.ID, args)
 	if err != nil {
-		return handleError(err), nil, err
+		return handleError(err), nil, nil
 	}
 	return &mcp.CallToolResult{StructuredContent: map[string]any{"contact": contact}}, map[string]any{"contact": contact}, nil
 }
@@ -274,7 +274,7 @@ func (t *CRMTools) updateContact(ctx context.Context, req *mcp.CallToolRequest, 
 func (t *CRMTools) archiveContact(ctx context.Context, req *mcp.CallToolRequest, args getEntityArgs) (*mcp.CallToolResult, map[string]any, error) {
 	actor := mcpAuthContext(ctx)
 	if err := t.contactSvc.Archive(ctx, actor, args.ID); err != nil {
-		return handleError(err), nil, err
+		return handleError(err), nil, nil
 	}
 	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "Contact archived"}}}, map[string]any{}, nil
 }
@@ -290,7 +290,7 @@ func (t *CRMTools) listLeads(ctx context.Context, req *mcp.CallToolRequest, args
 	}
 	page, err := t.leadSvc.List(ctx, actor, in)
 	if err != nil {
-		return handleError(err), nil, err
+		return handleError(err), nil, nil
 	}
 	return &mcp.CallToolResult{StructuredContent: map[string]any{"leads": page.Items, "total": page.Total}}, map[string]any{"leads": page.Items, "total": page.Total}, nil
 }
@@ -299,7 +299,7 @@ func (t *CRMTools) getLead(ctx context.Context, req *mcp.CallToolRequest, args g
 	actor := mcpAuthContext(ctx)
 	lead, err := t.leadSvc.Get(ctx, actor, args.ID)
 	if err != nil {
-		return handleError(err), nil, err
+		return handleError(err), nil, nil
 	}
 	return &mcp.CallToolResult{StructuredContent: map[string]any{"lead": lead}}, map[string]any{"lead": lead}, nil
 }
@@ -308,7 +308,7 @@ func (t *CRMTools) createLead(ctx context.Context, req *mcp.CallToolRequest, arg
 	actor := mcpAuthContext(ctx)
 	lead, err := t.leadSvc.Create(ctx, actor, args)
 	if err != nil {
-		return handleError(err), nil, err
+		return handleError(err), nil, nil
 	}
 	return &mcp.CallToolResult{StructuredContent: map[string]any{"lead": lead}}, map[string]any{"lead": lead}, nil
 }
@@ -317,7 +317,7 @@ func (t *CRMTools) updateLead(ctx context.Context, req *mcp.CallToolRequest, arg
 	actor := mcpAuthContext(ctx)
 	lead, err := t.leadSvc.Update(ctx, actor, args.ID, args)
 	if err != nil {
-		return handleError(err), nil, err
+		return handleError(err), nil, nil
 	}
 	return &mcp.CallToolResult{StructuredContent: map[string]any{"lead": lead}}, map[string]any{"lead": lead}, nil
 }
@@ -325,7 +325,7 @@ func (t *CRMTools) updateLead(ctx context.Context, req *mcp.CallToolRequest, arg
 func (t *CRMTools) archiveLead(ctx context.Context, req *mcp.CallToolRequest, args getEntityArgs) (*mcp.CallToolResult, map[string]any, error) {
 	actor := mcpAuthContext(ctx)
 	if err := t.leadSvc.Archive(ctx, actor, args.ID); err != nil {
-		return handleError(err), nil, err
+		return handleError(err), nil, nil
 	}
 	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "Lead archived"}}}, map[string]any{}, nil
 }
@@ -337,7 +337,7 @@ func (t *CRMTools) convertLead(ctx context.Context, req *mcp.CallToolRequest, ar
 	actor := mcpAuthContext(ctx)
 	lead, err := t.leadSvc.Convert(ctx, actor, args.ID, args.ConvertInput)
 	if err != nil {
-		return handleError(err), nil, err
+		return handleError(err), nil, nil
 	}
 	return &mcp.CallToolResult{StructuredContent: map[string]any{"lead": lead}}, map[string]any{"lead": lead}, nil
 }
@@ -362,7 +362,7 @@ func (t *CRMTools) listDeals(ctx context.Context, req *mcp.CallToolRequest, args
 	}
 	page, err := t.dealSvc.List(ctx, actor, in)
 	if err != nil {
-		return handleError(err), nil, err
+		return handleError(err), nil, nil
 	}
 	return &mcp.CallToolResult{StructuredContent: map[string]any{"deals": page.Items, "total": page.Total}}, map[string]any{"deals": page.Items, "total": page.Total}, nil
 }
@@ -371,7 +371,7 @@ func (t *CRMTools) getDeal(ctx context.Context, req *mcp.CallToolRequest, args g
 	actor := mcpAuthContext(ctx)
 	deal, err := t.dealSvc.Get(ctx, actor, args.ID)
 	if err != nil {
-		return handleError(err), nil, err
+		return handleError(err), nil, nil
 	}
 	return &mcp.CallToolResult{StructuredContent: map[string]any{"deal": deal}}, map[string]any{"deal": deal}, nil
 }
@@ -380,7 +380,7 @@ func (t *CRMTools) createDeal(ctx context.Context, req *mcp.CallToolRequest, arg
 	actor := mcpAuthContext(ctx)
 	deal, err := t.dealSvc.Create(ctx, actor, args)
 	if err != nil {
-		return handleError(err), nil, err
+		return handleError(err), nil, nil
 	}
 	return &mcp.CallToolResult{StructuredContent: map[string]any{"deal": deal}}, map[string]any{"deal": deal}, nil
 }
@@ -389,7 +389,7 @@ func (t *CRMTools) updateDeal(ctx context.Context, req *mcp.CallToolRequest, arg
 	actor := mcpAuthContext(ctx)
 	deal, err := t.dealSvc.Update(ctx, actor, args.ID, args)
 	if err != nil {
-		return handleError(err), nil, err
+		return handleError(err), nil, nil
 	}
 	return &mcp.CallToolResult{StructuredContent: map[string]any{"deal": deal}}, map[string]any{"deal": deal}, nil
 }
@@ -397,7 +397,7 @@ func (t *CRMTools) updateDeal(ctx context.Context, req *mcp.CallToolRequest, arg
 func (t *CRMTools) archiveDeal(ctx context.Context, req *mcp.CallToolRequest, args getEntityArgs) (*mcp.CallToolResult, map[string]any, error) {
 	actor := mcpAuthContext(ctx)
 	if err := t.dealSvc.Archive(ctx, actor, args.ID); err != nil {
-		return handleError(err), nil, err
+		return handleError(err), nil, nil
 	}
 	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "Deal archived"}}}, map[string]any{}, nil
 }
@@ -413,7 +413,7 @@ func (t *CRMTools) listTasks(ctx context.Context, req *mcp.CallToolRequest, args
 	}
 	page, err := t.taskSvc.List(ctx, actor, in)
 	if err != nil {
-		return handleError(err), nil, err
+		return handleError(err), nil, nil
 	}
 	return &mcp.CallToolResult{StructuredContent: map[string]any{"tasks": page.Items, "total": page.Total}}, map[string]any{"tasks": page.Items, "total": page.Total}, nil
 }
@@ -422,7 +422,7 @@ func (t *CRMTools) getTask(ctx context.Context, req *mcp.CallToolRequest, args g
 	actor := mcpAuthContext(ctx)
 	task, err := t.taskSvc.Get(ctx, actor, args.ID)
 	if err != nil {
-		return handleError(err), nil, err
+		return handleError(err), nil, nil
 	}
 	return &mcp.CallToolResult{StructuredContent: map[string]any{"task": task}}, map[string]any{"task": task}, nil
 }
@@ -431,7 +431,7 @@ func (t *CRMTools) createTask(ctx context.Context, req *mcp.CallToolRequest, arg
 	actor := mcpAuthContext(ctx)
 	task, err := t.taskSvc.Create(ctx, actor, args)
 	if err != nil {
-		return handleError(err), nil, err
+		return handleError(err), nil, nil
 	}
 	return &mcp.CallToolResult{StructuredContent: map[string]any{"task": task}}, map[string]any{"task": task}, nil
 }
@@ -440,7 +440,7 @@ func (t *CRMTools) updateTask(ctx context.Context, req *mcp.CallToolRequest, arg
 	actor := mcpAuthContext(ctx)
 	task, err := t.taskSvc.Update(ctx, actor, args.ID, args)
 	if err != nil {
-		return handleError(err), nil, err
+		return handleError(err), nil, nil
 	}
 	return &mcp.CallToolResult{StructuredContent: map[string]any{"task": task}}, map[string]any{"task": task}, nil
 }
@@ -448,7 +448,7 @@ func (t *CRMTools) updateTask(ctx context.Context, req *mcp.CallToolRequest, arg
 func (t *CRMTools) archiveTask(ctx context.Context, req *mcp.CallToolRequest, args getEntityArgs) (*mcp.CallToolResult, map[string]any, error) {
 	actor := mcpAuthContext(ctx)
 	if err := t.taskSvc.Archive(ctx, actor, args.ID); err != nil {
-		return handleError(err), nil, err
+		return handleError(err), nil, nil
 	}
 	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "Task archived"}}}, map[string]any{}, nil
 }
@@ -456,7 +456,7 @@ func (t *CRMTools) archiveTask(ctx context.Context, req *mcp.CallToolRequest, ar
 func (t *CRMTools) completeTask(ctx context.Context, req *mcp.CallToolRequest, args getEntityArgs) (*mcp.CallToolResult, map[string]any, error) {
 	actor := mcpAuthContext(ctx)
 	if err := t.taskSvc.Complete(ctx, actor, args.ID); err != nil {
-		return handleError(err), nil, err
+		return handleError(err), nil, nil
 	}
 	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "Task completed"}}}, map[string]any{}, nil
 }
@@ -472,7 +472,7 @@ func (t *CRMTools) listProjects(ctx context.Context, req *mcp.CallToolRequest, a
 	}
 	page, err := t.projectSvc.List(ctx, actor, in)
 	if err != nil {
-		return handleError(err), nil, err
+		return handleError(err), nil, nil
 	}
 	return &mcp.CallToolResult{StructuredContent: map[string]any{"projects": page.Items, "total": page.Total}}, map[string]any{"projects": page.Items, "total": page.Total}, nil
 }
@@ -481,7 +481,7 @@ func (t *CRMTools) getProject(ctx context.Context, req *mcp.CallToolRequest, arg
 	actor := mcpAuthContext(ctx)
 	project, err := t.projectSvc.Get(ctx, actor, args.ID)
 	if err != nil {
-		return handleError(err), nil, err
+		return handleError(err), nil, nil
 	}
 	return &mcp.CallToolResult{StructuredContent: map[string]any{"project": project}}, map[string]any{"project": project}, nil
 }
@@ -490,7 +490,7 @@ func (t *CRMTools) createProject(ctx context.Context, req *mcp.CallToolRequest, 
 	actor := mcpAuthContext(ctx)
 	project, err := t.projectSvc.Create(ctx, actor, args)
 	if err != nil {
-		return handleError(err), nil, err
+		return handleError(err), nil, nil
 	}
 	return &mcp.CallToolResult{StructuredContent: map[string]any{"project": project}}, map[string]any{"project": project}, nil
 }
@@ -499,7 +499,7 @@ func (t *CRMTools) updateProject(ctx context.Context, req *mcp.CallToolRequest, 
 	actor := mcpAuthContext(ctx)
 	project, err := t.projectSvc.Update(ctx, actor, args.ID, args)
 	if err != nil {
-		return handleError(err), nil, err
+		return handleError(err), nil, nil
 	}
 	return &mcp.CallToolResult{StructuredContent: map[string]any{"project": project}}, map[string]any{"project": project}, nil
 }
@@ -507,7 +507,7 @@ func (t *CRMTools) updateProject(ctx context.Context, req *mcp.CallToolRequest, 
 func (t *CRMTools) archiveProject(ctx context.Context, req *mcp.CallToolRequest, args getEntityArgs) (*mcp.CallToolResult, map[string]any, error) {
 	actor := mcpAuthContext(ctx)
 	if err := t.projectSvc.Archive(ctx, actor, args.ID); err != nil {
-		return handleError(err), nil, err
+		return handleError(err), nil, nil
 	}
 	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "Project archived"}}}, map[string]any{}, nil
 }
@@ -524,7 +524,7 @@ func (t *CRMTools) searchGlobal(ctx context.Context, req *mcp.CallToolRequest, a
 	}
 	resp, err := t.searchSvc.Search(ctx, opts)
 	if err != nil {
-		return handleError(err), nil, err
+		return handleError(err), nil, nil
 	}
 	out := map[string]any{"results": resp.Results, "total": resp.Total}
 	return &mcp.CallToolResult{StructuredContent: out}, out, nil
@@ -601,7 +601,15 @@ func handleError(err error) *mcp.CallToolResult {
 	if err == nil {
 		return &mcp.CallToolResult{}
 	}
-	return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: err.Error()}}}
+	msg := err.Error()
+	low := strings.ToLower(msg)
+	for _, leak := range []string{"sql:", "sqlite", "no such table", "no such column", "constraint failed", "dial tcp", "connection refused", "context deadline", "eof", "i/o timeout"} {
+		if strings.Contains(low, leak) {
+			msg = "internal operation failed"
+			break
+		}
+	}
+	return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: msg}}}
 }
 
 // Email implementations
@@ -615,7 +623,7 @@ func (t *CRMTools) listEmails(ctx context.Context, req *mcp.CallToolRequest, arg
 	}
 	page, err := t.emailSvc.List(ctx, actor, in)
 	if err != nil {
-		return handleError(err), nil, err
+		return handleError(err), nil, nil
 	}
 	return &mcp.CallToolResult{StructuredContent: map[string]any{"emails": page.Items, "total": page.Total}}, map[string]any{"emails": page.Items, "total": page.Total}, nil
 }
@@ -624,7 +632,7 @@ func (t *CRMTools) getEmail(ctx context.Context, req *mcp.CallToolRequest, args 
 	actor := mcpAuthContext(ctx)
 	email, err := t.emailSvc.Get(ctx, actor, args.ID)
 	if err != nil {
-		return handleError(err), nil, err
+		return handleError(err), nil, nil
 	}
 	return &mcp.CallToolResult{StructuredContent: map[string]any{"email": email}}, map[string]any{"email": email}, nil
 }
@@ -633,7 +641,7 @@ func (t *CRMTools) createEmail(ctx context.Context, req *mcp.CallToolRequest, ar
 	actor := mcpAuthContext(ctx)
 	email, err := t.emailSvc.CreateDraft(ctx, actor, args)
 	if err != nil {
-		return handleError(err), nil, err
+		return handleError(err), nil, nil
 	}
 	return &mcp.CallToolResult{StructuredContent: map[string]any{"email": email}}, map[string]any{"email": email}, nil
 }
@@ -645,7 +653,7 @@ func (t *CRMTools) updateEmail(ctx context.Context, req *mcp.CallToolRequest, ar
 	actor := mcpAuthContext(ctx)
 	email, err := t.emailSvc.Update(ctx, actor, args.ID, args.UpdateInput)
 	if err != nil {
-		return handleError(err), nil, err
+		return handleError(err), nil, nil
 	}
 	return &mcp.CallToolResult{StructuredContent: map[string]any{"email": email}}, map[string]any{"email": email}, nil
 }
@@ -653,7 +661,7 @@ func (t *CRMTools) updateEmail(ctx context.Context, req *mcp.CallToolRequest, ar
 func (t *CRMTools) archiveEmail(ctx context.Context, req *mcp.CallToolRequest, args getEntityArgs) (*mcp.CallToolResult, map[string]any, error) {
 	actor := mcpAuthContext(ctx)
 	if err := t.emailSvc.Delete(ctx, actor, args.ID); err != nil {
-		return handleError(err), nil, err
+		return handleError(err), nil, nil
 	}
 	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "Email deleted"}}}, map[string]any{}, nil
 }
@@ -662,7 +670,7 @@ func (t *CRMTools) approveEmail(ctx context.Context, req *mcp.CallToolRequest, a
 	actor := mcpAuthContext(ctx)
 	email, err := t.emailSvc.Approve(ctx, actor, args.ID)
 	if err != nil {
-		return handleError(err), nil, err
+		return handleError(err), nil, nil
 	}
 	return &mcp.CallToolResult{StructuredContent: map[string]any{"email": email}}, map[string]any{"email": email}, nil
 }
@@ -671,7 +679,7 @@ func (t *CRMTools) sendEmail(ctx context.Context, req *mcp.CallToolRequest, args
 	actor := mcpAuthContext(ctx)
 	email, err := t.emailSvc.Send(ctx, actor, args.ID)
 	if err != nil {
-		return handleError(err), nil, err
+		return handleError(err), nil, nil
 	}
 	return &mcp.CallToolResult{StructuredContent: map[string]any{"email": email}}, map[string]any{"email": email}, nil
 }
@@ -680,9 +688,9 @@ func (t *CRMTools) retryFailedEmails(ctx context.Context, req *mcp.CallToolReque
 	actor := mcpAuthContext(ctx)
 	result, err := t.emailSvc.RetryFailed(ctx, actor)
 	if err != nil {
-		return handleError(err), nil, err
+		return handleError(err), nil, nil
 	}
-	return &mcp.CallToolResult{StructuredContent: map[string]any{"result": result}}, map[string]any{"result": result}, nil
+	return &mcp.CallToolResult{StructuredContent: map[string]any{"result": result, "retried": result}}, map[string]any{"result": result, "retried": result}, nil
 }
 
 // Email template implementations
@@ -690,7 +698,7 @@ func (t *CRMTools) listEmailTemplates(ctx context.Context, req *mcp.CallToolRequ
 	actor := mcpAuthContext(ctx)
 	templates, err := t.emailSvc.ListTemplates(ctx, actor)
 	if err != nil {
-		return handleError(err), nil, err
+		return handleError(err), nil, nil
 	}
 	return &mcp.CallToolResult{StructuredContent: map[string]any{"templates": templates}}, map[string]any{"templates": templates}, nil
 }
@@ -699,7 +707,7 @@ func (t *CRMTools) getEmailTemplate(ctx context.Context, req *mcp.CallToolReques
 	actor := mcpAuthContext(ctx)
 	template, err := t.emailSvc.GetTemplate(ctx, actor, args.ID)
 	if err != nil {
-		return handleError(err), nil, err
+		return handleError(err), nil, nil
 	}
 	return &mcp.CallToolResult{StructuredContent: map[string]any{"template": template}}, map[string]any{"template": template}, nil
 }
@@ -708,7 +716,7 @@ func (t *CRMTools) createEmailTemplate(ctx context.Context, req *mcp.CallToolReq
 	actor := mcpAuthContext(ctx)
 	template, err := t.emailSvc.CreateTemplate(ctx, actor, args)
 	if err != nil {
-		return handleError(err), nil, err
+		return handleError(err), nil, nil
 	}
 	return &mcp.CallToolResult{StructuredContent: map[string]any{"template": template}}, map[string]any{"template": template}, nil
 }
@@ -720,7 +728,7 @@ func (t *CRMTools) updateEmailTemplate(ctx context.Context, req *mcp.CallToolReq
 	actor := mcpAuthContext(ctx)
 	template, err := t.emailSvc.UpdateTemplate(ctx, actor, args.ID, args.UpdateTemplateInput)
 	if err != nil {
-		return handleError(err), nil, err
+		return handleError(err), nil, nil
 	}
 	return &mcp.CallToolResult{StructuredContent: map[string]any{"template": template}}, map[string]any{"template": template}, nil
 }
@@ -728,7 +736,7 @@ func (t *CRMTools) updateEmailTemplate(ctx context.Context, req *mcp.CallToolReq
 func (t *CRMTools) archiveEmailTemplate(ctx context.Context, req *mcp.CallToolRequest, args getEntityArgs) (*mcp.CallToolResult, map[string]any, error) {
 	actor := mcpAuthContext(ctx)
 	if err := t.emailSvc.ArchiveTemplate(ctx, actor, args.ID); err != nil {
-		return handleError(err), nil, err
+		return handleError(err), nil, nil
 	}
 	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "Email template deleted"}}}, map[string]any{}, nil
 }
@@ -740,7 +748,7 @@ func (t *CRMTools) applyEmailTemplate(ctx context.Context, req *mcp.CallToolRequ
 	actor := mcpAuthContext(ctx)
 	email, err := t.emailSvc.ApplyTemplate(ctx, actor, args.ID, args.ApplyTemplateInput)
 	if err != nil {
-		return handleError(err), nil, err
+		return handleError(err), nil, nil
 	}
 	return &mcp.CallToolResult{StructuredContent: map[string]any{"email": email}}, map[string]any{"email": email}, nil
 }
@@ -757,7 +765,7 @@ func (t *CRMTools) listCalendarEvents(ctx context.Context, req *mcp.CallToolRequ
 	}
 	page, err := t.calendarSvc.List(ctx, actor, in)
 	if err != nil {
-		return handleError(err), nil, err
+		return handleError(err), nil, nil
 	}
 	return &mcp.CallToolResult{StructuredContent: map[string]any{"events": page.Items, "total": page.Total}}, map[string]any{"events": page.Items, "total": page.Total}, nil
 }
@@ -766,7 +774,7 @@ func (t *CRMTools) getCalendarEvent(ctx context.Context, req *mcp.CallToolReques
 	actor := mcpAuthContext(ctx)
 	event, err := t.calendarSvc.Get(ctx, actor, args.ID)
 	if err != nil {
-		return handleError(err), nil, err
+		return handleError(err), nil, nil
 	}
 	return &mcp.CallToolResult{StructuredContent: map[string]any{"event": event}}, map[string]any{"event": event}, nil
 }
@@ -775,7 +783,7 @@ func (t *CRMTools) createCalendarEvent(ctx context.Context, req *mcp.CallToolReq
 	actor := mcpAuthContext(ctx)
 	event, err := t.calendarSvc.Create(ctx, actor, args)
 	if err != nil {
-		return handleError(err), nil, err
+		return handleError(err), nil, nil
 	}
 	return &mcp.CallToolResult{StructuredContent: map[string]any{"event": event}}, map[string]any{"event": event}, nil
 }
@@ -787,7 +795,7 @@ func (t *CRMTools) updateCalendarEvent(ctx context.Context, req *mcp.CallToolReq
 	actor := mcpAuthContext(ctx)
 	event, err := t.calendarSvc.Update(ctx, actor, args.ID, args.UpdateInput)
 	if err != nil {
-		return handleError(err), nil, err
+		return handleError(err), nil, nil
 	}
 	return &mcp.CallToolResult{StructuredContent: map[string]any{"event": event}}, map[string]any{"event": event}, nil
 }
@@ -795,7 +803,7 @@ func (t *CRMTools) updateCalendarEvent(ctx context.Context, req *mcp.CallToolReq
 func (t *CRMTools) archiveCalendarEvent(ctx context.Context, req *mcp.CallToolRequest, args getEntityArgs) (*mcp.CallToolResult, map[string]any, error) {
 	actor := mcpAuthContext(ctx)
 	if err := t.calendarSvc.Archive(ctx, actor, args.ID); err != nil {
-		return handleError(err), nil, err
+		return handleError(err), nil, nil
 	}
 	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "Calendar event archived"}}}, map[string]any{}, nil
 }
@@ -811,7 +819,7 @@ func (t *CRMTools) listWorkflows(ctx context.Context, req *mcp.CallToolRequest, 
 	}
 	page, err := t.workflowSvc.List(ctx, actor, in)
 	if err != nil {
-		return handleError(err), nil, err
+		return handleError(err), nil, nil
 	}
 	return &mcp.CallToolResult{StructuredContent: map[string]any{"workflows": page.Items, "total": page.Total}}, map[string]any{"workflows": page.Items, "total": page.Total}, nil
 }
@@ -820,7 +828,7 @@ func (t *CRMTools) getWorkflow(ctx context.Context, req *mcp.CallToolRequest, ar
 	actor := mcpAuthContext(ctx)
 	workflow, err := t.workflowSvc.Get(ctx, actor, args.ID)
 	if err != nil {
-		return handleError(err), nil, err
+		return handleError(err), nil, nil
 	}
 	return &mcp.CallToolResult{StructuredContent: map[string]any{"workflow": workflow}}, map[string]any{"workflow": workflow}, nil
 }
@@ -829,7 +837,7 @@ func (t *CRMTools) createWorkflow(ctx context.Context, req *mcp.CallToolRequest,
 	actor := mcpAuthContext(ctx)
 	workflow, err := t.workflowSvc.Create(ctx, actor, args)
 	if err != nil {
-		return handleError(err), nil, err
+		return handleError(err), nil, nil
 	}
 	return &mcp.CallToolResult{StructuredContent: map[string]any{"workflow": workflow}}, map[string]any{"workflow": workflow}, nil
 }
@@ -841,7 +849,7 @@ func (t *CRMTools) updateWorkflow(ctx context.Context, req *mcp.CallToolRequest,
 	actor := mcpAuthContext(ctx)
 	workflow, err := t.workflowSvc.Update(ctx, actor, args.ID, args.UpdateInput)
 	if err != nil {
-		return handleError(err), nil, err
+		return handleError(err), nil, nil
 	}
 	return &mcp.CallToolResult{StructuredContent: map[string]any{"workflow": workflow}}, map[string]any{"workflow": workflow}, nil
 }
@@ -849,7 +857,7 @@ func (t *CRMTools) updateWorkflow(ctx context.Context, req *mcp.CallToolRequest,
 func (t *CRMTools) archiveWorkflow(ctx context.Context, req *mcp.CallToolRequest, args getEntityArgs) (*mcp.CallToolResult, map[string]any, error) {
 	actor := mcpAuthContext(ctx)
 	if err := t.workflowSvc.Archive(ctx, actor, args.ID); err != nil {
-		return handleError(err), nil, err
+		return handleError(err), nil, nil
 	}
 	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "Workflow archived"}}}, map[string]any{}, nil
 }
@@ -861,7 +869,7 @@ func (t *CRMTools) executeWorkflow(ctx context.Context, req *mcp.CallToolRequest
 	actor := mcpAuthContext(ctx)
 	execution, err := t.workflowSvc.Execute(ctx, actor, args.ID, args.TriggerData)
 	if err != nil {
-		return handleError(err), nil, err
+		return handleError(err), nil, nil
 	}
 	return &mcp.CallToolResult{StructuredContent: map[string]any{"execution": execution}}, map[string]any{"execution": execution}, nil
 }
@@ -870,16 +878,20 @@ func (t *CRMTools) listWorkflowExecutions(ctx context.Context, req *mcp.CallTool
 	actor := mcpAuthContext(ctx)
 	executions, err := t.workflowSvc.ListExecutions(ctx, actor, args.WorkflowID, args.Status, args.Limit, args.Offset)
 	if err != nil {
-		return handleError(err), nil, err
+		return handleError(err), nil, nil
 	}
-	return &mcp.CallToolResult{StructuredContent: map[string]any{"executions": executions, "total": len(executions)}}, map[string]any{"executions": executions, "total": len(executions)}, nil
+	total, err := t.workflowSvc.CountExecutions(ctx, actor, args.WorkflowID, args.Status)
+	if err != nil {
+		total = len(executions)
+	}
+	return &mcp.CallToolResult{StructuredContent: map[string]any{"executions": executions, "total": total}}, map[string]any{"executions": executions, "total": total}, nil
 }
 
 func (t *CRMTools) getWorkflowExecution(ctx context.Context, req *mcp.CallToolRequest, args getEntityArgs) (*mcp.CallToolResult, map[string]any, error) {
 	actor := mcpAuthContext(ctx)
 	execution, err := t.workflowSvc.GetExecution(ctx, actor, args.ID)
 	if err != nil {
-		return handleError(err), nil, err
+		return handleError(err), nil, nil
 	}
 	return &mcp.CallToolResult{StructuredContent: map[string]any{"execution": execution}}, map[string]any{"execution": execution}, nil
 }
@@ -899,7 +911,7 @@ func (t *CRMTools) listIntegrations(ctx context.Context, req *mcp.CallToolReques
 	}
 	page, err := t.integrationSvc.ListPage(ctx, actor, in)
 	if err != nil {
-		return handleError(err), nil, err
+		return handleError(err), nil, nil
 	}
 	return &mcp.CallToolResult{StructuredContent: map[string]any{"integrations": page.Items, "total": page.Total}}, map[string]any{"integrations": page.Items, "total": page.Total}, nil
 }
@@ -908,7 +920,7 @@ func (t *CRMTools) getIntegration(ctx context.Context, req *mcp.CallToolRequest,
 	actor := mcpAuthContext(ctx)
 	integration, err := t.integrationSvc.Get(ctx, actor, args.ID)
 	if err != nil {
-		return handleError(err), nil, err
+		return handleError(err), nil, nil
 	}
 	return &mcp.CallToolResult{StructuredContent: map[string]any{"integration": integration}}, map[string]any{"integration": integration}, nil
 }
@@ -917,7 +929,7 @@ func (t *CRMTools) createIntegration(ctx context.Context, req *mcp.CallToolReque
 	actor := mcpAuthContext(ctx)
 	integration, err := t.integrationSvc.Create(ctx, actor, args)
 	if err != nil {
-		return handleError(err), nil, err
+		return handleError(err), nil, nil
 	}
 	return &mcp.CallToolResult{StructuredContent: map[string]any{"integration": integration}}, map[string]any{"integration": integration}, nil
 }
@@ -929,7 +941,7 @@ func (t *CRMTools) updateIntegration(ctx context.Context, req *mcp.CallToolReque
 	actor := mcpAuthContext(ctx)
 	integration, err := t.integrationSvc.Update(ctx, actor, args.ID, args.UpdateInput)
 	if err != nil {
-		return handleError(err), nil, err
+		return handleError(err), nil, nil
 	}
 	return &mcp.CallToolResult{StructuredContent: map[string]any{"integration": integration}}, map[string]any{"integration": integration}, nil
 }
@@ -937,7 +949,7 @@ func (t *CRMTools) updateIntegration(ctx context.Context, req *mcp.CallToolReque
 func (t *CRMTools) archiveIntegration(ctx context.Context, req *mcp.CallToolRequest, args getEntityArgs) (*mcp.CallToolResult, map[string]any, error) {
 	actor := mcpAuthContext(ctx)
 	if err := t.integrationSvc.Archive(ctx, actor, args.ID); err != nil {
-		return handleError(err), nil, err
+		return handleError(err), nil, nil
 	}
 	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "Integration archived"}}}, map[string]any{}, nil
 }
@@ -945,7 +957,7 @@ func (t *CRMTools) archiveIntegration(ctx context.Context, req *mcp.CallToolRequ
 func (t *CRMTools) syncIntegration(ctx context.Context, req *mcp.CallToolRequest, args getEntityArgs) (*mcp.CallToolResult, map[string]any, error) {
 	actor := mcpAuthContext(ctx)
 	if err := t.integrationSvc.Sync(ctx, actor, args.ID); err != nil {
-		return handleError(err), nil, err
+		return handleError(err), nil, nil
 	}
 	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "Integration synced"}}}, map[string]any{}, nil
 }
@@ -964,7 +976,7 @@ func (t *CRMTools) listWebhooks(ctx context.Context, req *mcp.CallToolRequest, a
 	}
 	page, err := t.webhookSvc.ListPage(ctx, actor, in)
 	if err != nil {
-		return handleError(err), nil, err
+		return handleError(err), nil, nil
 	}
 	return &mcp.CallToolResult{StructuredContent: map[string]any{"webhooks": page.Items, "total": page.Total}}, map[string]any{"webhooks": page.Items, "total": page.Total}, nil
 }
@@ -973,7 +985,7 @@ func (t *CRMTools) getWebhook(ctx context.Context, req *mcp.CallToolRequest, arg
 	actor := mcpAuthContext(ctx)
 	webhook, err := t.webhookSvc.Get(ctx, actor, args.ID)
 	if err != nil {
-		return handleError(err), nil, err
+		return handleError(err), nil, nil
 	}
 	return &mcp.CallToolResult{StructuredContent: map[string]any{"webhook": webhook}}, map[string]any{"webhook": webhook}, nil
 }
@@ -982,7 +994,7 @@ func (t *CRMTools) createWebhook(ctx context.Context, req *mcp.CallToolRequest, 
 	actor := mcpAuthContext(ctx)
 	webhook, err := t.webhookSvc.Create(ctx, actor, args)
 	if err != nil {
-		return handleError(err), nil, err
+		return handleError(err), nil, nil
 	}
 	return &mcp.CallToolResult{StructuredContent: map[string]any{"webhook": webhook}}, map[string]any{"webhook": webhook}, nil
 }
@@ -994,7 +1006,7 @@ func (t *CRMTools) updateWebhook(ctx context.Context, req *mcp.CallToolRequest, 
 	actor := mcpAuthContext(ctx)
 	webhook, err := t.webhookSvc.Update(ctx, actor, args.ID, args.UpdateInput)
 	if err != nil {
-		return handleError(err), nil, err
+		return handleError(err), nil, nil
 	}
 	return &mcp.CallToolResult{StructuredContent: map[string]any{"webhook": webhook}}, map[string]any{"webhook": webhook}, nil
 }
@@ -1002,7 +1014,7 @@ func (t *CRMTools) updateWebhook(ctx context.Context, req *mcp.CallToolRequest, 
 func (t *CRMTools) archiveWebhook(ctx context.Context, req *mcp.CallToolRequest, args getEntityArgs) (*mcp.CallToolResult, map[string]any, error) {
 	actor := mcpAuthContext(ctx)
 	if err := t.webhookSvc.Archive(ctx, actor, args.ID); err != nil {
-		return handleError(err), nil, err
+		return handleError(err), nil, nil
 	}
 	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "Webhook archived"}}}, map[string]any{}, nil
 }
@@ -1010,7 +1022,7 @@ func (t *CRMTools) archiveWebhook(ctx context.Context, req *mcp.CallToolRequest,
 func (t *CRMTools) testWebhook(ctx context.Context, req *mcp.CallToolRequest, args getEntityArgs) (*mcp.CallToolResult, map[string]any, error) {
 	actor := mcpAuthContext(ctx)
 	if err := t.webhookSvc.Test(ctx, actor, args.ID); err != nil {
-		return handleError(err), nil, err
+		return handleError(err), nil, nil
 	}
 	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "Webhook tested"}}}, map[string]any{}, nil
 }
@@ -1019,7 +1031,7 @@ func (t *CRMTools) testWebhook(ctx context.Context, req *mcp.CallToolRequest, ar
 func (t *CRMTools) listAuditLogs(ctx context.Context, req *mcp.CallToolRequest, args listAuditLogsArgs) (*mcp.CallToolResult, map[string]any, error) {
 	actor := mcpAuthContext(ctx)
 	if err := t.requireOperator(ctx, actor, "admin:read"); err != nil {
-		return handleError(err), nil, err
+		return handleError(err), nil, nil
 	}
 	in := admin.ListAuditLogsInput{
 		WorkspaceID:  actor.WorkspaceID,
@@ -1035,7 +1047,7 @@ func (t *CRMTools) listAuditLogs(ctx context.Context, req *mcp.CallToolRequest, 
 	}
 	page, err := t.adminSvc.ListAuditLogs(ctx, actor, in)
 	if err != nil {
-		return handleError(err), nil, err
+		return handleError(err), nil, nil
 	}
 	return &mcp.CallToolResult{StructuredContent: map[string]any{"logs": page.Items, "total": page.Total}}, map[string]any{"logs": page.Items, "total": page.Total}, nil
 }
@@ -1045,11 +1057,11 @@ func (t *CRMTools) getSettings(ctx context.Context, req *mcp.CallToolRequest, ar
 }) (*mcp.CallToolResult, map[string]any, error) {
 	actor := mcpAuthContext(ctx)
 	if err := t.requireOperator(ctx, actor, "admin:read"); err != nil {
-		return handleError(err), nil, err
+		return handleError(err), nil, nil
 	}
 	settings, err := t.adminSvc.ListSettings(ctx, actor, args.Category)
 	if err != nil {
-		return handleError(err), nil, err
+		return handleError(err), nil, nil
 	}
 	return &mcp.CallToolResult{StructuredContent: map[string]any{"settings": settings}}, map[string]any{"settings": settings}, nil
 }
@@ -1057,11 +1069,11 @@ func (t *CRMTools) getSettings(ctx context.Context, req *mcp.CallToolRequest, ar
 func (t *CRMTools) setSettings(ctx context.Context, req *mcp.CallToolRequest, args admin.SetSettingInput) (*mcp.CallToolResult, map[string]any, error) {
 	actor := mcpAuthContext(ctx)
 	if err := t.requireOperator(ctx, actor, "admin:write"); err != nil {
-		return handleError(err), nil, err
+		return handleError(err), nil, nil
 	}
 	_, err := t.adminSvc.SetSetting(ctx, actor, args)
 	if err != nil {
-		return handleError(err), nil, err
+		return handleError(err), nil, nil
 	}
 	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "Settings updated"}}}, map[string]any{}, nil
 }
@@ -1069,11 +1081,11 @@ func (t *CRMTools) setSettings(ctx context.Context, req *mcp.CallToolRequest, ar
 func (t *CRMTools) getSchema(ctx context.Context, req *mcp.CallToolRequest, args struct{}) (*mcp.CallToolResult, map[string]any, error) {
 	actor := mcpAuthContext(ctx)
 	if err := t.requireOperator(ctx, actor, "admin:read"); err != nil {
-		return handleError(err), nil, err
+		return handleError(err), nil, nil
 	}
 	schema, err := t.adminSvc.GetSchemaTables(ctx, actor)
 	if err != nil {
-		return handleError(err), nil, err
+		return handleError(err), nil, nil
 	}
 	return &mcp.CallToolResult{StructuredContent: map[string]any{"schema": schema}}, map[string]any{"schema": schema}, nil
 }
@@ -1081,19 +1093,19 @@ func (t *CRMTools) getSchema(ctx context.Context, req *mcp.CallToolRequest, args
 func (t *CRMTools) getStats(ctx context.Context, req *mcp.CallToolRequest, args struct{}) (*mcp.CallToolResult, map[string]any, error) {
 	actor := mcpAuthContext(ctx)
 	if err := t.requireOperator(ctx, actor, "admin:read"); err != nil {
-		return handleError(err), nil, err
+		return handleError(err), nil, nil
 	}
 	workflowStats, err := t.adminSvc.GetWorkflowStats(ctx, actor)
 	if err != nil {
-		return handleError(err), nil, err
+		return handleError(err), nil, nil
 	}
 	integrationStats, err := t.adminSvc.GetIntegrationStats(ctx, actor)
 	if err != nil {
-		return handleError(err), nil, err
+		return handleError(err), nil, nil
 	}
 	agentStats, err := t.adminSvc.GetAgentStats(ctx, actor)
 	if err != nil {
-		return handleError(err), nil, err
+		return handleError(err), nil, nil
 	}
 	return &mcp.CallToolResult{StructuredContent: map[string]any{"workflows": workflowStats, "integrations": integrationStats, "agents": agentStats}}, map[string]any{"workflows": workflowStats, "integrations": integrationStats, "agents": agentStats}, nil
 }
@@ -1103,7 +1115,7 @@ func (t *CRMTools) listMailConnections(ctx context.Context, req *mcp.CallToolReq
 	actor := mcpAuthContext(ctx)
 	items, err := t.mailSvc.ListConnections(ctx, actor)
 	if err != nil {
-		return handleError(err), nil, err
+		return handleError(err), nil, nil
 	}
 	return &mcp.CallToolResult{StructuredContent: map[string]any{"connections": items}}, map[string]any{"connections": items}, nil
 }
@@ -1142,7 +1154,7 @@ func (t *CRMTools) createMailConnection(ctx context.Context, req *mcp.CallToolRe
 		Password: args.Password, Mailbox: args.Mailbox, PollIntervalSecs: derefInt(args.PollIntervalSecs),
 	})
 	if err != nil {
-		return handleError(err), nil, err
+		return handleError(err), nil, nil
 	}
 	return &mcp.CallToolResult{StructuredContent: map[string]any{"connection": c}}, map[string]any{"connection": c}, nil
 }
@@ -1155,7 +1167,7 @@ func (t *CRMTools) updateMailConnection(ctx context.Context, req *mcp.CallToolRe
 		Password: args.Password, Mailbox: args.Mailbox, Enabled: args.Enabled, PollIntervalSecs: args.PollIntervalSecs,
 	})
 	if err != nil {
-		return handleError(err), nil, err
+		return handleError(err), nil, nil
 	}
 	return &mcp.CallToolResult{StructuredContent: map[string]any{"connection": c}}, map[string]any{"connection": c}, nil
 }
@@ -1163,7 +1175,7 @@ func (t *CRMTools) updateMailConnection(ctx context.Context, req *mcp.CallToolRe
 func (t *CRMTools) deleteMailConnection(ctx context.Context, req *mcp.CallToolRequest, args getEntityArgs) (*mcp.CallToolResult, map[string]any, error) {
 	actor := mcpAuthContext(ctx)
 	if err := t.mailSvc.DeleteConnection(ctx, actor, args.ID); err != nil {
-		return handleError(err), nil, err
+		return handleError(err), nil, nil
 	}
 	return &mcp.CallToolResult{StructuredContent: map[string]any{"deleted": args.ID}}, map[string]any{"deleted": args.ID}, nil
 }
@@ -1171,7 +1183,7 @@ func (t *CRMTools) deleteMailConnection(ctx context.Context, req *mcp.CallToolRe
 func (t *CRMTools) testMailConnection(ctx context.Context, req *mcp.CallToolRequest, args getEntityArgs) (*mcp.CallToolResult, map[string]any, error) {
 	actor := mcpAuthContext(ctx)
 	if err := t.mailSvc.TestConnection(ctx, actor, args.ID); err != nil {
-		return handleError(err), nil, err
+		return handleError(err), nil, nil
 	}
 	return &mcp.CallToolResult{StructuredContent: map[string]any{"ok": true}}, map[string]any{"ok": true}, nil
 }
@@ -1209,7 +1221,7 @@ func (t *CRMTools) listOAuthProviders(ctx context.Context, req *mcp.CallToolRequ
 	actor := mcpAuthContext(ctx)
 	providers, err := t.mailSvc.ListProvidersForWorkspace(ctx, actor)
 	if err != nil {
-		return handleError(err), nil, err
+		return handleError(err), nil, nil
 	}
 	return &mcp.CallToolResult{StructuredContent: map[string]any{"providers": providers}}, map[string]any{"providers": providers}, nil
 }
@@ -1222,7 +1234,7 @@ func (t *CRMTools) beginOAuthConnect(ctx context.Context, req *mcp.CallToolReque
 	actor := mcpAuthContext(ctx)
 	u, err := t.mailSvc.BeginConnectHandoff(ctx, actor, args.Provider)
 	if err != nil {
-		return handleError(err), nil, err
+		return handleError(err), nil, nil
 	}
 	out := map[string]any{"authorization_url": u, "provider": args.Provider, "note": "Open authorization_url in an authenticated TORQ CRM browser session to complete OAuth connection."}
 	return &mcp.CallToolResult{StructuredContent: out}, out, nil
@@ -1247,7 +1259,7 @@ func (t *CRMTools) listInbound(ctx context.Context, req *mcp.CallToolRequest, ar
 		Limit: args.Limit, Offset: args.Offset,
 	})
 	if err != nil {
-		return handleError(err), nil, err
+		return handleError(err), nil, nil
 	}
 	return &mcp.CallToolResult{StructuredContent: map[string]any{"messages": page.Items, "total": page.Total}}, map[string]any{"messages": page.Items, "total": page.Total}, nil
 }
@@ -1256,7 +1268,7 @@ func (t *CRMTools) getInbound(ctx context.Context, req *mcp.CallToolRequest, arg
 	actor := mcpAuthContext(ctx)
 	m, err := t.mailSvc.GetInbound(ctx, actor, args.ID)
 	if err != nil {
-		return handleError(err), nil, err
+		return handleError(err), nil, nil
 	}
 	return &mcp.CallToolResult{StructuredContent: map[string]any{"message": m}}, map[string]any{"message": m}, nil
 }
@@ -1271,11 +1283,20 @@ type markInboundArgs struct {
 
 func (t *CRMTools) markInbound(ctx context.Context, req *mcp.CallToolRequest, args markInboundArgs) (*mcp.CallToolResult, map[string]any, error) {
 	actor := mcpAuthContext(ctx)
+	var relType, relID *string
+	if args.RelatedType != "" {
+		v := args.RelatedType
+		relType = &v
+	}
+	if args.RelatedID != "" {
+		v := args.RelatedID
+		relID = &v
+	}
 	m, err := t.mailSvc.UpdateInboundFlags(ctx, actor, args.ID, mail.UpdateInboundFlagsInput{
-		IsRead: args.IsRead, IsArchived: args.IsArchived, RelatedType: args.RelatedType, RelatedID: args.RelatedID,
+		IsRead: args.IsRead, IsArchived: args.IsArchived, RelatedType: relType, RelatedID: relID,
 	})
 	if err != nil {
-		return handleError(err), nil, err
+		return handleError(err), nil, nil
 	}
 	return &mcp.CallToolResult{StructuredContent: map[string]any{"message": m}}, map[string]any{"message": m}, nil
 }
@@ -1288,7 +1309,7 @@ func (t *CRMTools) emailTracking(ctx context.Context, req *mcp.CallToolRequest, 
 	actor := mcpAuthContext(ctx)
 	tr, events, err := t.mailSvc.GetTracking(ctx, actor, args.EmailID)
 	if err != nil {
-		return handleError(err), nil, err
+		return handleError(err), nil, nil
 	}
 	return &mcp.CallToolResult{StructuredContent: map[string]any{"tracking": tr, "events": events}}, map[string]any{"tracking": tr, "events": events}, nil
 }
@@ -1391,15 +1412,18 @@ func registerPipelineTools(s *mcp.Server, t *CRMTools) {
 func (t *CRMTools) listPipelines(ctx context.Context, req *mcp.CallToolRequest, args struct{}) (*mcp.CallToolResult, map[string]any, error) {
 	actor := mcpAuthContext(ctx)
 	if err := permissions.Authorize(actor, "deals:read"); err != nil {
-		return handleError(err), nil, err
+		return handleError(err), nil, nil
 	}
 	pipelines, err := t.pipelineRepo.List(ctx, actor.WorkspaceID)
 	if err != nil {
-		return handleError(err), nil, err
+		return handleError(err), nil, nil
 	}
 	items := make([]map[string]any, 0, len(pipelines))
 	for _, p := range pipelines {
-		_, stages, _ := t.pipelineRepo.Get(ctx, p.ID)
+		_, stages, gerr := t.pipelineRepo.Get(ctx, p.ID)
+		if gerr != nil {
+			return handleError(gerr), nil, nil
+		}
 		items = append(items, map[string]any{"pipeline": p, "stages": stages})
 	}
 	out := map[string]any{"pipelines": items, "total": len(items)}
@@ -1409,11 +1433,11 @@ func (t *CRMTools) listPipelines(ctx context.Context, req *mcp.CallToolRequest, 
 func (t *CRMTools) createPipeline(ctx context.Context, req *mcp.CallToolRequest, args createPipelineArgs) (*mcp.CallToolResult, map[string]any, error) {
 	actor := mcpAuthContext(ctx)
 	if err := permissions.Authorize(actor, "deals:write"); err != nil {
-		return handleError(err), nil, err
+		return handleError(err), nil, nil
 	}
 	if strings.TrimSpace(args.Name) == "" {
 		err := errString("pipeline name required")
-		return handleError(err), nil, err
+		return handleError(err), nil, nil
 	}
 	stages := args.Stages
 	if len(stages) == 0 {
@@ -1430,11 +1454,11 @@ func (t *CRMTools) createPipeline(ctx context.Context, req *mcp.CallToolRequest,
 	for i, st := range stages {
 		if strings.TrimSpace(st.Name) == "" {
 			err := errString("stage name required")
-			return handleError(err), nil, err
+			return handleError(err), nil, nil
 		}
 		if st.Probability < 0 || st.Probability > 100 {
 			err := errString("stage probability must be between 0 and 100")
-			return handleError(err), nil, err
+			return handleError(err), nil, nil
 		}
 		cat := strings.ToLower(strings.TrimSpace(st.Category))
 		if cat == "" {
@@ -1442,7 +1466,7 @@ func (t *CRMTools) createPipeline(ctx context.Context, req *mcp.CallToolRequest,
 		}
 		if cat != "open" && cat != "won" && cat != "lost" {
 			err := errString("stage category must be open, won, or lost")
-			return handleError(err), nil, err
+			return handleError(err), nil, nil
 		}
 		created = append(created, model.PipelineStage{
 			Name:        strings.TrimSpace(st.Name),
@@ -1453,11 +1477,11 @@ func (t *CRMTools) createPipeline(ctx context.Context, req *mcp.CallToolRequest,
 		})
 	}
 	if err := t.pipelineRepo.Create(ctx, p, created); err != nil {
-		return handleError(err), nil, err
+		return handleError(err), nil, nil
 	}
 	saved, stageList, err := t.pipelineRepo.Get(ctx, p.ID)
 	if err != nil {
-		return handleError(err), nil, err
+		return handleError(err), nil, nil
 	}
 	out := map[string]any{"pipeline": saved, "stages": stageList}
 	return &mcp.CallToolResult{StructuredContent: out}, out, nil
@@ -1466,20 +1490,20 @@ func (t *CRMTools) createPipeline(ctx context.Context, req *mcp.CallToolRequest,
 func (t *CRMTools) listPipelineStages(ctx context.Context, req *mcp.CallToolRequest, args listStagesArgs) (*mcp.CallToolResult, map[string]any, error) {
 	actor := mcpAuthContext(ctx)
 	if err := permissions.Authorize(actor, "deals:read"); err != nil {
-		return handleError(err), nil, err
+		return handleError(err), nil, nil
 	}
 	if strings.TrimSpace(args.PipelineID) == "" {
 		err := errString("pipeline_id required")
-		return handleError(err), nil, err
+		return handleError(err), nil, nil
 	}
 	p, stages, err := t.pipelineRepo.Get(ctx, args.PipelineID)
 	if err != nil {
-		return handleError(err), nil, err
+		return handleError(err), nil, nil
 	}
 	// Scope check: a pipeline id from another workspace must not leak.
 	if p == nil || p.WorkspaceID != actor.WorkspaceID {
 		err := errString("not found")
-		return handleError(err), nil, err
+		return handleError(err), nil, nil
 	}
 	out := map[string]any{"pipeline": p, "stages": stages}
 	return &mcp.CallToolResult{StructuredContent: out}, out, nil

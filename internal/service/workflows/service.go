@@ -4,8 +4,11 @@ package workflows
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -13,15 +16,66 @@ import (
 	"crm.local/internal/model"
 	"crm.local/internal/permissions"
 	"crm.local/internal/repository"
+	"crm.local/internal/security"
 	"crm.local/internal/service"
 	"crm.local/internal/uuid"
 )
+
+var errConditionFalse = errors.New("workflow condition evaluated to false")
+
+// ActionHooks wires domain capabilities into workflow steps without package cycles.
+type ActionHooks struct {
+	AllowedCIDRs     []string
+	CreateTask       func(ctx context.Context, workspaceID string, cfg map[string]any, data map[string]any) error
+	AssignOwner      func(ctx context.Context, workspaceID string, cfg map[string]any, data map[string]any) error
+	AddNote          func(ctx context.Context, workspaceID string, cfg map[string]any, data map[string]any) error
+	UpdateField      func(ctx context.Context, workspaceID string, cfg map[string]any, data map[string]any) error
+	CreateEmailDraft func(ctx context.Context, workspaceID string, cfg map[string]any, data map[string]any) error
+	CallMCP          func(ctx context.Context, workspaceID string, cfg map[string]any, data map[string]any) error
+}
 
 // Service provides workflow business logic.
 type Service struct {
 	repo    *repository.WorkflowRepository
 	log     *slog.Logger
 	jobPool *jobs.Pool
+	hooks   ActionHooks
+}
+
+// SetActionHooks configures executable handlers for workflow action/webhook/MCP steps.
+func (s *Service) SetActionHooks(hooks ActionHooks) {
+	s.hooks = hooks
+}
+
+// RecoverStuck marks orphaned running executions failed after restart.
+func (s *Service) RecoverStuck(ctx context.Context) {
+	if n, err := s.repo.RecoverStuckExecutions(ctx); err != nil {
+		s.log.Warn("recover stuck workflow executions failed", "error", err)
+	} else if n > 0 {
+		s.log.Warn("recovered stuck workflow executions", "count", n)
+	}
+}
+
+// DispatchEvent triggers active event workflows in workspaceID matching event.
+func (s *Service) DispatchEvent(ctx context.Context, workspaceID, event string, data map[string]any) {
+	if workspaceID == "" || event == "" || s.jobPool == nil {
+		return
+	}
+	list, err := s.repo.ListActiveByTrigger(ctx, workspaceID, string(model.TriggerEvent))
+	if err != nil {
+		s.log.Warn("list event workflows failed", "workspace_id", workspaceID, "event", event, "error", err)
+		return
+	}
+	for i := range list {
+		wf := list[i]
+		if expected, ok := wf.TriggerConfig["event"].(string); ok && expected != "" && expected != "*" && expected != event {
+			continue
+		}
+		actor := permissions.AuthContext{ActorType: "system", ActorID: "workflow-trigger", WorkspaceID: workspaceID, Scopes: []string{"workflows:execute"}}
+		if _, err := s.Execute(ctx, actor, wf.ID, data); err != nil {
+			s.log.Warn("auto-trigger workflow failed", "workflow_id", wf.ID, "event", event, "error", err)
+		}
+	}
 }
 
 // New returns a workflow service.
@@ -265,6 +319,10 @@ func (s *Service) runWorkflow(ctx context.Context, exec *model.Execution, w *mod
 		}
 
 		if err := s.executeStep(ctx, exec, w, step); err != nil {
+			if errors.Is(err, errConditionFalse) {
+				s.log.Info("workflow condition false; stopping remaining steps", "execution_id", exec.ID, "step", step.Name)
+				break
+			}
 			s.log.Error("workflow step failed", "execution_id", exec.ID, "step", step.Name, "error", err)
 			exec.Status = "failed"
 			exec.ErrorMessage = err.Error()
@@ -340,40 +398,83 @@ func (s *Service) executeAction(ctx context.Context, exec *model.Execution, w *m
 }
 
 func (s *Service) actionCreateTask(ctx context.Context, exec *model.Execution, step model.WorkflowStep) error {
-	s.log.Info("action: create_task", "execution_id", exec.ID)
-	// Implementation would use task service
-	return service.ErrNotConfigured
+	if s.hooks.CreateTask == nil {
+		return service.ErrNotConfigured
+	}
+	return s.hooks.CreateTask(ctx, exec.WorkspaceID, step.Config, exec.TriggerData)
 }
 
 func (s *Service) actionAssignOwner(ctx context.Context, exec *model.Execution, step model.WorkflowStep) error {
-	s.log.Info("action: assign_owner", "execution_id", exec.ID)
-	return service.ErrNotConfigured
+	if s.hooks.AssignOwner == nil {
+		return service.ErrNotConfigured
+	}
+	return s.hooks.AssignOwner(ctx, exec.WorkspaceID, step.Config, exec.TriggerData)
 }
 
 func (s *Service) actionAddNote(ctx context.Context, exec *model.Execution, step model.WorkflowStep) error {
-	s.log.Info("action: add_note", "execution_id", exec.ID)
-	return service.ErrNotConfigured
+	if s.hooks.AddNote == nil {
+		return service.ErrNotConfigured
+	}
+	return s.hooks.AddNote(ctx, exec.WorkspaceID, step.Config, exec.TriggerData)
 }
 
 func (s *Service) actionUpdateField(ctx context.Context, exec *model.Execution, step model.WorkflowStep) error {
-	s.log.Info("action: update_field", "execution_id", exec.ID)
-	return service.ErrNotConfigured
+	if s.hooks.UpdateField == nil {
+		return service.ErrNotConfigured
+	}
+	return s.hooks.UpdateField(ctx, exec.WorkspaceID, step.Config, exec.TriggerData)
 }
 
 func (s *Service) actionCreateEmailDraft(ctx context.Context, exec *model.Execution, step model.WorkflowStep) error {
-	s.log.Info("action: create_email_draft", "execution_id", exec.ID)
-	return service.ErrNotConfigured
+	if s.hooks.CreateEmailDraft == nil {
+		return service.ErrNotConfigured
+	}
+	return s.hooks.CreateEmailDraft(ctx, exec.WorkspaceID, step.Config, exec.TriggerData)
 }
 
 func (s *Service) actionNotify(ctx context.Context, exec *model.Execution, step model.WorkflowStep) error {
-	s.log.Info("action: notify", "execution_id", exec.ID)
-	return service.ErrNotConfigured
+	msg, _ := step.Config["message"].(string)
+	s.log.Info("workflow notify", "execution_id", exec.ID, "workspace_id", exec.WorkspaceID, "message", msg)
+	return nil
 }
 
 func (s *Service) executeCondition(ctx context.Context, exec *model.Execution, w *model.Workflow, step model.WorkflowStep) error {
-	// Evaluate condition, skip subsequent steps if false
-	s.log.Info("condition step", "execution_id", exec.ID)
-	return service.ErrNotConfigured
+	field, _ := step.Config["field"].(string)
+	field = strings.TrimSpace(field)
+	if field == "" {
+		return fmt.Errorf("condition field is required")
+	}
+	op, _ := step.Config["op"].(string)
+	if op == "" {
+		op = "eq"
+	}
+	actual, exists := exec.TriggerData[field]
+	expected := step.Config["value"]
+	ok := false
+	switch strings.ToLower(op) {
+	case "exists":
+		ok = exists && actual != nil && fmt.Sprint(actual) != ""
+	case "eq", "==":
+		ok = exists && fmt.Sprint(actual) == fmt.Sprint(expected)
+	case "neq", "!=":
+		ok = !exists || fmt.Sprint(actual) != fmt.Sprint(expected)
+	case "contains":
+		ok = exists && strings.Contains(strings.ToLower(fmt.Sprint(actual)), strings.ToLower(fmt.Sprint(expected)))
+	case "gt", ">":
+		af, aerr := strconv.ParseFloat(fmt.Sprint(actual), 64)
+		ef, eerr := strconv.ParseFloat(fmt.Sprint(expected), 64)
+		ok = exists && aerr == nil && eerr == nil && af > ef
+	case "lt", "<":
+		af, aerr := strconv.ParseFloat(fmt.Sprint(actual), 64)
+		ef, eerr := strconv.ParseFloat(fmt.Sprint(expected), 64)
+		ok = exists && aerr == nil && eerr == nil && af < ef
+	default:
+		return fmt.Errorf("unsupported condition operator: %s", op)
+	}
+	if !ok {
+		return errConditionFalse
+	}
+	return nil
 }
 
 func (s *Service) executeDelay(ctx context.Context, exec *model.Execution, w *model.Workflow, step model.WorkflowStep) error {
@@ -401,19 +502,66 @@ func (s *Service) executeDelay(ctx context.Context, exec *model.Execution, w *mo
 }
 
 func (s *Service) executeWebhook(ctx context.Context, exec *model.Execution, w *model.Workflow, step model.WorkflowStep) error {
-	s.log.Info("webhook step", "execution_id", exec.ID)
-	return service.ErrNotConfigured
+	rawURL, _ := step.Config["url"].(string)
+	rawURL = strings.TrimSpace(rawURL)
+	if rawURL == "" {
+		return fmt.Errorf("webhook url is required")
+	}
+	if err := security.ValidateSSRFURL(rawURL, security.SecurityConfig{SSRFBlockPrivateIPs: true, SSRFAllowedCIDRs: s.hooks.AllowedCIDRs}); err != nil {
+		return fmt.Errorf("webhook URL blocked by SSRF protection: %w", err)
+	}
+	bodyBytes, err := json.Marshal(map[string]any{
+		"workflow_id":  w.ID,
+		"execution_id": exec.ID,
+		"step":         step.Name,
+		"data":         exec.TriggerData,
+	})
+	if err != nil {
+		return err
+	}
+	client := security.SecureHTTPClient(security.SecureHTTPClientConfig{
+		Timeout:         10 * time.Second,
+		BlockPrivateIPs: true,
+		AllowedCIDRs:    s.hooks.AllowedCIDRs,
+		MaxResponseSize: 1024 * 1024,
+	})
+	defer client.CloseIdleConnections()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, rawURL, strings.NewReader(string(bodyBytes)))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("User-Agent", "CRM-Workflow/1.0")
+	resp, err := client.Do(req)
+	if err != nil {
+		return fmt.Errorf("workflow webhook failed: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return fmt.Errorf("workflow webhook returned HTTP %d", resp.StatusCode)
+	}
+	return nil
 }
 
 func (s *Service) executeMCPCall(ctx context.Context, exec *model.Execution, w *model.Workflow, step model.WorkflowStep) error {
-	s.log.Info("mcp_call step", "execution_id", exec.ID)
-	return service.ErrNotConfigured
+	if s.hooks.CallMCP == nil {
+		return service.ErrNotConfigured
+	}
+	return s.hooks.CallMCP(ctx, exec.WorkspaceID, step.Config, exec.TriggerData)
 }
 
 func (s *Service) updateWorkflowStats(ctx context.Context, w *model.Workflow, success bool) {
 	if err := s.repo.RecordResult(ctx, w.ID, success, time.Now().UTC()); err != nil {
 		s.log.Error("failed to update workflow stats", "error", err)
 	}
+}
+
+// CountExecutions returns the total matching workflow executions.
+func (s *Service) CountExecutions(ctx context.Context, actor permissions.AuthContext, workflowID, status string) (int, error) {
+	if err := permissions.Authorize(actor, "workflows:read"); err != nil {
+		return 0, err
+	}
+	return s.repo.CountExecutions(ctx, actor.WorkspaceID, workflowID, status)
 }
 
 // GetExecution returns a workflow execution by ID.

@@ -12,12 +12,18 @@ import (
 
 // Service aggregates dashboard metrics from various services.
 type Service struct {
-	dealRepo    *repository.DealRepository
-	leadRepo    *repository.LeadRepository
-	taskRepo    *repository.TaskRepository
-	companyRepo *repository.CompanyRepository
-	contactRepo *repository.ContactRepository
-	log         *slog.Logger
+	dealRepo       *repository.DealRepository
+	leadRepo       *repository.LeadRepository
+	taskRepo       *repository.TaskRepository
+	companyRepo    *repository.CompanyRepository
+	contactRepo    *repository.ContactRepository
+	activityLoader func(ctx context.Context, workspaceID string, limit int) ([]ActivityItem, error)
+	log            *slog.Logger
+}
+
+// SetActivityLoader attaches a loader for recent workspace activity (e.g. audit_logs).
+func (s *Service) SetActivityLoader(fn func(ctx context.Context, workspaceID string, limit int) ([]ActivityItem, error)) {
+	s.activityLoader = fn
 }
 
 // New returns a dashboard service.
@@ -41,6 +47,9 @@ func New(
 
 // DashboardMetrics contains all dashboard metrics.
 type DashboardMetrics struct {
+	// Primary currency inferred from workspace deals (empty when no deals exist).
+	Currency string `json:"currency,omitempty"`
+
 	// Pipeline metrics
 	OpenPipelineValue     int64                 `json:"open_pipeline_value"`
 	WeightedPipelineValue int64                 `json:"weighted_pipeline_value"`
@@ -132,10 +141,20 @@ func (s *Service) GetDashboardMetrics(ctx context.Context, actor permissions.Aut
 			Position:  stage.Position,
 		})
 	}
-	// Activity is empty until real audit events exist; never invent records.
+	// Populate recent activity from the attached audit-log loader when configured.
 	recentActivity := []ActivityItem{}
+	if s.activityLoader != nil {
+		if items, aerr := s.activityLoader(ctx, workspaceID, 10); aerr == nil && items != nil {
+			recentActivity = items
+		}
+	}
+	currency := ""
+	if len(insights.Currencies) == 1 {
+		currency = insights.Currencies[0].Currency
+	}
 
 	return &DashboardMetrics{
+		Currency:              currency,
 		OpenPipelineValue:     openPipelineValue,
 		WeightedPipelineValue: weightedPipelineValue,
 		PipelineStages:        pipelineStages,

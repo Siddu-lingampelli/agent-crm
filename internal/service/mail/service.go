@@ -59,6 +59,11 @@ type Config struct {
 	InsecureSkipTLSVerify bool
 }
 
+type connLockEntry struct {
+	mu   sync.Mutex
+	refs int
+}
+
 // Service provides mail connection, inbox and tracking logic.
 type Service struct {
 	repo     *repository.MailRepository
@@ -70,10 +75,11 @@ type Service struct {
 
 	mu        sync.Mutex
 	started   bool
+	stopping  bool
 	pollCtx   context.Context
 	cancel    context.CancelFunc
 	wg        sync.WaitGroup
-	connLocks map[string]*sync.Mutex
+	connLocks map[string]*connLockEntry
 	verifiers map[string]pkceEntry
 	handoffs  map[string]oauthHandoff
 }
@@ -113,22 +119,31 @@ func New(repo *repository.MailRepository, contacts *repository.ContactRepository
 	if !cfg.InsecureSkipTLSVerify {
 		cfg.InsecureSkipTLSVerify = os.Getenv("CRM_MAIL_INSECURE_SKIP_VERIFY") == "1"
 	}
-	return &Service{repo: repo, contacts: contacts, leads: leads, cfg: cfg, log: log, connLocks: map[string]*sync.Mutex{}, verifiers: map[string]pkceEntry{}}
+	return &Service{repo: repo, contacts: contacts, leads: leads, cfg: cfg, log: log, connLocks: map[string]*connLockEntry{}, verifiers: map[string]pkceEntry{}}
 }
 
 func (s *Service) lockConnection(id string) func() {
 	s.mu.Lock()
 	if s.connLocks == nil {
-		s.connLocks = map[string]*sync.Mutex{}
+		s.connLocks = map[string]*connLockEntry{}
 	}
-	m, ok := s.connLocks[id]
+	entry, ok := s.connLocks[id]
 	if !ok {
-		m = &sync.Mutex{}
-		s.connLocks[id] = m
+		entry = &connLockEntry{}
+		s.connLocks[id] = entry
 	}
+	entry.refs++
 	s.mu.Unlock()
-	m.Lock()
-	return m.Unlock
+	entry.mu.Lock()
+	return func() {
+		entry.mu.Unlock()
+		s.mu.Lock()
+		entry.refs--
+		if entry.refs == 0 && s.connLocks[id] == entry {
+			delete(s.connLocks, id)
+		}
+		s.mu.Unlock()
+	}
 }
 
 // Start launches the background inbox poller. Safe to call once.
@@ -154,6 +169,17 @@ func (s *Service) Start(ctx context.Context) {
 func (s *Service) TriggerWorkspaceSync(workspaceID string, done func()) {
 	s.mu.Lock()
 	ctx := s.pollCtx
+	if !s.started && ctx == nil {
+		// Still allow one-off sync before Start() is called in tests, but skip once Stop() begins.
+		if s.stopping {
+			s.mu.Unlock()
+			if done != nil {
+				done()
+			}
+			return
+		}
+		ctx = context.Background()
+	}
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -171,6 +197,7 @@ func (s *Service) TriggerWorkspaceSync(workspaceID string, done func()) {
 // Stop halts the background poller and waits for any active poll to exit.
 func (s *Service) Stop() {
 	s.mu.Lock()
+	s.stopping = true
 	if s.cancel != nil {
 		s.cancel()
 		s.cancel = nil
@@ -351,8 +378,8 @@ func (s *Service) UpdateConnection(ctx context.Context, actor permissions.AuthCo
 		if c.AuthMode == "oauth" {
 			return nil, &repository.ValidationError{Message: "cannot change IMAP host, port, or username on an OAuth connection; reconnect the inbox instead"}
 		}
-		if hostChanged || userChanged {
-			return nil, &repository.ValidationError{Message: "password must be re-entered when changing IMAP host or username"}
+		if targetChanged {
+			return nil, &repository.ValidationError{Message: "password must be re-entered when changing IMAP host, port, or username"}
 		}
 	}
 	if in.Name != "" {
@@ -492,10 +519,10 @@ func (s *Service) GetInbound(ctx context.Context, actor permissions.AuthContext,
 
 // UpdateInboundFlagsInput updates read/archive/link flags.
 type UpdateInboundFlagsInput struct {
-	IsRead      *bool  `json:"is_read"`
-	IsArchived  *bool  `json:"is_archived"`
-	RelatedType string `json:"related_type"`
-	RelatedID   string `json:"related_id"`
+	IsRead      *bool   `json:"is_read"`
+	IsArchived  *bool   `json:"is_archived"`
+	RelatedType *string `json:"related_type"`
+	RelatedID   *string `json:"related_id"`
 }
 
 // UpdateInboundFlags updates flags and the related-record link.
@@ -515,10 +542,18 @@ func (s *Service) UpdateInboundFlags(ctx context.Context, actor permissions.Auth
 		isArchived = *in.IsArchived
 	}
 	relatedType, relatedID := m.RelatedType, m.RelatedID
-	if in.RelatedType != "" {
-		relatedType = in.RelatedType
-		relatedID = in.RelatedID
-		if err := s.repo.ValidateInboundReference(ctx, actor.WorkspaceID, relatedType, relatedID); err != nil {
+	if in.RelatedType != nil || in.RelatedID != nil {
+		if in.RelatedType != nil {
+			relatedType = strings.TrimSpace(*in.RelatedType)
+		}
+		if in.RelatedID != nil {
+			relatedID = strings.TrimSpace(*in.RelatedID)
+		}
+		if relatedType == "" && relatedID == "" {
+			// Explicitly cleared both link fields.
+		} else if relatedType == "" || relatedID == "" {
+			return nil, &repository.ValidationError{Message: "related_type and related_id must both be provided or both cleared"}
+		} else if err := s.repo.ValidateInboundReference(ctx, actor.WorkspaceID, relatedType, relatedID); err != nil {
 			return nil, err
 		}
 	}
@@ -818,7 +853,7 @@ func (s *Service) withIMAPClient(ctx context.Context, c *model.MailConnection, f
 
 // withOAuthClient dials and authenticates via OAUTHBEARER (RFC 7628) with a valid access token.
 func (s *Service) withOAuthClient(ctx context.Context, c *model.MailConnection, fn func(*client.Client, string) error) error {
-	tok, err := s.accessToken(ctx, c)
+	tok, err := s.accessTokenLocked(ctx, c)
 	if err != nil {
 		return err
 	}

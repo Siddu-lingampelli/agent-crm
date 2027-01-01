@@ -200,6 +200,12 @@ func (h *DeploymentHandler) Update(w http.ResponseWriter, r *http.Request) {
 		if err := dec.Decode(&reqBody); err != nil && !errors.Is(err, io.EOF) {
 			jsonutil.Error(w, http.StatusBadRequest, "invalid_body", "invalid JSON body")
 			return
+		} else if err == nil {
+			var trailing any
+			if terr := dec.Decode(&trailing); terr != nil && !errors.Is(terr, io.EOF) {
+				jsonutil.Error(w, http.StatusBadRequest, "invalid_body", "unexpected trailing data")
+				return
+			}
 		}
 	}
 	encoded, _ := json.Marshal(reqBody)

@@ -240,6 +240,58 @@ func (r *WorkflowRepository) ListExecutions(ctx context.Context, workspaceID, wo
 	return executions, nil
 }
 
+// CountExecutions returns the total matching workflow executions for pagination.
+func (r *WorkflowRepository) CountExecutions(ctx context.Context, workspaceID, workflowID, status string) (int, error) {
+	var args []any
+	sqlText := `SELECT COUNT(*) FROM workflow_executions WHERE workspace_id = ?`
+	args = append(args, workspaceID)
+	if workflowID != "" {
+		sqlText += ` AND workflow_id = ?`
+		args = append(args, workflowID)
+	}
+	if status != "" {
+		sqlText += ` AND status = ?`
+		args = append(args, status)
+	}
+	var total int
+	if err := r.db.QueryRowContext(ctx, sqlText, args...).Scan(&total); err != nil {
+		return 0, fmt.Errorf("count executions: %w", err)
+	}
+	return total, nil
+}
+
+// ListActiveByTrigger returns active workflows in workspaceID for triggerType.
+func (r *WorkflowRepository) ListActiveByTrigger(ctx context.Context, workspaceID, triggerType string) ([]model.Workflow, error) {
+	rows, err := r.db.QueryContext(ctx,
+		`SELECT `+workflowsColumns+` FROM workflows WHERE workspace_id = ? AND status = 'active' AND trigger_type = ? AND archived_at IS NULL`,
+		workspaceID, triggerType)
+	if err != nil {
+		return nil, fmt.Errorf("list active workflows: %w", err)
+	}
+	defer rows.Close()
+	out := []model.Workflow{}
+	for rows.Next() {
+		w, err := scanWorkflowRows(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *w)
+	}
+	return out, rows.Err()
+}
+
+// RecoverStuckExecutions marks orphaned running executions failed after restart.
+func (r *WorkflowRepository) RecoverStuckExecutions(ctx context.Context) (int64, error) {
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	res, err := r.db.ExecContext(ctx,
+		`UPDATE workflow_executions SET status='failed', error_message='interrupted by server restart', completed_at=? WHERE status='running'`,
+		now)
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
+}
+
 func workflowFilters(opts WorkflowListOptions) (string, []any) {
 	conditions := []string{"archived_at IS NULL"}
 	var args []any

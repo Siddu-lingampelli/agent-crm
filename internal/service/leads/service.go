@@ -16,8 +16,17 @@ import (
 
 // Service provides lead business logic with authorization.
 type Service struct {
-	repo *repository.LeadRepository
-	log  *slog.Logger
+	repo    *repository.LeadRepository
+	log     *slog.Logger
+	onEvent func(context.Context, string, string, map[string]any)
+}
+
+func (s *Service) SetEventHook(fn func(context.Context, string, string, map[string]any)) { s.onEvent = fn }
+
+func (s *Service) emit(ctx context.Context, wsID, event string, data map[string]any) {
+	if s.onEvent != nil {
+		s.onEvent(ctx, wsID, event, data)
+	}
 }
 
 // New returns a lead service.
@@ -152,6 +161,7 @@ func (s *Service) Create(ctx context.Context, actor permissions.AuthContext, in 
 		return nil, fmt.Errorf("create lead: %w", err)
 	}
 	s.log.Info("lead created", "id", c.ID, "actor", actor.ActorID)
+	s.emit(ctx, actor.WorkspaceID, "lead.created", map[string]any{"id": c.ID, "email": c.Email, "status": c.Status})
 	return c, nil
 }
 
@@ -211,6 +221,7 @@ func (s *Service) Update(ctx context.Context, actor permissions.AuthContext, id 
 		return nil, fmt.Errorf("update lead: %w", err)
 	}
 	s.log.Info("lead updated", "id", c.ID, "actor", actor.ActorID)
+	s.emit(ctx, actor.WorkspaceID, "lead.updated", map[string]any{"id": c.ID, "email": c.Email, "status": c.Status})
 	return c, nil
 }
 
@@ -230,6 +241,7 @@ func (s *Service) Archive(ctx context.Context, actor permissions.AuthContext, id
 		return fmt.Errorf("archive lead: %w", err)
 	}
 	s.log.Info("lead archived", "id", id, "actor", actor.ActorID)
+	s.emit(ctx, actor.WorkspaceID, "lead.archived", map[string]any{"id": id})
 	return nil
 }
 
@@ -267,6 +279,7 @@ func (s *Service) Convert(ctx context.Context, actor permissions.AuthContext, id
 		return nil, err
 	}
 	s.log.Info("lead converted", "id", c.ID, "actor", actor.ActorID)
+	s.emit(ctx, actor.WorkspaceID, "lead.converted", map[string]any{"id": c.ID, "email": c.Email, "company_id": c.CompanyID})
 	return c, nil
 }
 

@@ -93,7 +93,11 @@ func (r *LeadRepository) ConvertWithRelations(ctx context.Context, workspace, ac
 		if currency == "" {
 			currency = "USD"
 		}
-		deal := &model.Deal{ID: uuid.New(), WorkspaceID: workspace, Name: in.DealName, PipelineID: pipelineID, StageID: stageID, CompanyID: companyID, PrimaryContactID: contactID, LeadID: id, OwnerID: lead.OwnerID, Amount: &in.Amount, Currency: currency, ExpectedClose: in.ExpectedClose}
+		amount := in.Amount
+		if amount == 0 && lead.EstimatedValue != nil && *lead.EstimatedValue > 0 {
+			amount = *lead.EstimatedValue
+		}
+		deal := &model.Deal{ID: uuid.New(), WorkspaceID: workspace, Name: in.DealName, PipelineID: pipelineID, StageID: stageID, CompanyID: companyID, PrimaryContactID: contactID, LeadID: id, OwnerID: lead.OwnerID, Amount: &amount, Currency: currency, ExpectedClose: in.ExpectedClose}
 		if err := validateEntityReferences(ctx, tx, deal); err != nil {
 			return nil, err
 		}
@@ -115,7 +119,7 @@ func (r *LeadRepository) ConvertWithRelations(ctx context.Context, workspace, ac
 		if category == "lost" {
 			lostAt = now
 		}
-		if _, err := tx.ExecContext(ctx, "INSERT INTO deals(id,workspace_id,name,pipeline_id,stage_id,amount,currency,probability,expected_close,company_id,primary_contact_id,lead_id,owner_id,source,description,lost_reason,created_by,updated_by,created_at,updated_at,won_at,lost_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", deal.ID, workspace, deal.Name, pipelineID, stageID, in.Amount, currency, probability, in.ExpectedClose, company, contactID, id, owner, lead.Source, "", "", actor, actor, now, now, wonAt, lostAt); err != nil {
+		if _, err := tx.ExecContext(ctx, "INSERT INTO deals(id,workspace_id,name,pipeline_id,stage_id,amount,currency,probability,expected_close,company_id,primary_contact_id,lead_id,owner_id,source,description,lost_reason,created_by,updated_by,created_at,updated_at,won_at,lost_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", deal.ID, workspace, deal.Name, pipelineID, stageID, amount, currency, probability, in.ExpectedClose, company, contactID, id, owner, lead.Source, "", "", actor, actor, now, now, wonAt, lostAt); err != nil {
 			return nil, err
 		}
 	}

@@ -58,25 +58,19 @@ data:
   CRM_ALLOW_REGISTRATION: "false"
   CRM_PUBLIC_URL: "https://crm.yourdomain.com"
   CRM_OAUTH_ISSUER: "https://crm.yourdomain.com"
-  CRM_TRUSTED_PROXIES: "10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
+  # Replace with your actual ingress controller pod/service CIDR (do not leave all RFC1918).
+  CRM_TRUSTED_PROXIES: "10.244.0.0/16"
   GOMEMLIMIT: "400MiB"
 
 ---
-# Secret for sensitive configuration
-apiVersion: v1
-kind: Secret
-metadata:
-  name: crm-secrets
-  namespace: crm
-type: Opaque
-stringData:
-  # Replace all empty values via your secret manager before applying.
-  # Production boot fails closed when required values are missing or invalid.
-  CRM_OWNER_EMAIL: ""
-  CRM_OWNER_PASSWORD: ""
-  CRM_OAUTH_SECRET: ""
-  CRM_SECURITY_ADMIN_EMAILS: ""
-  CRM_ENCRYPTION_KEY: ""
+# Create Secret/crm-secrets out-of-band via your secret manager or kubectl create secret
+# so re-applying this manifest never overwrites live credentials with empty values:
+#   kubectl -n crm create secret generic crm-secrets \
+#     --from-literal=CRM_OWNER_EMAIL='...' \
+#     --from-literal=CRM_OWNER_PASSWORD='...' \
+#     --from-literal=CRM_OAUTH_SECRET='...' \
+#     --from-literal=CRM_SECURITY_ADMIN_EMAILS='...' \
+#     --from-literal=CRM_ENCRYPTION_KEY='...'
 
 ---
 # PersistentVolumeClaim for database
@@ -220,8 +214,7 @@ metadata:
     nginx.ingress.kubernetes.io/proxy-body-size: "50m"
     nginx.ingress.kubernetes.io/proxy-read-timeout: "60"
     nginx.ingress.kubernetes.io/proxy-send-timeout: "60"
-    nginx.ingress.kubernetes.io/configuration-snippet: |
-      location = /metrics { deny all; return 403; }
+    # /metrics is restricted inside the CRM binary (CRM_METRICS_TOKEN or private/loopback IP).
 spec:
   ingressClassName: nginx
   tls:
@@ -287,12 +280,22 @@ spec:
         - protocol: TCP
           port: 8080
   egress:
-    - to: []
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
       ports:
         - protocol: TCP
           port: 53
         - protocol: UDP
           port: 53
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 169.254.169.254/32
+              - 127.0.0.0/8
+      ports:
         - protocol: TCP
           port: 80
         - protocol: TCP

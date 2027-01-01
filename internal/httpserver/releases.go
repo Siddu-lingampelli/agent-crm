@@ -144,7 +144,11 @@ func (f *ReleaseFeed) loadChangelog() {
 		return
 	}
 	if len(raw) > maxChangelogReadBytes {
-		raw = raw[:maxChangelogReadBytes]
+		cut := maxChangelogReadBytes
+		for cut > 0 && !utf8.RuneStart(raw[cut]) {
+			cut--
+		}
+		raw = raw[:cut]
 	}
 	f.mu.Lock()
 	f.changelog = parseChangelog(string(raw))

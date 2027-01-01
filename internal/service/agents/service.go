@@ -103,6 +103,9 @@ type UpdateApiKeyInput struct {
 }
 
 func (s *Service) CreateAgent(ctx context.Context, actor permissions.AuthContext, in CreateAgentInput) (*model.Agent, error) {
+	if actor.ActorType != "user" {
+		return nil, permissions.ErrScopeDenied
+	}
 	if err := permissions.Authorize(actor, "agents:write"); err != nil {
 		return nil, err
 	}

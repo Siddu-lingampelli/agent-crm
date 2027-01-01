@@ -343,16 +343,39 @@ func (r *osRunner) Stream(ctx context.Context, dir string, env []string, name st
 	pipe := func(stream string, rc io.ReadCloser) {
 		defer wg.Done()
 		br := bufio.NewReaderSize(rc, 16*1024)
-		for {
-			line, readErr := br.ReadString('\n')
-			if len(line) > 0 {
-				trimmed := strings.TrimRight(line, "\r\n")
-				if strings.TrimSpace(trimmed) != "" {
-					if len(trimmed) > maxLineBytes {
-						trimmed = trimmed[:maxLineBytes] + "...[truncated]"
-					}
-					onLine(stream, trimmed)
+		var buf bytes.Buffer
+		truncated := false
+		flush := func() {
+			trimmed := strings.TrimRight(buf.String(), "\r\n")
+			buf.Reset()
+			if strings.TrimSpace(trimmed) != "" {
+				if truncated {
+					trimmed += "...[truncated]"
 				}
+				onLine(stream, trimmed)
+			}
+			truncated = false
+		}
+		for {
+			frag, readErr := br.ReadSlice('\n')
+			if len(frag) > 0 && !truncated {
+				remaining := maxLineBytes - buf.Len()
+				if remaining > 0 {
+					if len(frag) > remaining {
+						buf.Write(frag[:remaining])
+						truncated = true
+					} else {
+						buf.Write(frag)
+					}
+				} else {
+					truncated = true
+				}
+			}
+			if readErr == bufio.ErrBufferFull {
+				continue
+			}
+			if buf.Len() > 0 || truncated {
+				flush()
 			}
 			if readErr != nil {
 				if readErr != io.EOF {
@@ -531,8 +554,12 @@ func (u *Updater) saveLocked() {
 		return
 	}
 	tmp := u.statePath() + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o600); err == nil {
-		_ = os.Rename(tmp, u.statePath())
+	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+		u.log.Warn("write updater state failed", "error", err)
+		return
+	}
+	if err := os.Rename(tmp, u.statePath()); err != nil {
+		u.log.Warn("commit updater state failed", "error", err)
 	}
 }
 
@@ -545,8 +572,12 @@ func (u *Updater) writeLogFileLocked() {
 		}
 	}
 	tmp := u.logPath() + ".tmp"
-	if err := os.WriteFile(tmp, buf.Bytes(), 0o600); err == nil {
-		_ = os.Rename(tmp, u.logPath())
+	if err := os.WriteFile(tmp, buf.Bytes(), 0o600); err != nil {
+		u.log.Warn("write updater log failed", "error", err)
+		return
+	}
+	if err := os.Rename(tmp, u.logPath()); err != nil {
+		u.log.Warn("commit updater log failed", "error", err)
 	}
 }
 
@@ -708,7 +739,7 @@ func (u *Updater) Check(ctx context.Context) (StatusResponse, error) {
 		return StatusResponse{}, fmt.Errorf("read current commit: %w", err)
 	}
 	curVer, _ := u.runner.Output(ctx, u.cfg.RepoDir, nil, "git", "describe", "--tags", "--always", curSHA)
-	if curVer == "" {
+	if curVer == "" || !safeNameRe.MatchString(curVer) {
 		curVer = shortSHA(curSHA)
 	}
 	if _, err := u.runner.Output(ctx, u.cfg.RepoDir, nil, "git", "fetch", "--tags", "--prune", u.cfg.GitRemote, u.cfg.GitBranch); err != nil {
@@ -767,7 +798,7 @@ func (u *Updater) StartAutoCheck(ctx context.Context) {
 			checkCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
 			defer cancel()
 			if _, err := u.Check(checkCtx); err != nil && !errors.Is(err, errUpdateInProgress) && ctx.Err() == nil {
-				u.log.Warn("scheduled update check failed", "error", err)
+				u.log.Warn("scheduled update check failed", "error", u.redact(err.Error()))
 			}
 		}
 		select {
@@ -1360,18 +1391,27 @@ func main() {
 
 	u.StartAutoCheck(ctx)
 
+	serveErr := make(chan error, 1)
 	go func() {
 		logger.Info("torq-updater started", "addr", cfg.ListenAddr, "service", cfg.ComposeService, "branch", cfg.GitBranch)
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			logger.Error("updater server failed", "error", err)
-			os.Exit(1)
+			serveErr <- err
 		}
 	}()
 
-	<-ctx.Done()
+	exitCode := 0
+	select {
+	case <-ctx.Done():
+	case err := <-serveErr:
+		logger.Error("updater server failed", "error", err)
+		exitCode = 1
+	}
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	_ = srv.Shutdown(shutdownCtx)
 	u.Wait()
 	logger.Info("torq-updater stopped")
+	if exitCode != 0 {
+		os.Exit(exitCode)
+	}
 }

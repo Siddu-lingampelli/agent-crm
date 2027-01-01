@@ -51,8 +51,10 @@ export function SystemPage() {
   const refreshQueues = queues.refresh;
   const refresh = () => { refreshHealth(); refreshMetrics(); refreshQueues(); };
 
+  const authError = [health.error, metrics.error, queues.error].some((e) => e && /unauthorized|forbidden|401|403|session has expired/i.test(e));
+
   useEffect(() => {
-    if (!autoRefresh) return;
+    if (!autoRefresh || authError) return;
     const timer = window.setInterval(() => {
       if (!document.hidden) {
         refreshHealth();
@@ -61,7 +63,7 @@ export function SystemPage() {
       }
     }, 30000);
     return () => window.clearInterval(timer);
-  }, [autoRefresh, refreshHealth, refreshMetrics, refreshQueues]);
+  }, [autoRefresh, authError, refreshHealth, refreshMetrics, refreshQueues]);
 
   const values = [
     { label: 'Application RAM', value: bytes(metrics.data?.process_memory?.resident_bytes), note: metrics.data?.process_memory ? 'CRM backend process' : 'Reading process memory', icon: MemoryStick },

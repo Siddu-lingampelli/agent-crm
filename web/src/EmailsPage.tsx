@@ -121,7 +121,8 @@ function ComposeEditor({
           body_html: fields.body_html,
         };
         const existingId = editor.email?.id || createdDraftId;
-        if (sendNow && approvedDraftId) {
+        if (approvedDraftId) {
+          if (!sendNow) return;
           await api.emails.send(approvedDraftId);
           record = { ...(editor.email ?? ({ id: approvedDraftId } as Email)), ...data, status: 'queued' };
         } else {
@@ -251,12 +252,14 @@ function ComposeEditor({
           {!isTemplate && (!editor.email || editor.email.status === 'draft') && (
             <button type="button" className="hs-btn-create" onClick={() => void save(true)} disabled={saving}>
               <Send size={13} />
-              {saving ? 'Sending...' : 'Send now'}
+              {saving ? 'Sending...' : approvedDraftId ? 'Retry send' : 'Send now'}
             </button>
           )}
-          <button type="submit" className={isTemplate ? 'hs-btn-create' : 'hs-btn-secondary'} disabled={saving}>
-            {saving ? 'Saving...' : isTemplate ? 'Save template' : 'Save draft'}
-          </button>
+          {!approvedDraftId && (
+            <button type="submit" className={isTemplate ? 'hs-btn-create' : 'hs-btn-secondary'} disabled={saving}>
+              {saving ? 'Saving...' : isTemplate ? 'Save template' : 'Save draft'}
+            </button>
+          )}
           <button type="button" className="hs-btn-secondary" onClick={onClose} disabled={saving}>
             Cancel
           </button>

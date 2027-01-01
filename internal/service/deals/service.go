@@ -16,8 +16,17 @@ import (
 
 // Service provides deal business logic with authorization.
 type Service struct {
-	repo *repository.DealRepository
-	log  *slog.Logger
+	repo    *repository.DealRepository
+	log     *slog.Logger
+	onEvent func(context.Context, string, string, map[string]any)
+}
+
+func (s *Service) SetEventHook(fn func(context.Context, string, string, map[string]any)) { s.onEvent = fn }
+
+func (s *Service) emit(ctx context.Context, wsID, event string, data map[string]any) {
+	if s.onEvent != nil {
+		s.onEvent(ctx, wsID, event, data)
+	}
 }
 
 // New returns a deal service.
@@ -140,6 +149,7 @@ func (s *Service) Create(ctx context.Context, actor permissions.AuthContext, in 
 		return nil, fmt.Errorf("create deal: %w", err)
 	}
 	s.log.Info("deal created", "id", c.ID, "actor", actor.ActorID)
+	s.emit(ctx, actor.WorkspaceID, "deal.created", map[string]any{"id": c.ID, "name": c.Name, "stage_id": c.StageID})
 	return c, nil
 }
 
@@ -223,6 +233,10 @@ func (s *Service) Update(ctx context.Context, actor permissions.AuthContext, id 
 		return nil, fmt.Errorf("update deal: %w", err)
 	}
 	s.log.Info("deal updated", "id", c.ID, "actor", actor.ActorID)
+	s.emit(ctx, actor.WorkspaceID, "deal.updated", map[string]any{"id": c.ID, "name": c.Name, "stage_id": c.StageID})
+	if in.StageID != nil {
+		s.emit(ctx, actor.WorkspaceID, "deal.stage_changed", map[string]any{"id": c.ID, "name": c.Name, "stage_id": c.StageID})
+	}
 	return c, nil
 }
 
@@ -242,6 +256,7 @@ func (s *Service) Archive(ctx context.Context, actor permissions.AuthContext, id
 		return fmt.Errorf("archive deal: %w", err)
 	}
 	s.log.Info("deal archived", "id", id, "actor", actor.ActorID)
+	s.emit(ctx, actor.WorkspaceID, "deal.archived", map[string]any{"id": id})
 	return nil
 }
 

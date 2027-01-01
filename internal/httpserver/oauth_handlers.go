@@ -382,20 +382,20 @@ func (h *OAuthHandler) Revoke(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = r.ParseForm()
+	clientID, clientSecret := r.PostForm.Get("client_id"), r.PostForm.Get("client_secret")
+	if clientID == "" {
+		if u, p, ok := r.BasicAuth(); ok {
+			clientID, clientSecret = u, p
+		}
+	}
 	ip := security.ClientIP(r, h.trustedProxies)
-	if !h.throttle.allow("revoke:"+r.PostForm.Get("client_id"), ip) {
+	if !h.throttle.allow("revoke:"+clientID, ip) {
 		w.Header().Set("Retry-After", "1")
 		oauthError(w, http.StatusTooManyRequests, "temporarily_unavailable", "too many revoke requests")
 		return
 	}
 	token := r.PostForm.Get("token")
 	if token != "" {
-		clientID, clientSecret := r.PostForm.Get("client_id"), r.PostForm.Get("client_secret")
-		if clientID == "" {
-			if u, p, ok := r.BasicAuth(); ok {
-				clientID, clientSecret = u, p
-			}
-		}
 		if err := h.svc.RevokeWithClientAuth(r.Context(), token, clientID, clientSecret); err != nil {
 			oauthError(w, http.StatusUnauthorized, "invalid_client", "client authentication required")
 			return

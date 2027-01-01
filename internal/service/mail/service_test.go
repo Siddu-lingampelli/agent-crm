@@ -314,7 +314,8 @@ func TestInboundListAndFlags(t *testing.T) {
 		t.Fatal(err)
 	}
 	read := true
-	upd, err := svc.UpdateInboundFlags(ctx, testActor(), m.ID, UpdateInboundFlagsInput{IsRead: &read, RelatedType: "contact", RelatedID: "c9"})
+	relType, relID := "contact", "c9"
+	upd, err := svc.UpdateInboundFlags(ctx, testActor(), m.ID, UpdateInboundFlagsInput{IsRead: &read, RelatedType: &relType, RelatedID: &relID})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -394,6 +395,9 @@ func TestUpdateConnectionTargetChangeGuards(t *testing.T) {
 	}
 	if _, err := svc.UpdateConnection(ctx, testActor(), c.ID, UpdateConnectionInput{Username: "other@example.com"}); err == nil {
 		t.Fatal("expected password re-entry requirement when changing username")
+	}
+	if _, err := svc.UpdateConnection(ctx, testActor(), c.ID, UpdateConnectionInput{IMAPPort: 994}); err == nil {
+		t.Fatal("expected password re-entry requirement when changing IMAP port")
 	}
 	// Switching to OAuth blocks changing host/port/username without password.
 	oauthConn := &model.MailConnection{

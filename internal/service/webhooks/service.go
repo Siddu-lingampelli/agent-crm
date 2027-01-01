@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"crm.local/internal/jobs"
 	"crm.local/internal/model"
 	"crm.local/internal/permissions"
 	"crm.local/internal/repository"
@@ -26,10 +27,15 @@ type Service struct {
 	repo          *repository.WebhookRepository
 	log           *slog.Logger
 	encryptionKey string
+	requireSealed bool
 	allowedCIDRs  []string
 	httpTimeout   time.Duration
 	maxRespSize   int64
+	jobPool       *jobs.Pool
 }
+
+// SetJobPool attaches the shared background job pool for asynchronous event delivery.
+func (s *Service) SetJobPool(pool *jobs.Pool) { s.jobPool = pool }
 
 // SetNetworkPolicy applies configured outbound CIDR allowlist, timeout, and body limits.
 func (s *Service) SetNetworkPolicy(allowedCIDRs []string, timeout time.Duration, maxRespSize int64) {
@@ -53,6 +59,9 @@ func New(repo *repository.WebhookRepository, log *slog.Logger) *Service {
 // lets a receiver's verifier be satisfied by an attacker.
 func (s *Service) SetEncryptionKey(key string) { s.encryptionKey = key }
 
+// SetRequireSealedSecrets rejects legacy plaintext signing secrets lacking "enc:v1:".
+func (s *Service) SetRequireSealedSecrets(require bool) { s.requireSealed = require }
+
 // sealSecret seals a signing secret for storage. Fails closed when CRM_ENCRYPTION_KEY is missing.
 func (s *Service) sealSecret(plain string) (string, error) {
 	if s.encryptionKey == "" {
@@ -61,13 +70,16 @@ func (s *Service) sealSecret(plain string) (string, error) {
 	return security.SealCredentials(plain, s.encryptionKey)
 }
 
-// unsealSecret recovers a sealed signing secret (or legacy plaintext row lacking "enc:v1:" prefix).
-// Returns an error on decrypt failure so ciphertext is never used as an HMAC key.
+// unsealSecret recovers a sealed signing secret (or legacy plaintext row lacking "enc:v1:" prefix
+// when requireSealed is false). Returns an error on decrypt failure so ciphertext is never used as an HMAC key.
 func (s *Service) unsealSecret(stored string) (string, error) {
 	if stored == "" {
 		return "", fmt.Errorf("webhook secret is missing")
 	}
 	if !strings.HasPrefix(stored, "enc:v1:") {
+		if s.requireSealed {
+			return "", fmt.Errorf("webhook secret must be encrypted (enc:v1:); rotate this webhook secret")
+		}
 		return stored, nil
 	}
 	if s.encryptionKey == "" {
@@ -317,26 +329,73 @@ func (s *Service) RecordTrigger(ctx context.Context, id string, success bool, er
 	return s.repo.RecordTrigger(ctx, id, success, errorMsg)
 }
 
-// Test sends a test webhook payload.
-func (s *Service) Test(ctx context.Context, actor permissions.AuthContext, id string) error {
-	if err := permissions.Authorize(actor, "webhooks:write"); err != nil {
-		return err
+// Dispatch asynchronously delivers a CRM domain event to all enabled webhooks
+// in workspaceID subscribed to event (or "*").
+func (s *Service) Dispatch(ctx context.Context, workspaceID, event string, data map[string]any) {
+	if workspaceID == "" || event == "" {
+		return
 	}
-	webhook, err := s.repo.Get(ctx, id)
+	hooks, err := s.repo.List(ctx, repository.WebhookListOptions{
+		WorkspaceID: workspaceID,
+		Status:      "active",
+		Limit:       100,
+	})
 	if err != nil {
-		return err
+		s.log.Warn("list webhooks for dispatch", "workspace_id", workspaceID, "event", event, "error", err)
+		return
 	}
-	if webhook == nil || webhook.WorkspaceID != actor.WorkspaceID {
-		return fmt.Errorf("not found")
+	for i := range hooks {
+		hook := hooks[i]
+		if !webhookMatchesEvent(strings.Split(hook.Events, ","), event) {
+			continue
+		}
+		payload := map[string]any{
+			"event":   event,
+			"webhook": hook.ID,
+			"time":    time.Now().UTC().Format(time.RFC3339),
+			"data":    data,
+		}
+		deliver := func(jobCtx context.Context) error {
+			if err := s.deliverWebhook(jobCtx, &hook, payload); err != nil {
+				s.log.Warn("webhook delivery failed", "id", hook.ID, "event", event, "error", err)
+				return err
+			}
+			return nil
+		}
+		if s.jobPool != nil {
+			if err := s.jobPool.EnqueueErr(ctx, "webhook.deliver", deliver); err != nil {
+				s.log.Warn("enqueue webhook delivery failed", "id", hook.ID, "event", event, "error", err)
+			}
+		} else {
+			go func() {
+				bgCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+				defer cancel()
+				_ = deliver(bgCtx)
+			}()
+		}
 	}
+}
 
-	// Validate URL for SSRF protection
+func webhookMatchesEvent(subscribed []string, event string) bool {
+	for _, ev := range subscribed {
+		ev = strings.TrimSpace(ev)
+		if ev == "*" || ev == event {
+			return true
+		}
+		if strings.HasSuffix(ev, ".*") && strings.HasPrefix(event, strings.TrimSuffix(ev, "*")) {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Service) deliverWebhook(ctx context.Context, webhook *model.Webhook, payload map[string]any) error {
 	secConfig := security.SecurityConfig{
 		SSRFBlockPrivateIPs: true,
 		SSRFAllowedCIDRs:    s.allowedCIDRs,
 	}
 	if err := security.ValidateSSRFURL(webhook.URL, secConfig); err != nil {
-		s.log.Warn("webhook test blocked by SSRF protection", "id", id, "url", webhook.URL, "error", err)
+		s.log.Warn("webhook blocked by SSRF protection", "id", webhook.ID, "url", webhook.URL, "error", err)
 		return fmt.Errorf("webhook URL blocked by SSRF protection: %w", err)
 	}
 
@@ -360,17 +419,14 @@ func (s *Service) Test(ctx context.Context, actor permissions.AuthContext, id st
 		return err
 	}
 
-	testPayload := map[string]any{
-		"event":   "webhook.test",
-		"webhook": webhook.ID,
-		"time":    time.Now().UTC().Format(time.RFC3339),
+	jsonPayload, err := json.Marshal(payload)
+	if err != nil {
+		return fmt.Errorf("marshal webhook payload: %w", err)
 	}
-
-	jsonPayload, _ := json.Marshal(testPayload)
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, webhook.URL, strings.NewReader(string(jsonPayload)))
 	if err != nil {
-		return fmt.Errorf("create test request: %w", err)
+		return fmt.Errorf("create webhook request: %w", err)
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("User-Agent", "CRM-Webhook/1.0")
@@ -381,18 +437,47 @@ func (s *Service) Test(ctx context.Context, actor permissions.AuthContext, id st
 	defer client.CloseIdleConnections()
 	resp, err := client.Do(req)
 	if err != nil {
-		_ = s.repo.RecordTrigger(ctx, id, false, err.Error())
-		return fmt.Errorf("send test webhook: %w", err)
+		recCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+		_ = s.repo.RecordTrigger(recCtx, webhook.ID, false, err.Error())
+		cancel()
+		return fmt.Errorf("webhook request failed: %w", err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		msg := fmt.Sprintf("webhook returned HTTP %d", resp.StatusCode)
-		_ = s.repo.RecordTrigger(ctx, id, false, msg)
+		recCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+		_ = s.repo.RecordTrigger(recCtx, webhook.ID, false, msg)
+		cancel()
 		return fmt.Errorf("%s", msg)
 	}
-	_ = s.repo.RecordTrigger(ctx, id, true, "")
+	recCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+	_ = s.repo.RecordTrigger(recCtx, webhook.ID, true, "")
+	cancel()
+	return nil
+}
 
-	s.log.Info("webhook test sent", "id", id, "status", resp.StatusCode, "actor", actor.ActorID)
+// Test sends a test webhook payload.
+func (s *Service) Test(ctx context.Context, actor permissions.AuthContext, id string) error {
+	if err := permissions.Authorize(actor, "webhooks:write"); err != nil {
+		return err
+	}
+	webhook, err := s.repo.Get(ctx, id)
+	if err != nil {
+		return err
+	}
+	if webhook == nil || webhook.WorkspaceID != actor.WorkspaceID {
+		return fmt.Errorf("not found")
+	}
+
+	testPayload := map[string]any{
+		"event":   "webhook.test",
+		"webhook": webhook.ID,
+		"time":    time.Now().UTC().Format(time.RFC3339),
+	}
+	if err := s.deliverWebhook(ctx, webhook, testPayload); err != nil {
+		return err
+	}
+	s.log.Info("webhook test sent", "id", id, "actor", actor.ActorID)
 	return nil
 }
 

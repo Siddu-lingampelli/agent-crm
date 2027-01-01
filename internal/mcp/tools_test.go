@@ -34,13 +34,13 @@ func TestAdminToolsRequireOperatorAllowlistAndFailClosedOnMultiUser(t *testing.T
 	memberCtx := auth.WithAuth(context.Background(), permissions.AuthContext{
 		ActorType: "user", ActorID: "u2", WorkspaceID: "ws-1", Scopes: auth.OwnerScopes(),
 	})
-	if _, _, err := tools.getSchema(memberCtx, nil, struct{}{}); err == nil {
+	if res, _, err := tools.getSchema(memberCtx, nil, struct{}{}); err == nil && (res == nil || !res.IsError) {
 		t.Fatal("expected admin.schema.get to fail closed on multi-user DB without allowlist")
 	}
 
 	// Allowlist permits operator and rejects member.
 	tools.SetAdminEmails([]string{"owner@example.com"}, adminRepo)
-	if _, _, err := tools.getSchema(memberCtx, nil, struct{}{}); err == nil {
+	if res, _, err := tools.getSchema(memberCtx, nil, struct{}{}); err == nil && (res == nil || !res.IsError) {
 		t.Fatal("expected non-operator member to be denied admin.schema.get")
 	}
 	ownerCtx := auth.WithAuth(context.Background(), permissions.AuthContext{
@@ -62,7 +62,7 @@ func TestBeginOAuthConnectRequiresIntegrationsWrite(t *testing.T) {
 	readOnlyCtx := auth.WithAuth(context.Background(), permissions.AuthContext{
 		ActorType: "agent", ActorID: "a1", WorkspaceID: "ws-1", Scopes: []string{"integrations:read"},
 	})
-	if _, _, err := tools.beginOAuthConnect(readOnlyCtx, nil, oauthConnectArgs{Provider: "google"}); err == nil {
+	if res, _, err := tools.beginOAuthConnect(readOnlyCtx, nil, oauthConnectArgs{Provider: "google"}); err == nil && (res == nil || !res.IsError) {
 		t.Fatal("expected mail.oauth.connect to reject caller without integrations:write")
 	}
 }

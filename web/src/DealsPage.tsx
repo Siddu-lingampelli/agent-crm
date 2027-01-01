@@ -183,7 +183,7 @@ export function DealsPage() {
   const fetchCompanies = useCallback(async () => {
     try {
       const response = await api.companies.list({ limit: 1000, status: 'active' });
-      setCompanies(response.items);
+      setCompanies(response.items ?? []);
     } catch {
       toastError('Could not load company options');
     }
@@ -192,7 +192,7 @@ export function DealsPage() {
   const fetchContacts = useCallback(async () => {
     try {
       const response = await api.contacts.list({ limit: 1000, status: 'active' });
-      setContacts(response.items);
+      setContacts(response.items ?? []);
     } catch {
       toastError('Could not load contact options');
     }

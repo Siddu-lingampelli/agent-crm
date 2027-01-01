@@ -210,6 +210,7 @@ func (s *Service) Authorize(ctx context.Context, in AuthorizeInput) (redirectURL
 	now := time.Now().UTC()
 	ac := &model.OAuthAuthorizationCode{
 		Code:                code,
+		FamilyID:            uuid.New(),
 		ClientID:            in.ClientID,
 		WorkspaceID:         in.WorkspaceID,
 		UserID:              in.UserID,
@@ -303,7 +304,11 @@ func (s *Service) exchangeCode(ctx context.Context, in TokenInput) (*TokenRespon
 	if !hmac.Equal([]byte(computed), []byte(ac.CodeChallenge)) {
 		return nil, fmt.Errorf("invalid_grant: PKCE verification failed")
 	}
-	return s.issueTokens(ctx, ac.ClientID, ac.WorkspaceID, ac.UserID, ac.Scopes, uuid.New())
+	familyID := ac.FamilyID
+	if familyID == "" {
+		familyID = uuid.New()
+	}
+	return s.issueTokens(ctx, ac.ClientID, ac.WorkspaceID, ac.UserID, ac.Scopes, familyID)
 }
 
 func isValidPKCEVerifier(v string) bool {
@@ -488,7 +493,7 @@ func (s *Service) Revoke(ctx context.Context, raw string) error {
 // RevokeWithClientAuth authenticates confidential clients before revoking (RFC 7009).
 func (s *Service) RevokeWithClientAuth(ctx context.Context, raw, clientID, clientSecret string) error {
 	tokenHash := hashString(raw)
-	tok, err := s.repo.GetAccessToken(ctx, tokenHash)
+	tok, err := s.repo.GetAccessTokenAny(ctx, tokenHash)
 	if err != nil || tok == nil {
 		// RFC 7009: revoking unknown/already-revoked tokens is a no-op success.
 		return nil

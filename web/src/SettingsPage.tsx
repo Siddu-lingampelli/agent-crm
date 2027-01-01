@@ -197,6 +197,7 @@ export function SettingsPage() {
       reloadTimer.current = window.setTimeout(() => window.location.reload(), 1500);
     } catch (e) {
       setBackupError(e instanceof Error ? e.message : 'Could not import backup.');
+      setPendingImport(null);
       if (fileInputRef.current) fileInputRef.current.value = '';
     } finally {
       setBackupBusy(null);

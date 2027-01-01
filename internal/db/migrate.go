@@ -1,7 +1,7 @@
 // Package db — migrations helpers.
 //
 // Migrations are embedded SQL files under db/migrations. goose creates the
-// schema_migrations table. This file is the entry point; the SQL lives in
+// goose_db_version table. This file is the entry point; the SQL lives in
 // db/migrations/*.sql.
 package db
 
@@ -18,7 +18,7 @@ import (
 
 // Migrate applies all pending migrations to the database.
 //
-// The goose schema_migrations table is created on first run. Up() is
+// The goose_db_version table is created on first run. Up() is
 // idempotent, so running migrations on every startup is safe.
 func Migrate(ctx context.Context, db *sql.DB) error {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)

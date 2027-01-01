@@ -70,7 +70,11 @@ func run() error {
 	logger := logging.New(cfg.Log.Format, cfg.Log.Level)
 	slog.SetDefault(logger)
 	if generatedEncryptionKey {
-		logger.Warn("generated a local credential-encryption key", "path", filepath.Join(filepath.Dir(cfg.Database.Path), "credentials.key"))
+		if cfg.Database.Path == ":memory:" || strings.HasPrefix(cfg.Database.Path, "file::memory:") {
+			logger.Warn("generated an ephemeral in-memory credential-encryption key")
+		} else {
+			logger.Warn("generated a local credential-encryption key", "path", filepath.Join(filepath.Dir(cfg.Database.Path), "credentials.key"))
+		}
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

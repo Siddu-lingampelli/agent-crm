@@ -26,6 +26,8 @@ export function CommunicationsHeader({
       if (fileInputRef.current) fileInputRef.current.value = '';
     } catch (e) {
       setImportError(e instanceof Error ? e.message : 'Import failed');
+      setImportFile(null);
+      if (fileInputRef.current) fileInputRef.current.value = '';
     } finally {
       setImporting(false);
     }
@@ -54,6 +56,18 @@ export function CommunicationsHeader({
                 <span>{importFile.name}</span>
                 <button type="button" className="au-button cm-upload-button" onClick={handleImport} disabled={importing}>
                   {importing ? <Loader2 size={12} className="loading-spinner" /> : 'Upload'}
+                </button>
+                <button
+                  type="button"
+                  className="au-button"
+                  onClick={() => {
+                    setImportFile(null);
+                    setImportError(null);
+                    if (fileInputRef.current) fileInputRef.current.value = '';
+                  }}
+                  disabled={importing}
+                >
+                  Cancel
                 </button>
               </div>
             )}
