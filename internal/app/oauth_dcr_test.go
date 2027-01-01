@@ -178,6 +178,10 @@ func TestPublicOAuthDCRConnectsMCPWithCSRFAndWorkspaceIsolation(t *testing.T) {
 		if getAuthW.Code != http.StatusOK || !strings.Contains(getAuthW.Body.String(), "companies:read") {
 			t.Fatalf("consent screen missing default scope: %d %s", getAuthW.Code, getAuthW.Body.String())
 		}
+		csp := getAuthW.Header().Get("Content-Security-Policy")
+		if !strings.Contains(csp, "form-action 'self' https://connector.example") || !strings.Contains(csp, "default-src 'none'") {
+			t.Fatalf("consent CSP must allow callback origin in form-action: %q", csp)
+		}
 		m := consentRe.FindStringSubmatch(getAuthW.Body.String())
 		if len(m) != 2 {
 			t.Fatalf("missing consent_token in HTML")

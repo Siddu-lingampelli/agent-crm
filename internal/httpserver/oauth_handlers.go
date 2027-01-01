@@ -327,6 +327,13 @@ func (h *OAuthHandler) Authorize(w http.ResponseWriter, r *http.Request) {
 		})
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
+		// Chromium enforces form-action across 302 redirects after a form POST;
+		// allow only 'self' plus the validated OAuth callback origin (no JS allowed).
+		formAction := "'self'"
+		if origin := redirectOrigin(in.RedirectURI); origin != "" {
+			formAction += " " + origin
+		}
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action "+formAction)
 		_ = oauthConsentTmpl.Execute(w, map[string]any{
 			"ClientName":          client.Name,
 			"Scopes":              granted,
@@ -391,6 +398,18 @@ func (h *OAuthHandler) Authorize(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.Redirect(w, r, redirect, http.StatusFound)
+}
+
+func redirectOrigin(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme == "" || u.Host == "" {
+		return ""
+	}
+	origin := u.Scheme + "://" + u.Host
+	if strings.ContainsAny(origin, " ;,\r\n\"'") {
+		return ""
+	}
+	return origin
 }
 
 // Token handles POST /oauth/token — authorization_code (PKCE) or refresh_token grants.
