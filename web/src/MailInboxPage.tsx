@@ -662,17 +662,17 @@ export function MailInboxPage() {
   const isRead = folder === 'unread' ? false : undefined;
   const isArchived = folder === 'archived';
   const messages = useAdminData(
-    () => api.inbox.list({ q: search || undefined, is_read: isRead, is_archived: isArchived, limit: size, offset: (page - 1) * size }),
+    (signal) => api.inbox.list({
+      q: search || undefined,
+      is_read: isRead,
+      is_archived: isArchived,
+      has_media: folder === 'video' ? true : undefined,
+      limit: size,
+      offset: (page - 1) * size,
+    }, signal),
     `inbox:${search}:${folder}:${page}:${size}`,
   );
-  const rawItems = useMemo(() => messages.data?.items ?? [], [messages.data?.items]);
-  const items = useMemo(
-    () =>
-      folder === 'video'
-        ? rawItems.filter((m) => extractMailMedia(m.body_text || '', m.body_html || '').length > 0)
-        : rawItems,
-    [rawItems, folder],
-  );
+  const items = useMemo(() => messages.data?.items ?? [], [messages.data?.items]);
   const conns = connections.data?.items ?? [];
   const oauthProviders = oauth.providers ?? [];
   const selected = items.find((m) => m.id === selectedId);
@@ -925,7 +925,7 @@ export function MailInboxPage() {
                 ))}
               </div>
               <div className="gm-list-meta">
-                <span>{items.length} of {messages.data?.total ?? 0}{folder === 'video' ? ' (on this page)' : ''}</span>
+                <span>{items.length} of {messages.data?.total ?? 0}</span>
               </div>
             </div>
           )}
@@ -949,7 +949,7 @@ export function MailInboxPage() {
                 {query
                   ? 'No matching messages'
                   : folder === 'video'
-                    ? 'No video mails found on this page'
+                    ? 'No video mails found'
                     : conns.length
                       ? 'Your inbox is clean'
                       : 'Connect your inbox to receive mail & video messages'}

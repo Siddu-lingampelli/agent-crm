@@ -516,7 +516,6 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	// Headers and rate limiting run before CORS so preflight responses carry them too.
 	secCfg := cfg.Security.ToSecurityConfig()
 	app.srv.MiddlewareNoAuth(metricsReg.Middleware)
-	app.srv.MiddlewareNoAuth(httpserver.RecoverMiddleware(log))
 	app.srv.MiddlewareNoAuth(security.SecurityHeadersMiddlewareWithOptions(log, cfg.Security.SessionCookieSecure))
 	app.srv.MiddlewareNoAuth(security.RateLimitMiddleware(secCfg, log))
 	app.srv.MiddlewareNoAuth(security.CORSMiddleware(secCfg, log))

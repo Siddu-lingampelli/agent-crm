@@ -197,6 +197,11 @@ func (h *ExportHandler) ImportCSV(w http.ResponseWriter, r *http.Request) {
 		headerFields[i] = field
 	}
 	const maxImportRows = 50000
+	type pendingCSVRow struct {
+		rowNum int
+		data   map[string]any
+	}
+	var pending []pendingCSVRow
 	var imported, skipped int
 	var rowErrors []string
 	var lastErr error
@@ -243,15 +248,21 @@ func (h *ExportHandler) ImportCSV(w http.ResponseWriter, r *http.Request) {
 			skipped++
 			continue
 		}
-		if err := h.createFn(r.Context(), actor, row); err != nil {
-			lastErr = fmt.Errorf("failed to create row %d: %w", rowNumber, err)
-			if len(rowErrors) < 10 {
-				rowErrors = append(rowErrors, lastErr.Error())
+		pending = append(pending, pendingCSVRow{rowNum: rowNumber, data: row})
+	}
+	// Abort before writing any row if parsing or cell validation failed.
+	if lastErr == nil {
+		for _, item := range pending {
+			if err := h.createFn(r.Context(), actor, item.data); err != nil {
+				lastErr = fmt.Errorf("failed to create row %d: %w", item.rowNum, err)
+				if len(rowErrors) < 10 {
+					rowErrors = append(rowErrors, lastErr.Error())
+				}
+				skipped++
+				continue
 			}
-			skipped++
-			continue
+			imported++
 		}
-		imported++
 	}
 	if lastErr != nil {
 		w.WriteHeader(http.StatusUnprocessableEntity)

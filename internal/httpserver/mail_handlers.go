@@ -205,6 +205,9 @@ func (h *MailHandler) ListInbound(w http.ResponseWriter, r *http.Request) {
 		b := v == "1" || v == "true"
 		opts.IsArchived = &b
 	}
+	if v := q.Get("has_media"); v == "1" || v == "true" {
+		opts.HasMedia = true
+	}
 	var ok bool
 	if opts.Limit, opts.Offset, ok = parseLimitOffset(w, r); !ok {
 		return

@@ -131,6 +131,13 @@ func (s *Service) GetDashboardMetrics(ctx context.Context, actor permissions.Aut
 	}
 	pipelineStages := make([]PipelineStageMetric, 0, len(insights.Stages))
 	for _, stage := range insights.Stages {
+		color := "#4A38F5"
+		switch stage.Category {
+		case "won":
+			color = "#16A34A"
+		case "lost":
+			color = "#DC2626"
+		}
 		pipelineStages = append(pipelineStages, PipelineStageMetric{
 			StageID:   stage.ID,
 			StageName: stage.Name,
@@ -138,6 +145,7 @@ func (s *Service) GetDashboardMetrics(ctx context.Context, actor permissions.Aut
 			Currency:  stage.Currency,
 			Count:     stage.Count,
 			Value:     stage.Value,
+			Color:     color,
 			Position:  stage.Position,
 		})
 	}

@@ -349,6 +349,7 @@ type InboundListOptions struct {
 	Query        string
 	IsRead       *bool
 	IsArchived   *bool
+	HasMedia     bool
 	RelatedType  string
 	RelatedID    string
 	Limit        int
@@ -372,6 +373,22 @@ func (r *MailRepository) ListInbound(ctx context.Context, opts InboundListOption
 	if opts.IsArchived != nil {
 		where = append(where, "is_archived = ?")
 		args = append(args, *opts.IsArchived)
+	}
+	if opts.HasMedia {
+		where = append(where, `(
+			LOWER(body_text || ' ' || body_html) LIKE '%loom.com%'
+			OR LOWER(body_text || ' ' || body_html) LIKE '%youtube.com%'
+			OR LOWER(body_text || ' ' || body_html) LIKE '%youtu.be%'
+			OR LOWER(body_text || ' ' || body_html) LIKE '%vimeo.com%'
+			OR LOWER(body_text || ' ' || body_html) LIKE '%tella.tv%'
+			OR LOWER(body_text || ' ' || body_html) LIKE '%vidyard.com%'
+			OR LOWER(body_text || ' ' || body_html) LIKE '%wistia.%'
+			OR LOWER(body_text || ' ' || body_html) LIKE '%meet.google.com%'
+			OR LOWER(body_text || ' ' || body_html) LIKE '%zoom.us%'
+			OR LOWER(body_text || ' ' || body_html) LIKE '%.mp4%'
+			OR LOWER(body_text || ' ' || body_html) LIKE '%.webm%'
+			OR LOWER(body_text || ' ' || body_html) LIKE '%.mov%'
+		)`)
 	}
 	if opts.RelatedType != "" {
 		where = append(where, "related_type = ?")

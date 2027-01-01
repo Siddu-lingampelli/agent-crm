@@ -319,14 +319,14 @@ export const api = {
 
   // Inbox (inbound messages)
   inbox: {
-    list: (params?: { q?: string; connection_id?: string; is_read?: boolean; is_archived?: boolean; related_type?: string; related_id?: string; limit?: number; offset?: number }) => {
+    list: (params?: { q?: string; connection_id?: string; is_read?: boolean; is_archived?: boolean; has_media?: boolean; related_type?: string; related_id?: string; limit?: number; offset?: number }, signal?: AbortSignal) => {
       const searchParams = new URLSearchParams();
       if (params) {
         Object.entries(params).forEach(([key, value]) => {
           if (value !== undefined && value !== null) searchParams.set(key, String(value));
         });
       }
-      return request<{ items: InboundMessage[]; total: number; limit: number; offset: number }>(`/inbox?${searchParams}`);
+      return request<{ items: InboundMessage[]; total: number; limit: number; offset: number }>(`/inbox?${searchParams}`, { signal });
     },
     get: (id: string, signal?: AbortSignal) => request<InboundMessage>(`/inbox/${encodeURIComponent(id)}`, { signal }),
     update: (id: string, data: { is_read?: boolean; is_archived?: boolean; related_type?: string; related_id?: string }) =>

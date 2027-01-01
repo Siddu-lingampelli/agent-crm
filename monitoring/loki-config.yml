@@ -1,5 +1,5 @@
 # Minimal single-node Loki config for the docker-compose monitoring profile.
-auth_enabled: false
+auth_enabled: true
 
 server:
   http_listen_port: 3100
